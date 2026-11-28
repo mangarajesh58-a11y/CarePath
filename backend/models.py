@@ -114,6 +114,7 @@ class Hospital(Base):
     is_deleted = Column(Boolean, default=False, nullable=False, index=True)
     deleted_at = Column(DateTime, nullable=True)
     deleted_by = Column(String(255), nullable=True)
+    deletion_reason = Column(Text, nullable=True)
 
     # Account status & closure lifecycle: ACTIVE, DELETION_REQUESTED, SUSPENDED, DEACTIVATED
     account_status = Column(String(30), default="ACTIVE", nullable=False, index=True)
@@ -410,6 +411,7 @@ class HospitalAdvertisement(Base):
     video_duration_seconds = Column(Integer, nullable=True)
     fee_charged = Column(Float, nullable=True)
     payment_status = Column(String(50), default="pending", index=True)  # pending, paid, expired
+    approval_status = Column(String(50), default="APPROVED", nullable=True, index=True)  # PENDING, APPROVED, REJECTED
     cashfree_order_id = Column(String(255), unique=True, index=True, nullable=True)
     cashfree_payment_id = Column(String(255), nullable=True)
     is_active = Column(Boolean, default=False, index=True)
@@ -548,6 +550,44 @@ class HospitalAccountClosureRequest(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     reviewed_at = Column(DateTime, nullable=True)
     completed_at = Column(DateTime, nullable=True)
+
+
+class HospitalBackup(Base):
+    __tablename__ = "hospital_backups"
+
+    id = Column(Integer, primary_key=True, index=True)
+    backup_id = Column(String(64), unique=True, index=True, nullable=False)
+    hospital_id = Column(Integer, nullable=False, index=True)
+    hospital_name = Column(String(255), nullable=False)
+
+    # Metadata
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    created_by = Column(String(255), nullable=False)
+    deletion_reason = Column(Text, nullable=True)
+
+    # Status: PENDING, COMPLETED, FAILED, RESTORED
+    status = Column(String(50), default="COMPLETED", nullable=False, index=True)
+    # Integrity: VERIFIED, CORRUPT
+    integrity_status = Column(String(50), default="VERIFIED", nullable=False)
+
+    # Details & Storage
+    record_counts = Column(Text, nullable=True)  # JSON string of entity counts
+    checksum_sha256 = Column(String(64), nullable=True)
+    backup_version = Column(String(20), default="1.0.0", nullable=False)
+    file_path = Column(String(500), nullable=True)
+    file_size_bytes = Column(Integer, default=0, nullable=False)
+    encrypted = Column(Boolean, default=False, nullable=False)
+    manifest_data = Column(Text, nullable=True)  # JSON string with full manifest
+
+    # Restoration tracking
+    restored_at = Column(DateTime, nullable=True)
+    restored_by = Column(String(255), nullable=True)
+
+    # Permanent purge tracking
+    is_purged = Column(Boolean, default=False, nullable=False, index=True)
+    purged_at = Column(DateTime, nullable=True)
+    purged_by = Column(String(255), nullable=True)
+
 
 
 

@@ -809,14 +809,10 @@ async function loadDoctors(
         doctors =
             doctors.filter(
                 function (doctor) {
-
-                    return String(
-                        doctor.department || ""
-                    ).trim().toLowerCase() ===
-                    String(
-                        department
-                    ).trim().toLowerCase();
-
+                    const docDept = String(doctor.department || "").trim().toLowerCase();
+                    const selDept = String(department || "").trim().toLowerCase();
+                    if (!selDept || selDept === "all" || selDept === "all departments") return true;
+                    return docDept === selDept || docDept.includes(selDept) || selDept.includes(docDept);
                 }
             );
 

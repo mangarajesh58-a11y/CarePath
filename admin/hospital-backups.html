@@ -1,0 +1,1098 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hospital Backups - Q-Arovia Admin</title>
+
+    <link rel="stylesheet" href="style.css">
+    <script src="qarovia-instant-nav.js"></script>
+    <script src="qarovia-realtime.js"></script>
+
+    <style>
+        .backups-container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 16px;
+        }
+
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .metric-card {
+            background: #ffffff;
+            border-radius: 12px;
+            padding: 18px 20px;
+            border: 1px solid #e2e8f0;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .metric-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+        }
+
+        .metric-info h3 {
+            margin: 0;
+            font-size: 24px;
+            font-weight: 800;
+            color: #0f172a;
+        }
+
+        .metric-info p {
+            margin: 2px 0 0;
+            font-size: 13px;
+            color: #64748b;
+            font-weight: 600;
+        }
+
+        .badge-verified {
+            background: #dcfce7;
+            color: #166534;
+            font-weight: 700;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .badge-failed {
+            background: #fee2e2;
+            color: #991b1b;
+            font-weight: 700;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .badge-archived {
+            background: #f1f5f9;
+            color: #334155;
+            font-weight: 700;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+        }
+
+        .badge-restored {
+            background: #e0f2fe;
+            color: #0369a1;
+            font-weight: 700;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+        }
+
+        .badge-purged {
+            background: #fef2f2;
+            color: #b91c1c;
+            font-weight: 700;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+        }
+
+        .entity-pill {
+            display: inline-block;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-size: 11px;
+            color: #475569;
+            margin-right: 4px;
+            margin-top: 4px;
+        }
+
+        .entity-pill strong {
+            color: #0f172a;
+        }
+
+        .action-chip-btn {
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 6px 10px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #1e293b;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            text-decoration: none;
+        }
+
+        .action-chip-btn:hover {
+            background: #f8fafc;
+            border-color: #94a3b8;
+        }
+
+        .action-chip-btn.btn-restore {
+            background: #f0fdf4;
+            border-color: #86efac;
+            color: #15803d;
+        }
+
+        .action-chip-btn.btn-restore:hover {
+            background: #dcfce7;
+        }
+
+        .action-chip-btn.btn-purge {
+            background: #fef2f2;
+            border-color: #fca5a5;
+            color: #b91c1c;
+        }
+
+        .action-chip-btn.btn-purge:hover {
+            background: #fee2e2;
+        }
+
+        .search-bar-wrap {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+            align-items: center;
+        }
+
+        .search-input {
+            flex: 1;
+            min-width: 240px;
+            padding: 10px 14px;
+            border: 1.5px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 14px;
+            outline: none;
+        }
+
+        .search-input:focus {
+            border-color: #2563eb;
+        }
+
+        .filter-select {
+            padding: 10px 14px;
+            border: 1.5px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 13.5px;
+            background: white;
+            color: #1e293b;
+            outline: none;
+        }
+
+        /* Modal custom layout for entities */
+        .sub-modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(4px);
+            z-index: 10000;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+
+        .sub-modal-content {
+            background: #ffffff;
+            border-radius: 16px;
+            width: 100%;
+            max-width: 800px;
+            max-height: 85vh;
+            overflow-y: auto;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .sub-modal-header {
+            padding: 18px 24px;
+            border-bottom: 1px solid #e2e8f0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .sub-modal-body {
+            padding: 20px 24px;
+            flex: 1;
+            overflow-y: auto;
+        }
+
+        .sub-modal-footer {
+            padding: 14px 24px;
+            border-top: 1px solid #e2e8f0;
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            background: #f8fafc;
+        }
+
+        .entity-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        .entity-table th, .entity-table td {
+            padding: 10px 12px;
+            text-align: left;
+            border-bottom: 1px solid #f1f5f9;
+        }
+
+        .entity-table th {
+            background: #f8fafc;
+            color: #475569;
+            font-weight: 700;
+            font-size: 12px;
+            text-transform: uppercase;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="page-container backups-container">
+
+        <!-- MOBILE APP HEADER -->
+        <header class="app-header">
+            <div class="header-brand">
+                <a href="hospitals.html" style="text-decoration: none; font-size: 20px; color: #1e293b; margin-right: 4px; display: flex; align-items: center;" title="Back to Hospitals">←</a>
+                <img src="qarovia-ai-small.png" alt="Q-Arovia AI Logo" class="app-logo">
+                <div>
+                    <h1>Hospital Backups</h1>
+                    <p>Disaster Recovery, Archival & Safe Restoration</p>
+                </div>
+            </div>
+
+            <div class="header-actions">
+                <!-- Three Dots (Kebab Menu) Button -->
+                <div class="kebab-menu-container">
+                    <button type="button" class="btn-kebab" onclick="toggleKebabMenu(event)" aria-label="More options" title="Menu">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                            <circle cx="12" cy="5" r="2.2"></circle>
+                            <circle cx="12" cy="12" r="2.2"></circle>
+                            <circle cx="12" cy="19" r="2.2"></circle>
+                        </svg>
+                    </button>
+                    <div id="kebabDropdown" class="kebab-dropdown">
+                        <div class="kebab-header">Backups & Disaster Recovery</div>
+                        <a href="javascript:void(0)" onclick="loadBackups()"><span class="kebab-icon">🔄</span> Refresh Backups</a>
+                        <div class="kebab-divider"></div>
+                        <a href="hospitals.html"><span class="kebab-icon">🏥</span> Active Hospitals</a>
+                        <a href="dashboard.html"><span class="kebab-icon">🏠</span> Admin Dashboard</a>
+                        <a href="patients.html"><span class="kebab-icon">👥</span> Patient Directory</a>
+                        <a href="tokens.html"><span class="kebab-icon">🎫</span> Patient Tokens</a>
+                        <a href="payments.html"><span class="kebab-icon">💳</span> Payout Ledger</a>
+                        <a href="contact-settings.html"><span class="kebab-icon">⚙️</span> Settings & Fees</a>
+                        <div class="kebab-divider"></div>
+                        <a href="javascript:void(0)" onclick="adminLogout()" class="kebab-logout"><span class="kebab-icon">🚪</span> Logout</a>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- SUMMARY METRICS CARDS -->
+        <div class="metrics-grid">
+            <div class="metric-card">
+                <div class="metric-icon" style="background: #e0f2fe; color: #0284c7;">📦</div>
+                <div class="metric-info">
+                    <h3 id="statTotalBackups">0</h3>
+                    <p>Total Hospital Backups</p>
+                </div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-icon" style="background: #dcfce7; color: #16a34a;">🛡️</div>
+                <div class="metric-info">
+                    <h3 id="statVerifiedBackups">0</h3>
+                    <p>SHA-256 Verified</p>
+                </div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-icon" style="background: #fef3c7; color: #d97706;">🔄</div>
+                <div class="metric-info">
+                    <h3 id="statRestoredBackups">0</h3>
+                    <p>Restored Hospitals</p>
+                </div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-icon" style="background: #fee2e2; color: #dc2626;">🗑️</div>
+                <div class="metric-info">
+                    <h3 id="statPurgedBackups">0</h3>
+                    <p>Purged Physical Files</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- SEARCH & FILTER CONTROLS -->
+        <div class="search-bar-wrap">
+            <input type="text" id="backupSearchInput" class="search-input" placeholder="Search by Hospital Name, ID, or Backup ID..." oninput="filterBackups()">
+            <select id="statusFilter" class="filter-select" onchange="filterBackups()">
+                <option value="ALL">All Archive Statuses</option>
+                <option value="ARCHIVED">ARCHIVED (Safe in Storage)</option>
+                <option value="RESTORED">RESTORED</option>
+                <option value="PURGED">PURGED (Metadata preserved)</option>
+            </select>
+            <select id="integrityFilter" class="filter-select" onchange="filterBackups()">
+                <option value="ALL">All Integrity States</option>
+                <option value="VERIFIED">VERIFIED (Valid SHA-256)</option>
+                <option value="FAILED">FAILED (Integrity Error)</option>
+            </select>
+            <button type="button" class="action-chip-btn" onclick="loadBackups()" style="padding: 10px 16px; background: #2563eb; color: white; border: none; font-weight: 700;">
+                🔄 Refresh
+            </button>
+        </div>
+
+        <!-- BACKUPS TABLE CARD -->
+        <div class="table-card">
+            <div class="page-heading">
+                <div>
+                    <h2>Archived Hospital Records & Snapshots</h2>
+                    <p>Every deleted hospital is automatically backed up with SHA-256 integrity verification, preserving doctor schedules, tokens, and advertisements.</p>
+                </div>
+            </div>
+
+            <div style="overflow-x: auto;">
+                <table class="entity-table" id="backupsTable">
+                    <thead>
+                        <tr>
+                            <th>Hospital</th>
+                            <th>Backup ID & Checksum</th>
+                            <th>Archived Date</th>
+                            <th>Deletion Reason</th>
+                            <th>Preserved Entities</th>
+                            <th>Status & Integrity</th>
+                            <th style="text-align: right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="backupsTableBody">
+                        <tr>
+                            <td colspan="7" style="text-align: center; padding: 40px; color: #64748b;">
+                                <div style="font-size: 28px; margin-bottom: 8px;">🔄</div>
+                                <div>Loading hospital disaster recovery archives...</div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- BACKUP DETAIL MODAL -->
+    <div id="backupDetailModal" class="sub-modal">
+        <div class="sub-modal-content">
+            <div class="sub-modal-header">
+                <h3 style="margin: 0; font-size: 18px; color: #0f172a;" id="detailModalTitle">Backup Manifest Details</h3>
+                <button type="button" onclick="closeSubModal('backupDetailModal')" style="background: none; border: none; font-size: 22px; cursor: pointer; color: #64748b;">&times;</button>
+            </div>
+            <div class="sub-modal-body" id="detailModalBody">
+                <!-- Dynamically populated -->
+            </div>
+            <div class="sub-modal-footer">
+                <button type="button" class="action-chip-btn" onclick="closeSubModal('backupDetailModal')">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PRESERVED DOCTORS MODAL -->
+    <div id="backupDoctorsModal" class="sub-modal">
+        <div class="sub-modal-content">
+            <div class="sub-modal-header">
+                <h3 style="margin: 0; font-size: 18px; color: #0f172a;" id="doctorsModalTitle">Preserved Hospital Doctors</h3>
+                <button type="button" onclick="closeSubModal('backupDoctorsModal')" style="background: none; border: none; font-size: 22px; cursor: pointer; color: #64748b;">&times;</button>
+            </div>
+            <div class="sub-modal-body" id="doctorsModalBody">
+                <!-- Dynamically populated -->
+            </div>
+            <div class="sub-modal-footer">
+                <button type="button" class="action-chip-btn" onclick="closeSubModal('backupDoctorsModal')">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PRESERVED ADS MODAL -->
+    <div id="backupAdsModal" class="sub-modal">
+        <div class="sub-modal-content">
+            <div class="sub-modal-header">
+                <h3 style="margin: 0; font-size: 18px; color: #0f172a;" id="adsModalTitle">Preserved Hospital Advertisements</h3>
+                <button type="button" onclick="closeSubModal('backupAdsModal')" style="background: none; border: none; font-size: 22px; cursor: pointer; color: #64748b;">&times;</button>
+            </div>
+            <div class="sub-modal-body" id="adsModalBody">
+                <!-- Dynamically populated -->
+            </div>
+            <div class="sub-modal-footer">
+                <button type="button" class="action-chip-btn" onclick="closeSubModal('backupAdsModal')">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PRESERVED TOKENS MODAL -->
+    <div id="backupTokensModal" class="sub-modal">
+        <div class="sub-modal-content">
+            <div class="sub-modal-header">
+                <h3 style="margin: 0; font-size: 18px; color: #0f172a;" id="tokensModalTitle">Preserved Patient Tokens & Appointments</h3>
+                <button type="button" onclick="closeSubModal('backupTokensModal')" style="background: none; border: none; font-size: 22px; cursor: pointer; color: #64748b;">&times;</button>
+            </div>
+            <div class="sub-modal-body" id="tokensModalBody">
+                <!-- Dynamically populated -->
+            </div>
+            <div class="sub-modal-footer">
+                <button type="button" class="action-chip-btn" onclick="closeSubModal('backupTokensModal')">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- RESTORE CONFIRMATION MODAL -->
+    <div id="restoreConfirmModal" class="sub-modal">
+        <div class="sub-modal-content" style="max-width: 550px;">
+            <div class="sub-modal-header" style="background: #f0fdf4; border-bottom: 1px solid #bbf7d0;">
+                <h3 style="margin: 0; font-size: 18px; color: #166534;">🔄 Restore Hospital from Backup</h3>
+                <button type="button" onclick="closeSubModal('restoreConfirmModal')" style="background: none; border: none; font-size: 22px; cursor: pointer; color: #64748b;">&times;</button>
+            </div>
+            <div class="sub-modal-body">
+                <div style="font-size: 14px; color: #334155; line-height: 1.6;">
+                    <p>Are you sure you want to restore <strong id="restoreModalHospName">--</strong> (Backup: <code id="restoreModalBackupId">--</code>)?</p>
+                    <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 12px; margin: 14px 0; font-size: 13px; color: #92400e;">
+                        <strong>⚠️ Restoration Safety Guarantees:</strong>
+                        <ul style="margin: 6px 0 0 16px; padding: 0;">
+                            <li>Hospital will be restored with status <code>PENDING_REAPPROVAL</code>.</li>
+                            <li>Hospital will remain <strong>UNPUBLISHED</strong> until you review and approve it.</li>
+                            <li>Associated doctors and schedules will be reactivated.</li>
+                            <li>Expired advertisements will NOT be reactivated.</li>
+                            <li>SHA-256 integrity is strictly validated before unarchiving.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <div class="sub-modal-footer">
+                <button type="button" class="action-chip-btn" onclick="closeSubModal('restoreConfirmModal')">Cancel</button>
+                <button type="button" class="action-chip-btn btn-restore" id="executeRestoreBtn" onclick="submitRestoreHospital()" style="padding: 10px 18px; font-weight: 700;">
+                    Confirm & Restore Hospital
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PERMANENT PURGE CONFIRMATION MODAL -->
+    <div id="purgeConfirmModal" class="sub-modal">
+        <div class="sub-modal-content" style="max-width: 550px;">
+            <div class="sub-modal-header" style="background: #fef2f2; border-bottom: 1px solid #fecaca;">
+                <h3 style="margin: 0; font-size: 18px; color: #991b1b;">🗑️ Permanently Purge Backup File</h3>
+                <button type="button" onclick="closeSubModal('purgeConfirmModal')" style="background: none; border: none; font-size: 22px; cursor: pointer; color: #64748b;">&times;</button>
+            </div>
+            <div class="sub-modal-body">
+                <div style="font-size: 14px; color: #334155; line-height: 1.6;">
+                    <p>You are about to permanently delete the physical backup archive for <strong id="purgeModalHospName">--</strong>.</p>
+                    <div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 12px; margin: 14px 0; font-size: 13px; color: #991b1b;">
+                        <strong>⚠️ Irreversible Action:</strong>
+                        <ul style="margin: 6px 0 0 16px; padding: 0;">
+                            <li>The JSON file in private storage will be deleted immediately.</li>
+                            <li>The hospital cannot be restored after this operation.</li>
+                            <li><strong>Database audit trail and patient financial records remain preserved.</strong></li>
+                        </ul>
+                    </div>
+                    <label for="purgeConfirmInput" style="display: block; font-weight: 700; font-size: 13px; margin-bottom: 6px; color: #1e293b;">
+                        Type <span style="color: #dc2626; font-family: monospace;">PURGE</span> to confirm permanent deletion:
+                    </label>
+                    <input type="text" id="purgeConfirmInput" class="search-input" style="width: 100%; box-sizing: border-box;" placeholder="Type PURGE" oninput="onPurgeInput(this.value)">
+                </div>
+            </div>
+            <div class="sub-modal-footer">
+                <button type="button" class="action-chip-btn" onclick="closeSubModal('purgeConfirmModal')">Cancel</button>
+                <button type="button" class="action-chip-btn btn-purge" id="executePurgeBtn" disabled onclick="submitPurgeBackup()" style="padding: 10px 18px; font-weight: 700; opacity: 0.5; cursor: not-allowed;">
+                    Permanently Delete Archive
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- FIXED MOBILE BOTTOM NAVIGATION -->
+    <nav class="mobile-bottom-nav">
+        <a href="dashboard.html" class="nav-item" id="navHome">
+            <span class="nav-icon">🏠</span>
+            <span class="nav-label">Home</span>
+        </a>
+        <a href="patients.html" class="nav-item" id="navPatients">
+            <span class="nav-icon">👥</span>
+            <span class="nav-label">Patients</span>
+        </a>
+        <a href="tokens.html" class="nav-item" id="navTokens">
+            <span class="nav-icon">🎫</span>
+            <span class="nav-label">Tokens</span>
+        </a>
+        <a href="hospitals.html" class="nav-item active" id="navHospitals">
+            <span class="nav-icon">🏥</span>
+            <span class="nav-label">Hospitals</span>
+        </a>
+        <a href="contact-settings.html" class="nav-item" id="navSettings">
+            <span class="nav-icon">⚙️</span>
+            <span class="nav-label">Settings</span>
+        </a>
+    </nav>
+
+    <!-- SCRIPT DEPENDENCIES -->
+    <script src="script.js"></script>
+
+    <script>
+        // =====================================================
+        // BACKUPS MANAGEMENT CLIENT-SIDE LOGIC
+        // =====================================================
+        let allBackups = [];
+        let pendingRestoreBackupId = null;
+        let pendingPurgeBackupId = null;
+
+        document.addEventListener("DOMContentLoaded", () => {
+            loadBackups();
+        });
+
+        async function loadBackups() {
+            const tbody = document.getElementById("backupsTableBody");
+            if (tbody) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="7" style="text-align: center; padding: 40px; color: #64748b;">
+                            <div style="font-size: 28px; margin-bottom: 8px;">🔄</div>
+                            <div>Loading hospital disaster recovery archives...</div>
+                        </td>
+                    </tr>
+                `;
+            }
+
+            try {
+                const response = await fetch(`${API}/admin/hospital-backups`, {
+                    headers: getAdminAuthHeaders()
+                });
+
+                if (!response.ok) {
+                    if (response.status === 401) {
+                        alert("Session expired. Please log in again.");
+                        window.location.href = "index.html";
+                        return;
+                    }
+                    throw new Error(`HTTP ${response.status}`);
+                }
+
+                allBackups = await response.json();
+                renderMetrics(allBackups);
+                filterBackups();
+            } catch (err) {
+                console.error("Failed to load hospital backups:", err);
+                if (tbody) {
+                    tbody.innerHTML = `
+                        <tr>
+                            <td colspan="7" style="text-align: center; padding: 40px; color: #dc2626;">
+                                <div style="font-size: 28px; margin-bottom: 8px;">⚠️</div>
+                                <div>Failed to load backups: ${err.message}</div>
+                                <button type="button" class="action-chip-btn" onclick="loadBackups()" style="margin-top: 12px;">Retry</button>
+                            </td>
+                        </tr>
+                    `;
+                }
+            }
+        }
+
+        function renderMetrics(backups) {
+            const total = backups.length;
+            const verified = backups.filter(b => b.integrity_status === "VERIFIED").length;
+            const restored = backups.filter(b => b.status === "RESTORED").length;
+            const purged = backups.filter(b => b.is_purged).length;
+
+            const elTotal = document.getElementById("statTotalBackups");
+            const elVerified = document.getElementById("statVerifiedBackups");
+            const elRestored = document.getElementById("statRestoredBackups");
+            const elPurged = document.getElementById("statPurgedBackups");
+
+            if (elTotal) elTotal.innerText = total;
+            if (elVerified) elVerified.innerText = verified;
+            if (elRestored) elRestored.innerText = restored;
+            if (elPurged) elPurged.innerText = purged;
+        }
+
+        function filterBackups() {
+            const query = (document.getElementById("backupSearchInput")?.value || "").toLowerCase().trim();
+            const statusFilter = document.getElementById("statusFilter")?.value || "ALL";
+            const integrityFilter = document.getElementById("integrityFilter")?.value || "ALL";
+
+            const filtered = allBackups.filter(b => {
+                const matchesQuery = !query ||
+                    (b.hospital_name || "").toLowerCase().includes(query) ||
+                    String(b.hospital_id || "").includes(query) ||
+                    (b.backup_id || "").toLowerCase().includes(query) ||
+                    (b.deletion_reason || "").toLowerCase().includes(query);
+
+                const matchesStatus = statusFilter === "ALL" || b.status === statusFilter;
+                const matchesIntegrity = integrityFilter === "ALL" || b.integrity_status === integrityFilter;
+
+                return matchesQuery && matchesStatus && matchesIntegrity;
+            });
+
+            renderBackupsTable(filtered);
+        }
+
+        function renderBackupsTable(backups) {
+            const tbody = document.getElementById("backupsTableBody");
+            if (!tbody) return;
+
+            if (backups.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="7" style="text-align: center; padding: 40px; color: #64748b;">
+                            <div style="font-size: 28px; margin-bottom: 8px;">📭</div>
+                            <div>No hospital backups match the selected criteria.</div>
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = backups.map(b => {
+                const counts = b.record_counts || {};
+                const createdDate = b.created_at ? new Date(b.created_at).toLocaleString() : "--";
+                const shortChecksum = b.checksum_sha256 ? b.checksum_sha256.substring(0, 10) + "..." : "--";
+
+                const isVerified = b.integrity_status === "VERIFIED";
+                const integrityBadge = isVerified
+                    ? `<span class="badge-verified">✓ VERIFIED</span>`
+                    : `<span class="badge-failed">✗ FAILED</span>`;
+
+                let statusBadge = `<span class="badge-archived">${b.status || "ARCHIVED"}</span>`;
+                if (b.status === "RESTORED") statusBadge = `<span class="badge-restored">RESTORED</span>`;
+                if (b.is_purged) statusBadge = `<span class="badge-purged">PURGED</span>`;
+
+                const restoreBtn = (b.status !== "RESTORED" && !b.is_purged)
+                    ? `<button type="button" class="action-chip-btn btn-restore" onclick="openRestoreModal('${b.backup_id}', '${escapeHtml(b.hospital_name)}')">🔄 Restore</button>`
+                    : ``;
+
+                const purgeBtn = (!b.is_purged)
+                    ? `<button type="button" class="action-chip-btn btn-purge" onclick="openPurgeModal('${b.backup_id}', '${escapeHtml(b.hospital_name)}')">🗑️ Purge</button>`
+                    : `<span style="font-size: 11px; color: #94a3b8; font-style: italic;">Purged</span>`;
+
+                const downloadBtn = (!b.is_purged)
+                    ? `<button type="button" class="action-chip-btn" onclick="downloadBackup('${b.backup_id}')">⬇️ JSON</button>`
+                    : ``;
+
+                return `
+                    <tr>
+                        <td>
+                            <strong style="color: #0f172a; font-size: 14px;">${escapeHtml(b.hospital_name || "Unknown Hospital")}</strong>
+                            <div style="font-size: 12px; color: #64748b; margin-top: 2px;">ID: ${b.hospital_id}</div>
+                        </td>
+                        <td>
+                            <code style="font-size: 11px; color: #2563eb; background: #eff6ff; padding: 2px 6px; border-radius: 4px;">${b.backup_id}</code>
+                            <div style="font-size: 11px; color: #64748b; margin-top: 2px;" title="SHA-256: ${b.checksum_sha256}">SHA: ${shortChecksum}</div>
+                        </td>
+                        <td style="font-size: 12.5px; color: #334155;">${createdDate}</td>
+                        <td style="font-size: 12.5px; color: #475569; max-width: 180px;">${escapeHtml(b.deletion_reason || "Archival")}</td>
+                        <td>
+                            <div class="entity-pill">Doctors: <strong>${counts.doctors ?? 0}</strong></div>
+                            <div class="entity-pill">Ads: <strong>${counts.advertisements ?? 0}</strong></div>
+                            <div class="entity-pill">Tokens: <strong>${counts.tokens ?? 0}</strong></div>
+                        </td>
+                        <td>
+                            <div style="margin-bottom: 4px;">${statusBadge}</div>
+                            <div>${integrityBadge}</div>
+                        </td>
+                        <td style="text-align: right;">
+                            <div style="display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap;">
+                                <button type="button" class="action-chip-btn" onclick="viewBackupDetail('${b.backup_id}')">🔍 Manifest</button>
+                                <button type="button" class="action-chip-btn" onclick="viewBackupDoctors('${b.backup_id}', '${escapeHtml(b.hospital_name)}')">👨‍⚕️ Doctors (${counts.doctors ?? 0})</button>
+                                <button type="button" class="action-chip-btn" onclick="viewBackupAds('${b.backup_id}', '${escapeHtml(b.hospital_name)}')">📢 Ads (${counts.advertisements ?? 0})</button>
+                                <button type="button" class="action-chip-btn" onclick="viewBackupTokens('${b.backup_id}', '${escapeHtml(b.hospital_name)}')">🎫 Tokens (${counts.tokens ?? 0})</button>
+                                ${downloadBtn}
+                                ${restoreBtn}
+                                ${purgeBtn}
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join("");
+        }
+
+        // =====================================================
+        // VIEW DETAILS & ENTITY MODALS
+        // =====================================================
+        async function viewBackupDetail(backupId) {
+            const modal = document.getElementById("backupDetailModal");
+            const body = document.getElementById("detailModalBody");
+            const title = document.getElementById("detailModalTitle");
+            if (!modal || !body) return;
+
+            title.innerText = `Backup Manifest: ${backupId}`;
+            body.innerHTML = `<div style="text-align: center; padding: 20px; color: #64748b;">Loading manifest...</div>`;
+            modal.style.display = "flex";
+
+            try {
+                const res = await fetch(`${API}/admin/hospital-backups/${backupId}`, {
+                    headers: getAdminAuthHeaders()
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+
+                const counts = data.record_counts || {};
+                body.innerHTML = `
+                    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin-bottom: 16px;">
+                        <h4 style="margin: 0 0 10px; color: #0f172a;">Hospital: ${escapeHtml(data.hospital_name)} (ID: ${data.hospital_id})</h4>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; font-size: 13px;">
+                            <div><strong>Archive Status:</strong> ${data.status}</div>
+                            <div><strong>Integrity:</strong> ${data.integrity_status}</div>
+                            <div><strong>Created At:</strong> ${data.created_at ? new Date(data.created_at).toLocaleString() : '--'}</div>
+                            <div><strong>Archived By:</strong> ${escapeHtml(data.created_by || '--')}</div>
+                            <div><strong>File Size:</strong> ${data.file_size_bytes ? (data.file_size_bytes / 1024).toFixed(2) + ' KB' : '--'}</div>
+                            <div><strong>Restored At:</strong> ${data.restored_at ? new Date(data.restored_at).toLocaleString() : 'Not restored'}</div>
+                        </div>
+                    </div>
+
+                    <div style="margin-bottom: 16px;">
+                        <label style="font-weight: 700; font-size: 12px; text-transform: uppercase; color: #64748b;">SHA-256 Cryptographic Checksum</label>
+                        <div style="background: #0f172a; color: #38bdf8; font-family: monospace; font-size: 12px; padding: 10px 14px; border-radius: 8px; word-break: break-all; margin-top: 4px;">
+                            ${data.checksum_sha256 || 'None'}
+                        </div>
+                    </div>
+
+                    <div style="margin-bottom: 16px;">
+                        <label style="font-weight: 700; font-size: 12px; text-transform: uppercase; color: #64748b;">Entity Breakdown Manifest</label>
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px;">
+                            <span class="entity-pill">Doctors: <strong>${counts.doctors ?? 0}</strong></span>
+                            <span class="entity-pill">Doctor Schedules: <strong>${counts.doctor_schedules ?? 0}</strong></span>
+                            <span class="entity-pill">Advertisements: <strong>${counts.advertisements ?? 0}</strong></span>
+                            <span class="entity-pill">Patient Tokens: <strong>${counts.tokens ?? 0}</strong></span>
+                            <span class="entity-pill">Medical Documents: <strong>${counts.medical_documents ?? 0}</strong></span>
+                            <span class="entity-pill">Hospital Closures: <strong>${counts.closures ?? 0}</strong></span>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label style="font-weight: 700; font-size: 12px; text-transform: uppercase; color: #64748b;">Deletion Reason</label>
+                        <p style="font-size: 13.5px; color: #334155; margin: 4px 0 0;">${escapeHtml(data.deletion_reason || 'None specified')}</p>
+                    </div>
+                `;
+            } catch (err) {
+                body.innerHTML = `<div style="color: #dc2626; padding: 20px;">Failed to load manifest: ${err.message}</div>`;
+            }
+        }
+
+        async function viewBackupDoctors(backupId, hospName) {
+            const modal = document.getElementById("backupDoctorsModal");
+            const body = document.getElementById("doctorsModalBody");
+            const title = document.getElementById("doctorsModalTitle");
+            if (!modal || !body) return;
+
+            title.innerText = `Preserved Doctors: ${hospName}`;
+            body.innerHTML = `<div style="text-align: center; padding: 20px; color: #64748b;">Loading doctors...</div>`;
+            modal.style.display = "flex";
+
+            try {
+                const res = await fetch(`${API}/admin/hospital-backups/${backupId}/doctors`, {
+                    headers: getAdminAuthHeaders()
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                const doctors = data.doctors || [];
+
+                if (doctors.length === 0) {
+                    body.innerHTML = `<div style="text-align: center; padding: 30px; color: #64748b;">No doctors were registered under this hospital.</div>`;
+                    return;
+                }
+
+                body.innerHTML = `
+                    <table class="entity-table">
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Department</th>
+                                <th>Qualification</th>
+                                <th>Fee (₹)</th>
+                                <th>Availability</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${doctors.map(d => `
+                                <tr>
+                                    <td><strong>${escapeHtml(d.name || '--')}</strong></td>
+                                    <td>${escapeHtml(d.department || '--')}</td>
+                                    <td>${escapeHtml(d.qualification || '--')}</td>
+                                    <td>₹${d.consultation_fee ?? '--'}</td>
+                                    <td>${d.is_available ? '<span style="color:#16a34a; font-weight:700;">Available</span>' : '<span style="color:#dc2626;">Unavailable</span>'}</td>
+                                </tr>
+                            `).join("")}
+                        </tbody>
+                    </table>
+                `;
+            } catch (err) {
+                body.innerHTML = `<div style="color: #dc2626; padding: 20px;">Failed to load doctors: ${err.message}</div>`;
+            }
+        }
+
+        async function viewBackupAds(backupId, hospName) {
+            const modal = document.getElementById("backupAdsModal");
+            const body = document.getElementById("adsModalBody");
+            const title = document.getElementById("adsModalTitle");
+            if (!modal || !body) return;
+
+            title.innerText = `Preserved Advertisements: ${hospName}`;
+            body.innerHTML = `<div style="text-align: center; padding: 20px; color: #64748b;">Loading advertisements...</div>`;
+            modal.style.display = "flex";
+
+            try {
+                const res = await fetch(`${API}/admin/hospital-backups/${backupId}/ads`, {
+                    headers: getAdminAuthHeaders()
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                const ads = data.advertisements || [];
+
+                if (ads.length === 0) {
+                    body.innerHTML = `<div style="text-align: center; padding: 30px; color: #64748b;">No advertisements were associated with this hospital.</div>`;
+                    return;
+                }
+
+                body.innerHTML = `
+                    <table class="entity-table">
+                        <thead>
+                            <tr>
+                                <th>Title</th>
+                                <th>Campaign Type</th>
+                                <th>Start Date</th>
+                                <th>End Date</th>
+                                <th>Payment</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${ads.map(ad => `
+                                <tr>
+                                    <td><strong>${escapeHtml(ad.title || '--')}</strong></td>
+                                    <td>${escapeHtml(ad.campaign_type || 'banner')}</td>
+                                    <td>${ad.start_date ? new Date(ad.start_date).toLocaleDateString() : '--'}</td>
+                                    <td>${ad.end_date ? new Date(ad.end_date).toLocaleDateString() : '--'}</td>
+                                    <td><span style="font-weight:700; color:#2563eb;">${escapeHtml(ad.payment_status || '--')}</span></td>
+                                    <td>${ad.is_active ? '<span style="color:#16a34a; font-weight:700;">Active</span>' : '<span style="color:#94a3b8;">Inactive</span>'}</td>
+                                </tr>
+                            `).join("")}
+                        </tbody>
+                    </table>
+                `;
+            } catch (err) {
+                body.innerHTML = `<div style="color: #dc2626; padding: 20px;">Failed to load advertisements: ${err.message}</div>`;
+            }
+        }
+
+        async function viewBackupTokens(backupId, hospName) {
+            const modal = document.getElementById("backupTokensModal");
+            const body = document.getElementById("tokensModalBody");
+            const title = document.getElementById("tokensModalTitle");
+            if (!modal || !body) return;
+
+            title.innerText = `Preserved Tokens: ${hospName}`;
+            body.innerHTML = `<div style="text-align: center; padding: 20px; color: #64748b;">Loading tokens...</div>`;
+            modal.style.display = "flex";
+
+            try {
+                const res = await fetch(`${API}/admin/hospital-backups/${backupId}/tokens`, {
+                    headers: getAdminAuthHeaders()
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                const tokens = data.tokens || [];
+
+                if (tokens.length === 0) {
+                    body.innerHTML = `<div style="text-align: center; padding: 30px; color: #64748b;">No patient tokens or appointments found in this backup.</div>`;
+                    return;
+                }
+
+                body.innerHTML = `
+                    <table class="entity-table">
+                        <thead>
+                            <tr>
+                                <th>Token #</th>
+                                <th>Patient Name</th>
+                                <th>Doctor ID</th>
+                                <th>Appointment Date</th>
+                                <th>Status</th>
+                                <th>Payment</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${tokens.map(t => `
+                                <tr>
+                                    <td><code style="font-weight:700; color:#2563eb;">#${t.token_number ?? t.id}</code></td>
+                                    <td><strong>${escapeHtml(t.patient_name || '--')}</strong></td>
+                                    <td>Doctor #${t.doctor_id ?? '--'}</td>
+                                    <td>${t.appointment_date || (t.created_at ? new Date(t.created_at).toLocaleDateString() : '--')}</td>
+                                    <td><span style="font-weight:600;">${escapeHtml(t.status || '--')}</span></td>
+                                    <td><span style="font-weight:700; color:#16a34a;">${escapeHtml(t.payment_status || 'CONFIRMED')}</span></td>
+                                </tr>
+                            `).join("")}
+                        </tbody>
+                    </table>
+                `;
+            } catch (err) {
+                body.innerHTML = `<div style="color: #dc2626; padding: 20px;">Failed to load tokens: ${err.message}</div>`;
+            }
+        }
+
+        // =====================================================
+        // DOWNLOAD BACKUP JSON
+        // =====================================================
+        async function downloadBackup(backupId) {
+            try {
+                const res = await fetch(`${API}/admin/hospital-backups/${backupId}/download`, {
+                    headers: getAdminAuthHeaders()
+                });
+                if (!res.ok) throw new Error(`Download failed with HTTP ${res.status}`);
+
+                const blob = await res.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `${backupId}.json`;
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(url);
+                a.remove();
+            } catch (err) {
+                alert(`Error downloading backup: ${err.message}`);
+            }
+        }
+
+        // =====================================================
+        // RESTORE HOSPITAL FLOW
+        // =====================================================
+        function openRestoreModal(backupId, hospName) {
+            pendingRestoreBackupId = backupId;
+            document.getElementById("restoreModalHospName").innerText = hospName;
+            document.getElementById("restoreModalBackupId").innerText = backupId;
+            document.getElementById("restoreConfirmModal").style.display = "flex";
+        }
+
+        async function submitRestoreHospital() {
+            if (!pendingRestoreBackupId) return;
+            const btn = document.getElementById("executeRestoreBtn");
+            const backupId = pendingRestoreBackupId;
+            btn.disabled = true;
+            btn.innerText = "Restoring & Validating Checksum...";
+
+            try {
+                const res = await fetch(`${API}/admin/hospital-backups/${backupId}/restore`, {
+                    method: "POST",
+                    headers: getAdminAuthHeaders({ "Content-Type": "application/json" })
+                });
+
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+
+                alert(`Hospital successfully restored!\n\nStatus: PENDING_REAPPROVAL\nVisibility: UNPUBLISHED\n\nPlease navigate to the Active Hospitals directory to review and re-publish.`);
+                closeSubModal("restoreConfirmModal");
+                loadBackups();
+            } catch (err) {
+                alert(`Restoration failed: ${err.message}`);
+            } finally {
+                btn.disabled = false;
+                btn.innerText = "Confirm & Restore Hospital";
+            }
+        }
+
+        // =====================================================
+        // PERMANENT PURGE FLOW
+        // =====================================================
+        function openPurgeModal(backupId, hospName) {
+            pendingPurgeBackupId = backupId;
+            document.getElementById("purgeModalHospName").innerText = hospName;
+            const input = document.getElementById("purgeConfirmInput");
+            if (input) input.value = "";
+            const btn = document.getElementById("executePurgeBtn");
+            if (btn) {
+                btn.disabled = true;
+                btn.style.opacity = "0.5";
+                btn.style.cursor = "not-allowed";
+            }
+            document.getElementById("purgeConfirmModal").style.display = "flex";
+        }
+
+        function onPurgeInput(val) {
+            const btn = document.getElementById("executePurgeBtn");
+            if (!btn) return;
+            if ((val || "").trim() === "PURGE") {
+                btn.disabled = false;
+                btn.style.opacity = "1";
+                btn.style.cursor = "pointer";
+            } else {
+                btn.disabled = true;
+                btn.style.opacity = "0.5";
+                btn.style.cursor = "not-allowed";
+            }
+        }
+
+        async function submitPurgeBackup() {
+            if (!pendingPurgeBackupId) return;
+            const input = document.getElementById("purgeConfirmInput");
+            if (!input || input.value.trim() !== "PURGE") {
+                alert("Please type PURGE to confirm permanent deletion.");
+                return;
+            }
+
+            const btn = document.getElementById("executePurgeBtn");
+            const backupId = pendingPurgeBackupId;
+            btn.disabled = true;
+            btn.innerText = "Purging...";
+
+            try {
+                const res = await fetch(`${API}/admin/hospital-backups/${backupId}/permanent?confirm=true`, {
+                    method: "DELETE",
+                    headers: getAdminAuthHeaders()
+                });
+
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+
+                alert(`Backup file permanently purged.\nAudit log and financial records remain preserved.`);
+                closeSubModal("purgeConfirmModal");
+                loadBackups();
+            } catch (err) {
+                alert(`Purge failed: ${err.message}`);
+            } finally {
+                btn.disabled = false;
+                btn.innerText = "Permanently Delete Archive";
+            }
+        }
+
+        function closeSubModal(modalId) {
+            const modal = document.getElementById(modalId);
+            if (modal) modal.style.display = "none";
+        }
+
+        function escapeHtml(text) {
+            if (!text) return "";
+            return String(text)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+    </script>
+</body>
+</html>

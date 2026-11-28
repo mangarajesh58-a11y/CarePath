@@ -7308,8 +7308,6 @@ def get_doctors(
             response.headers["X-Cache"] = "HIT"
         return cached
 
-    query = db.query(Doctor).options(defer(Doctor.photo_base64))
-
     if hospital_id is not None:
         hospital = (
             db.query(Hospital)
@@ -7317,6 +7315,7 @@ def get_doctors(
                 Hospital.id == hospital_id,
                 Hospital.approval_status == "APPROVED",
                 Hospital.is_published == True,
+                or_(Hospital.is_deleted == False, Hospital.is_deleted.is_(None)),
             )
             .first()
         )
@@ -7324,11 +7323,24 @@ def get_doctors(
         if not hospital:
             raise HTTPException(
                 status_code=404,
-                detail="Hospital not found",
+                detail="Hospital not found or not published",
             )
 
-        query = query.filter(
-            Doctor.hospital_id == hospital_id
+        query = (
+            db.query(Doctor)
+            .options(defer(Doctor.photo_base64))
+            .filter(Doctor.hospital_id == hospital_id)
+        )
+    else:
+        query = (
+            db.query(Doctor)
+            .options(defer(Doctor.photo_base64))
+            .join(Hospital, Hospital.id == Doctor.hospital_id)
+            .filter(
+                Hospital.approval_status == "APPROVED",
+                Hospital.is_published == True,
+                or_(Hospital.is_deleted == False, Hospital.is_deleted.is_(None)),
+            )
         )
 
     if department:
@@ -7499,6 +7511,31 @@ def add_doctor(
             status_code=400,
             detail="Department is required",
         )
+
+    # Prevent duplicate doctor records within the same hospital and department
+    existing_doc = db.query(Doctor).filter(
+        Doctor.hospital_id == data.hospital_id,
+        func.lower(Doctor.name) == func.lower(name),
+        func.lower(Doctor.department) == func.lower(department),
+    ).first()
+    if existing_doc:
+        existing_doc.is_available = bool(getattr(data, "is_available", True))
+        if getattr(data, "specialization", None):
+            existing_doc.specialization = data.specialization.strip()
+        if getattr(data, "experience", None):
+            existing_doc.experience = data.experience.strip()
+        if getattr(data, "room_number", None):
+            existing_doc.room_number = data.room_number.strip()
+        if getattr(data, "token_fee", None) is not None:
+            existing_doc.token_fee = max(0, int(data.token_fee))
+        db.commit()
+        db.refresh(existing_doc)
+        invalidate_doctor_cache()
+        return {
+            "success": True,
+            "message": "Doctor already registered and updated successfully",
+            "doctor": doctor_to_dict(existing_doc, hospital),
+        }
 
     doctor = Doctor(
 
@@ -12408,81 +12445,226 @@ def unpublish_hospital(
         "message": "Hospital unpublished",
     }
 # ============================================================
-# ADMIN - DELETE HOSPITAL (SAFE SOFT DELETION)
+# ADMIN - DELETE HOSPITAL (SECURE ARCHIVAL & BACKUP)
 # ============================================================
 
 @app.delete("/admin/hospitals/{hospital_id}")
 def delete_hospital(
     hospital_id: int,
+    reason: Optional[str] = "Administrative decommission",
     db: Session = Depends(get_db),
     current_user: dict = Depends(require_role("admin")),
 ):
-    hospital = (
-        db.query(Hospital)
-        .filter(Hospital.id == hospital_id)
-        .first()
-    )
-
-    if not hospital:
-        raise HTTPException(
-            status_code=404,
-            detail="Hospital not found",
-        )
-
-    if getattr(hospital, "is_deleted", False):
-        raise HTTPException(
-            status_code=400,
-            detail="Hospital has already been deleted or deactivated.",
-        )
-
+    from backup_service import execute_secure_hospital_deletion
     admin_email = current_user.get("email", "admin")
+    result = execute_secure_hospital_deletion(db, hospital_id, admin_email, reason)
+    if not result.get("success"):
+        raise HTTPException(
+            status_code=result.get("status_code", 400),
+            detail=result.get("message")
+        )
 
-    # Safe Soft Deletion Strategy:
-    # 1. Soft-delete hospital and revoke publishing/approval
-    hospital.is_deleted = True
-    hospital.is_published = False
-    hospital.approval_status = "DELETED"
-    hospital.deleted_at = datetime.utcnow()
-    hospital.deleted_by = admin_email
-
-    # 2. Deactivate doctor schedules so no new appointments can be booked
-    db.query(Doctor).filter(
-        Doctor.hospital_id == hospital_id
-    ).update({"is_available": False}, synchronize_session=False)
-
-    # 3. Cancel any upcoming waiting tokens with cancellation audit reason
-    # (PRESERVE all historical tokens, patient appointments, payments, and receipts!)
-    today_date = date.today()
-    db.query(Token).filter(
-        Token.hospital_id == hospital_id,
-        Token.status == "waiting",
-        Token.appointment_date >= today_date,
-    ).update({
-        "status": "cancelled",
-        "notes": "Hospital facility deactivated by administration"
-    }, synchronize_session=False)
-
-    # 4. Record Admin Audit Log
-    log_admin_action(
-        db,
-        admin_email=admin_email,
-        action="DELETE_HOSPITAL",
-        target_type="HOSPITAL",
-        target_id=str(hospital_id),
-        details=f"Admin soft-deleted hospital '{hospital.name}' (ID: {hospital_id}). Historical patient tokens, payments and receipts preserved.",
-    )
-
-    db.commit()
-
-    # 5. Invalidate all public and admin caches
+    # Invalidate all public and admin caches
     invalidate_doctor_cache()
     invalidate_hospital_cache()
+    invalidate_public_hospitals_cache()
     invalidate_admin_hospitals_cache()
 
+    return result
+
+
+# ============================================================
+# ADMIN - HOSPITAL BACKUP MANAGEMENT
+# ============================================================
+
+@app.get("/admin/hospital-backups")
+def get_admin_hospital_backups(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_role("admin")),
+):
+    """List all hospital backups with integrity status and record counts."""
+    from models import HospitalBackup
+    backups = db.query(HospitalBackup).order_by(HospitalBackup.created_at.desc()).all()
+    results = []
+    for b in backups:
+        counts = {}
+        try:
+            counts = json.loads(b.record_counts) if b.record_counts else {}
+        except Exception:
+            pass
+        results.append({
+            "id": b.id,
+            "backup_id": b.backup_id,
+            "hospital_id": b.hospital_id,
+            "hospital_name": b.hospital_name,
+            "created_at": b.created_at.isoformat() if b.created_at else None,
+            "created_by": b.created_by,
+            "deletion_reason": b.deletion_reason or "Administrative archival",
+            "status": b.status,
+            "integrity_status": b.integrity_status,
+            "record_counts": counts,
+            "checksum_sha256": b.checksum_sha256,
+            "backup_version": b.backup_version,
+            "file_size_bytes": b.file_size_bytes,
+            "restored_at": b.restored_at.isoformat() if b.restored_at else None,
+            "is_purged": b.is_purged,
+        })
+    return results
+
+
+@app.get("/admin/hospital-backups/{backup_id}")
+def get_admin_hospital_backup_detail(
+    backup_id: str,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_role("admin")),
+):
+    """Retrieve full manifest and entity breakdown for a single backup."""
+    from models import HospitalBackup
+    backup = db.query(HospitalBackup).filter(HospitalBackup.backup_id == backup_id).first()
+    if not backup:
+        raise HTTPException(status_code=404, detail="Backup record not found.")
+
+    counts = {}
+    manifest = {}
+    try:
+        counts = json.loads(backup.record_counts) if backup.record_counts else {}
+        manifest = json.loads(backup.manifest_data) if backup.manifest_data else {}
+    except Exception:
+        pass
+
     return {
-        "success": True,
-        "message": f"Hospital '{hospital.name}' deleted and deactivated successfully. Historical patient records preserved.",
+        "id": backup.id,
+        "backup_id": backup.backup_id,
+        "hospital_id": backup.hospital_id,
+        "hospital_name": backup.hospital_name,
+        "created_at": backup.created_at.isoformat() if backup.created_at else None,
+        "created_by": backup.created_by,
+        "deletion_reason": backup.deletion_reason,
+        "status": backup.status,
+        "integrity_status": backup.integrity_status,
+        "record_counts": counts,
+        "manifest": manifest,
+        "checksum_sha256": backup.checksum_sha256,
+        "backup_version": backup.backup_version,
+        "file_size_bytes": backup.file_size_bytes,
+        "restored_at": backup.restored_at.isoformat() if backup.restored_at else None,
+        "is_purged": backup.is_purged,
     }
+
+
+def _load_backup_json(backup) -> dict:
+    if backup.is_purged:
+        raise HTTPException(status_code=400, detail="Backup archive has been purged.")
+    if not backup.file_path or not os.path.isfile(backup.file_path):
+        raise HTTPException(status_code=404, detail="Backup file not found on disk.")
+    with open(backup.file_path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+@app.get("/admin/hospital-backups/{backup_id}/doctors")
+def get_backup_doctors(
+    backup_id: str,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_role("admin")),
+):
+    """View doctors preserved in the backup snapshot."""
+    from models import HospitalBackup
+    backup = db.query(HospitalBackup).filter(HospitalBackup.backup_id == backup_id).first()
+    if not backup:
+        raise HTTPException(status_code=404, detail="Backup not found.")
+    data = _load_backup_json(backup)
+    return {"backup_id": backup_id, "doctors": data.get("doctors", [])}
+
+
+@app.get("/admin/hospital-backups/{backup_id}/ads")
+def get_backup_advertisements(
+    backup_id: str,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_role("admin")),
+):
+    """View advertisements preserved in the backup snapshot."""
+    from models import HospitalBackup
+    backup = db.query(HospitalBackup).filter(HospitalBackup.backup_id == backup_id).first()
+    if not backup:
+        raise HTTPException(status_code=404, detail="Backup not found.")
+    data = _load_backup_json(backup)
+    return {"backup_id": backup_id, "advertisements": data.get("advertisements", [])}
+
+
+@app.get("/admin/hospital-backups/{backup_id}/tokens")
+def get_backup_tokens(
+    backup_id: str,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_role("admin")),
+):
+    """View appointments and tokens preserved in the backup snapshot."""
+    from models import HospitalBackup
+    backup = db.query(HospitalBackup).filter(HospitalBackup.backup_id == backup_id).first()
+    if not backup:
+        raise HTTPException(status_code=404, detail="Backup not found.")
+    data = _load_backup_json(backup)
+    return {"backup_id": backup_id, "tokens": data.get("tokens", [])}
+
+
+@app.get("/admin/hospital-backups/{backup_id}/download")
+def download_admin_hospital_backup(
+    backup_id: str,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_role("admin")),
+):
+    """Download the verified JSON backup archive."""
+    from models import HospitalBackup
+    backup = db.query(HospitalBackup).filter(HospitalBackup.backup_id == backup_id).first()
+    if not backup:
+        raise HTTPException(status_code=404, detail="Backup record not found.")
+    if backup.is_purged:
+        raise HTTPException(status_code=400, detail="Cannot download: Backup archive was purged.")
+    if not backup.file_path or not os.path.isfile(backup.file_path):
+        raise HTTPException(status_code=404, detail="Backup file is missing from secure storage.")
+
+    return FileResponse(
+        backup.file_path,
+        media_type="application/json",
+        filename=f"{backup.backup_id}.json",
+    )
+
+
+@app.post("/admin/hospital-backups/{backup_id}/restore")
+def restore_admin_hospital_backup(
+    backup_id: str,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_role("admin")),
+):
+    """Restores an archived hospital from its backup in unpublished status pending reapproval."""
+    from backup_service import restore_hospital_from_backup
+    admin_email = current_user.get("email", "admin")
+    result = restore_hospital_from_backup(db, backup_id, admin_email)
+    if not result.get("success"):
+        raise HTTPException(status_code=result.get("status_code", 400), detail=result.get("message"))
+    invalidate_doctor_cache()
+    invalidate_hospital_cache()
+    invalidate_public_hospitals_cache()
+    invalidate_admin_hospitals_cache()
+    return result
+
+
+@app.delete("/admin/hospital-backups/{backup_id}/permanent")
+def purge_admin_hospital_backup(
+    backup_id: str,
+    confirm: bool = False,
+    reason: str = "Administrative purge",
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_role("admin")),
+):
+    """Permanently deletes the physical backup archive file after explicit admin confirmation."""
+    if not confirm:
+        raise HTTPException(status_code=400, detail="Explicit confirmation (confirm=true) is required for permanent deletion.")
+    from backup_service import permanently_delete_backup
+    admin_email = current_user.get("email", "admin")
+    result = permanently_delete_backup(db, backup_id, admin_email, reason)
+    if not result.get("success"):
+        raise HTTPException(status_code=result.get("status_code", 400), detail=result.get("message"))
+    return result
 # ============================================================
 # ADD DOCTOR TO SPECIFIC HOSPITAL
 # ============================================================
@@ -12606,6 +12788,36 @@ def add_hospital_doctor(
                 detail="End time must be later than start time.",
             )
 
+    # Prevent duplicate doctor records within the same hospital and department
+    existing_doc = db.query(Doctor).filter(
+        Doctor.hospital_id == hospital_id,
+        func.lower(Doctor.name) == func.lower(name),
+        func.lower(Doctor.department) == func.lower(department),
+    ).first()
+    if existing_doc:
+        existing_doc.is_available = bool(data.is_available)
+        if specialization:
+            existing_doc.specialization = specialization
+        if experience:
+            existing_doc.experience = experience
+        if getattr(data, "room_number", None):
+            existing_doc.room_number = data.room_number.strip()
+        if getattr(data, "token_fee", None) is not None:
+            existing_doc.token_fee = max(0, int(data.token_fee))
+        if available_days:
+            existing_doc.available_days = ",".join(available_days)
+        if start_time and end_time:
+            existing_doc.start_time = start_time
+            existing_doc.end_time = end_time
+        db.commit()
+        db.refresh(existing_doc)
+        invalidate_doctor_cache()
+        return {
+            "success": True,
+            "message": "Doctor already registered and updated successfully",
+            "doctor": doctor_to_dict(existing_doc, hospital),
+        }
+
     # Create doctor
     doctor = Doctor(
         hospital_id=hospital_id,
@@ -12629,102 +12841,7 @@ def add_hospital_doctor(
     return {
         "success": True,
         "message": "Doctor added successfully",
-        "doctor": doctor_to_dict(doctor),
-    }
-
-    # --------------------------------------------------------
-    # CHECK HOSPITAL
-    # --------------------------------------------------------
-
-    hospital = (
-        db.query(Hospital)
-        .filter(
-            Hospital.id == hospital_id
-        )
-        .first()
-    )
-
-    if not hospital:
-
-        raise HTTPException(
-            status_code=404,
-            detail="Hospital not found",
-        )
-
-    # --------------------------------------------------------
-    # CLEAN DATA
-    # --------------------------------------------------------
-
-    name = data.name.strip()
-
-    department = data.department.strip()
-
-    specialization = (
-        data.specialization.strip()
-        if data.specialization
-        else None
-    )
-
-    experience = (
-        data.experience.strip()
-        if data.experience
-        else None
-    )
-
-    # --------------------------------------------------------
-    # VALIDATION
-    # --------------------------------------------------------
-
-    if not name:
-
-        raise HTTPException(
-            status_code=400,
-            detail="Doctor name is required",
-        )
-
-    if not department:
-
-        raise HTTPException(
-            status_code=400,
-            detail="Department is required",
-        )
-
-    # --------------------------------------------------------
-    # CREATE DOCTOR
-    # --------------------------------------------------------
-
-    doctor = Doctor(
-
-        hospital_id=hospital_id,
-
-        name=name,
-
-        department=department,
-
-        specialization=specialization,
-
-        experience=experience,
-    )
-
-    db.add(doctor)
-
-    db.commit()
-
-    db.refresh(doctor)
-
-    # --------------------------------------------------------
-    # RESPONSE
-    # --------------------------------------------------------
-
-    return {
-
-        "success": True,
-
-        "message":
-            "Doctor added successfully",
-
-        "doctor":
-            doctor_to_dict(doctor),
+        "doctor": doctor_to_dict(doctor, hospital),
     }
 # ============================================================
 # ADMIN - APPROVE PAYMENT ACCOUNT
@@ -14490,12 +14607,16 @@ def get_active_ads(response: Response, db: Session = Depends(get_db)):
 
     rows = (
         db.query(HospitalAdvertisement, Hospital)
-        .outerjoin(Hospital, Hospital.id == HospitalAdvertisement.hospital_id)
+        .join(Hospital, Hospital.id == HospitalAdvertisement.hospital_id)
         .filter(
+            Hospital.is_published == True,
+            Hospital.approval_status == "APPROVED",
+            or_(Hospital.is_deleted == False, Hospital.is_deleted.is_(None)),
             HospitalAdvertisement.is_active == True,
+            HospitalAdvertisement.payment_status.in_(["paid", "active", "success", "confirmed", "completed"]),
             or_(
-                HospitalAdvertisement.payment_status.in_(["paid", "active", "success", "confirmed", "completed"]),
-                HospitalAdvertisement.payment_status == None,
+                HospitalAdvertisement.approval_status == "APPROVED",
+                HospitalAdvertisement.approval_status == None,
             ),
             or_(
                 HospitalAdvertisement.expires_at == None,
@@ -16563,6 +16684,103 @@ def admin_delete_ad(
         details=f"Deleted ad '{ad.title}' for hospital ID {ad.hospital_id}"
     )
     return {"success": True, "message": "Advertisement deleted by admin."}
+
+
+@app.get("/admin/ads")
+def get_admin_ads(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_role("admin")),
+):
+    """Admin endpoint: lists all advertisements across all hospitals for review and approval."""
+    rows = (
+        db.query(HospitalAdvertisement, Hospital)
+        .outerjoin(Hospital, Hospital.id == HospitalAdvertisement.hospital_id)
+        .order_by(HospitalAdvertisement.created_at.desc())
+        .all()
+    )
+    now = datetime.utcnow()
+    results = []
+    for ad, hospital in rows:
+        results.append({
+            "id": ad.id,
+            "hospital_id": ad.hospital_id,
+            "hospital_name": hospital.name if hospital else f"Hospital #{ad.hospital_id}",
+            "hospital_city": getattr(hospital, "city", "") or "",
+            "title": ad.title,
+            "description": ad.description or "",
+            "ad_type": getattr(ad, "ad_type", "banner") or "banner",
+            "image_url": ad.image_url or "",
+            "video_url": ad.video_url or "",
+            "target_phone": ad.target_phone or (hospital.phone if hospital else ""),
+            "target_link": ad.target_link or "",
+            "payment_status": ad.payment_status,
+            "is_active": ad.is_active,
+            "approval_status": getattr(ad, "approval_status", "APPROVED") or "APPROVED",
+            "fee_charged": float(ad.fee_charged or ad.amount_paid or 0),
+            "created_at": ad.created_at.isoformat() if ad.created_at else None,
+            "activated_at": ad.activated_at.isoformat() if ad.activated_at else None,
+            "expires_at": ad.expires_at.isoformat() if ad.expires_at else None,
+            "is_expired": bool(ad.expires_at and ad.expires_at <= now),
+        })
+    return results
+
+
+@app.post("/admin/ads/{ad_id}/approve")
+def approve_admin_ad(
+    ad_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_role("admin")),
+):
+    """Admin endpoint: approves and activates an advertisement campaign for 30 days."""
+    ad = db.query(HospitalAdvertisement).filter(HospitalAdvertisement.id == ad_id).first()
+    if not ad:
+        raise HTTPException(status_code=404, detail="Advertisement not found.")
+    now = datetime.utcnow()
+    ad.is_active = True
+    ad.payment_status = "paid"
+    ad.approval_status = "APPROVED"
+    ad.activated_at = now
+    ad.expires_at = now + timedelta(days=30)
+    db.commit()
+    db.refresh(ad)
+    log_admin_action(
+        db,
+        current_user.get("email", "admin"),
+        "APPROVE_AD",
+        target_type="AD",
+        target_id=str(ad_id),
+        details=f"Admin approved ad '{ad.title}' for hospital ID {ad.hospital_id} for 30 days"
+    )
+    return {
+        "success": True,
+        "message": f"Advertisement '{ad.title}' approved and activated successfully for 30 days.",
+        "expires_at": ad.expires_at.isoformat()
+    }
+
+
+@app.post("/admin/ads/{ad_id}/reject")
+def reject_admin_ad(
+    ad_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_role("admin")),
+):
+    """Admin endpoint: rejects an advertisement campaign."""
+    ad = db.query(HospitalAdvertisement).filter(HospitalAdvertisement.id == ad_id).first()
+    if not ad:
+        raise HTTPException(status_code=404, detail="Advertisement not found.")
+    ad.is_active = False
+    ad.approval_status = "REJECTED"
+    db.commit()
+    log_admin_action(
+        db,
+        current_user.get("email", "admin"),
+        "REJECT_AD",
+        target_type="AD",
+        target_id=str(ad_id),
+        details=f"Admin rejected ad '{ad.title}' for hospital ID {ad.hospital_id}"
+    )
+    return {"success": True, "message": f"Advertisement '{ad.title}' has been rejected."}
+
 
 # ============================================================
 # STATIC FILES SERVING (Render Direct Full-Stack Deployment)

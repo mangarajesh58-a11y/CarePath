@@ -1757,34 +1757,71 @@
     async function fetchFreshData() {
       try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 4500);
+        const timeoutId = setTimeout(() => controller.abort(), 12000);
 
+        let liveDoctors = [];
+
+        // If user came via a specific hospital (e.g. ?id=58), fetch that hospital's doctors directly
+        if (activeHospitalId && activeHospitalId !== "ALL") {
+          try {
+            const hRes = await fetch(`${API}/hospitals/${encodeURIComponent(activeHospitalId)}/doctors`, { signal: controller.signal });
+            if (hRes.ok) {
+              const hDocs = await hRes.json();
+              if (Array.isArray(hDocs) && hDocs.length > 0) {
+                liveDoctors = hDocs;
+                if (!activeHospitalName && hDocs[0].hospital_name) {
+                  activeHospitalName = hDocs[0].hospital_name;
+                  localStorage.setItem("selectedHospitalName", activeHospitalName);
+                  updateHeaderBanner();
+                }
+              }
+            }
+          } catch (hErr) {}
+        }
+
+        // Also fetch global /doctors
         const res = await fetch(`${API}/doctors`, { signal: controller.signal });
         clearTimeout(timeoutId);
 
         if (res.ok) {
-          const liveDoctors = await res.json();
-          if (Array.isArray(liveDoctors) && liveDoctors.length > 0) {
-            const enriched = liveDoctors.map(d => {
-              if (!d.hospital_name) {
-                const foundH = PRESEED_HOSPITALS.find(h => Number(h.id) === Number(d.hospital_id));
-                if (foundH) d.hospital_name = foundH.name;
+          const allLive = await res.json();
+          if (Array.isArray(allLive) && allLive.length > 0) {
+            // Merge with any specific hospital doctors
+            const seenIds = new Set(liveDoctors.map(d => Number(d.id)));
+            allLive.forEach(d => {
+              if (!seenIds.has(Number(d.id))) {
+                liveDoctors.push(d);
+                seenIds.add(Number(d.id));
               }
-              const pre = PRESEED_DOCTORS.find(p => Number(p.id) === Number(d.id));
-              if (pre) {
-                if (!d.photo_base64 && pre.photo_base64) d.photo_base64 = pre.photo_base64;
-                if (d.token_fee == null && pre.token_fee != null) d.token_fee = pre.token_fee;
-              }
-              return d;
             });
-
-            allDoctors = enriched;
-            localStorage.setItem("qarovia_cached_all_doctors", JSON.stringify(enriched));
-
-            renderHospitalTabs();
-            renderDepartmentChips();
-            renderCards();
           }
+        }
+
+        if (Array.isArray(liveDoctors) && liveDoctors.length > 0) {
+          const enriched = liveDoctors.map(d => {
+            if (!d.hospital_name) {
+              const foundH = PRESEED_HOSPITALS.find(h => Number(h.id) === Number(d.hospital_id));
+              if (foundH) d.hospital_name = foundH.name;
+            }
+            if (activeHospitalId && String(d.hospital_id) === String(activeHospitalId) && !activeHospitalName && d.hospital_name) {
+              activeHospitalName = d.hospital_name;
+              localStorage.setItem("selectedHospitalName", activeHospitalName);
+              updateHeaderBanner();
+            }
+            const pre = PRESEED_DOCTORS.find(p => Number(p.id) === Number(d.id));
+            if (pre) {
+              if (!d.photo_base64 && pre.photo_base64) d.photo_base64 = pre.photo_base64;
+              if (d.token_fee == null && pre.token_fee != null) d.token_fee = pre.token_fee;
+            }
+            return d;
+          });
+
+          allDoctors = enriched;
+          localStorage.setItem("qarovia_cached_all_doctors", JSON.stringify(enriched));
+
+          renderHospitalTabs();
+          renderDepartmentChips();
+          renderCards();
         }
       } catch (err) {
         console.log("Background sync completed or offline mode:", err.message);

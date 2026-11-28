@@ -553,9 +553,28 @@
                 }
 
                 // DIRECT COMMUNICATION BLOCK FOR PATIENT
+                function normalizeWhatsAppNumber(raw) {
+                    if (!raw) return null;
+                    let str = String(raw).trim();
+                    let digits = str.replace(/[^0-9]/g, "");
+                    if (!digits || digits.length < 7) return null;
+                    if (digits.startsWith("00")) {
+                        digits = digits.substring(2);
+                    } else if (digits.startsWith("0") && digits.length > 10) {
+                        digits = digits.substring(1);
+                    }
+                    if (digits.length === 10) {
+                        return "91" + digits;
+                    }
+                    if (digits.length >= 11 && digits.length <= 15) {
+                        return digits;
+                    }
+                    return null;
+                }
+
                 const rawPhone = hospitalData.phone || "";
                 const cleanPhone = String(rawPhone).replace(/[^0-9]/g, "");
-                const waNum = cleanPhone.length === 10 ? ("91" + cleanPhone) : cleanPhone;
+                const waNum = normalizeWhatsAppNumber(rawPhone);
                 const hospName = hospitalData.name || hospitalData.hospital_name || "Hospital";
 
                 const rawAmbulance = hospitalData.ambulance_phone || "";
@@ -583,14 +602,24 @@
                                 🚑 Call Hospital Ambulance (${cleanAmbulance})
                             </a>
                         ` : ''}
-                        ${cleanPhone ? `
+                        ${waNum ? `
                             <a href="https://wa.me/${waNum}?text=${encodeURIComponent(`Hello ${hospName}, I have an inquiry from Q-Arovia regarding doctor appointments and OPD.`)}" target="_blank" rel="noopener noreferrer" style="background: #25D366; color: white; text-decoration: none; padding: 9px 16px; border-radius: 8px; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(37,211,102,0.3);">
                                 🟢 Chat on WhatsApp
                             </a>
+                        ` : `
+                            <button type="button" onclick="alert('WhatsApp contact number is not registered for ${hospName.replace(/'/g, "\\'")}. Please call the hospital desk or submit a direct inquiry.')" style="background: #25D366; color: white; border: none; padding: 9px 16px; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(37,211,102,0.3);">
+                                🟢 Chat on WhatsApp
+                            </button>
+                        `}
+                        ${cleanPhone ? `
                             <a href="tel:${cleanPhone}" style="background: #0284c7; color: white; text-decoration: none; padding: 9px 16px; border-radius: 8px; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(2,132,199,0.3);">
                                 📞 Call Hospital Desk
                             </a>
-                        ` : ''}
+                        ` : `
+                            <button type="button" onclick="alert('Phone number is not available for ${hospName.replace(/'/g, "\\'")}. Please submit a direct inquiry.')" style="background: #0284c7; color: white; border: none; padding: 9px 16px; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(2,132,199,0.3);">
+                                📞 Call Hospital Desk
+                            </button>
+                        `}
                         <button type="button" onclick="openPatientInquiryModal()" style="background: #4f46e5; color: white; border: none; padding: 9px 16px; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(79,70,229,0.3);">
                             ✉️ Send Direct Inquiry
                         </button>
@@ -640,15 +669,17 @@
             }
 
             const rawPhone = hosp.phone || "";
-            const cleanPhone = String(rawPhone).replace(/[^0-9]/g, "");
-            const waNum = cleanPhone.length === 10 ? ("91" + cleanPhone) : cleanPhone;
+            const waNum = normalizeWhatsAppNumber(rawPhone);
             const waBtn = document.getElementById("inquiryModalWhatsAppBtn");
             if (waBtn) {
-                if (cleanPhone) {
+                if (waNum) {
                     waBtn.href = `https://wa.me/${waNum}?text=${encodeURIComponent(`Hello ${hosp.name || "Hospital"}, I have an inquiry from Q-Arovia.`)}`;
                     waBtn.style.display = "inline-flex";
+                    waBtn.onclick = null;
                 } else {
-                    waBtn.style.display = "none";
+                    waBtn.href = "javascript:void(0)";
+                    waBtn.style.display = "inline-flex";
+                    waBtn.onclick = () => alert("WhatsApp contact number is not registered for this hospital.");
                 }
             }
 
