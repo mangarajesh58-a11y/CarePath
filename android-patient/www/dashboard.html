@@ -4751,6 +4751,7 @@ function escapeHtml(str) {
       QAroviaRealtime.connect({
         role: "patient",
         phone: cleanPhone,
+        token: localStorage.getItem("patientToken") || localStorage.getItem("patient_token") || localStorage.getItem("token") || "",
         onMessage: (data) => {
           if (data.type === "hospital_inquiry_reply") {
             const rep = data.reply;

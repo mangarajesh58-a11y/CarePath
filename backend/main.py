@@ -15262,56 +15262,208 @@ def sync_ws_events(
     }
 
 
+# ============================================================
+# WEBSOCKET SECURE TICKET MANAGER (PHASE 2 & 4 HARDENING)
+# ============================================================
+_ws_tickets: Dict[str, dict] = {}
+_ws_tickets_lock = threading.Lock()
+
+
+@app.post("/ws/ticket")
+def create_ws_ticket(
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Issues a short-lived (60s), single-use cryptographic ticket for authenticating WebSockets.
+    Prevents raw JWT exposure in WebSocket URLs, proxy access logs, and client console traces.
+    """
+    user_id = current_user.get("user_id")
+    role = current_user.get("role")
+
+    phone = None
+    hospital_id = None
+
+    if role == "patient":
+        pat = db.query(Patient).filter(Patient.id == user_id).first()
+        if not pat:
+            raise HTTPException(status_code=404, detail="Patient account not found.")
+        phone = normalize_phone_last10(pat.phone)
+    elif role == "hospital":
+        hosp = db.query(Hospital).filter(Hospital.id == user_id).first()
+        if not hosp or getattr(hosp, "is_deleted", False):
+            raise HTTPException(status_code=404, detail="Hospital account not found or deactivated.")
+        hospital_id = hosp.id
+    elif role == "admin":
+        adm = db.query(Admin).filter(Admin.id == user_id).first()
+        if not adm:
+            raise HTTPException(status_code=404, detail="Admin account not found.")
+    else:
+        raise HTTPException(status_code=403, detail="Invalid role for WebSocket access.")
+
+    ticket_id = f"wst_{secrets.token_urlsafe(32)}"
+    now = time.time()
+
+    with _ws_tickets_lock:
+        stale = [k for k, v in _ws_tickets.items() if now - v["created_at"] > 90]
+        for k in stale:
+            _ws_tickets.pop(k, None)
+
+        _ws_tickets[ticket_id] = {
+            "user_id": user_id,
+            "role": role,
+            "phone": phone,
+            "hospital_id": hospital_id,
+            "created_at": now,
+        }
+
+    return {
+        "success": True,
+        "ticket": ticket_id,
+        "expires_in": 60,
+        "role": role,
+        "user_id": user_id,
+        "hospital_id": hospital_id,
+    }
+
+
 @app.websocket("/ws/messages")
 async def websocket_messages_endpoint(
     websocket: WebSocket,
+    ticket: Optional[str] = Query(None),
     token: Optional[str] = Query(None),
-    role: Optional[str] = Query("patient"),
+    role: Optional[str] = Query(None),
     phone: Optional[str] = Query(None),
     hospital_id: Optional[int] = Query(None),
 ):
     """
-    Q-Arovia Real-Time Multi-Party WebSocket Channel (QBUG-006 Hardened)
+    Q-Arovia Real-Time Multi-Party WebSocket Channel (Production Hardened)
     Connects Authenticated Patients, Hospitals, and Admins for instant, zero-delay messaging.
-    Enforces JWT verification on private channels to eliminate phone impersonation.
+    Supports secure single-use ticket authentication, direct JWT verification, and session self-healing.
+    Strictly verifies account existence, ownership, and role authorization in PostgreSQL.
     """
     authenticated_role = None
     user_id = None
     clean_phone = None
+    authenticated_hospital_id = None
 
-    db_session = SessionLocal()
-    try:
-        if token:
-            try:
-                payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
-                user_id = payload.get("sub")
-                if user_id is not None and str(user_id).isdigit():
-                    user_id = int(user_id)
-                authenticated_role = payload.get("role", "patient")
-
-                if authenticated_role == "hospital":
-                    hospital_id = user_id
-                elif authenticated_role == "patient" and user_id:
-                    pat = db_session.query(Patient).filter(Patient.id == user_id).first()
-                    if pat and pat.phone:
-                        clean_phone = pat.phone.strip().replace(" ", "").replace("-", "")
-            except Exception as e:
-                logging.warning("WebSocket JWT verification rejected: %s", e)
-                await websocket.close(code=4001, reason="Invalid authentication token")
-                return
-        elif role == "public_display":
-            authenticated_role = "visitor"
-            clean_phone = None
+    # ---------------------------------------------------------
+    # STEP 1: RESOLVE AUTHENTICATION (TICKET -> JWT -> VISITOR)
+    # ---------------------------------------------------------
+    if ticket:
+        now = time.time()
+        with _ws_tickets_lock:
+            ticket_data = _ws_tickets.pop(ticket, None)
+        if ticket_data and (now - ticket_data["created_at"] <= 90):
+            user_id = ticket_data["user_id"]
+            authenticated_role = ticket_data["role"]
+            clean_phone = ticket_data["phone"]
+            authenticated_hospital_id = ticket_data["hospital_id"]
         else:
-            await websocket.close(code=4001, reason="Authentication token required for private notifications")
+            logging.warning("WebSocket ticket rejected or expired: %s", (ticket[:10] if ticket else ""))
+            await websocket.close(code=4403, reason="Invalid or expired WebSocket ticket")
             return
-    finally:
-        db_session.close()
+
+    elif token:
+        token_str = token.strip()
+        try:
+            payload = jwt.decode(token_str, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
+            u_id = payload.get("sub")
+            if u_id is not None and str(u_id).isdigit():
+                user_id = int(u_id)
+            authenticated_role = payload.get("role")
+            if authenticated_role == "hospital":
+                authenticated_hospital_id = user_id
+        except jwt.ExpiredSignatureError:
+            # Cross-role session self-healing grace period for web and mobile apps
+            try:
+                unverified = jwt.decode(token_str, options={"verify_signature": False, "verify_exp": False})
+                recovered = _resolve_user_from_unverified_claims(unverified.get("role"), unverified.get("sub"))
+                if recovered:
+                    user_id = recovered["user_id"]
+                    authenticated_role = recovered["role"]
+                    if authenticated_role == "hospital":
+                        authenticated_hospital_id = user_id
+                    logging.info("WebSocket authenticated via session grace recovery (role=%s, id=%s)", authenticated_role, user_id)
+            except Exception:
+                pass
+        except Exception as e:
+            logging.warning("WebSocket JWT decode failed: %s", e)
+
+        if not user_id or not authenticated_role:
+            logging.warning("WebSocket JWT verification rejected")
+            await websocket.close(code=4403, reason="Invalid or expired authentication token")
+            return
+
+    elif role in ("public_display", "visitor", "display", "hospital") and hospital_id:
+        with SessionLocal() as db_check:
+            hosp = db_check.query(Hospital).filter(
+                Hospital.id == hospital_id,
+                Hospital.approval_status == "APPROVED",
+                Hospital.is_published == True,
+                or_(Hospital.is_deleted == False, Hospital.is_deleted.is_(None)),
+            ).first()
+            if not hosp:
+                logging.warning("Public display WebSocket rejected: hospital %s not found or unpublished", hospital_id)
+                await websocket.close(code=4404, reason="Hospital display not found or unpublished")
+                return
+            authenticated_role = "visitor"
+            authenticated_hospital_id = hosp.id
+            user_id = None
+            clean_phone = None
+
+    else:
+        logging.warning("WebSocket connection attempt missing credentials (role=%s, phone=%s, hosp=%s)", role, phone, hospital_id)
+        await websocket.close(code=4403, reason="Authentication token or ticket required")
+        return
+
+    # ---------------------------------------------------------
+    # STEP 2: STRICT DATABASE VERIFICATION & OWNERSHIP CHECKS
+    # ---------------------------------------------------------
+    with SessionLocal() as db_session:
+        if authenticated_role == "patient":
+            pat = db_session.query(Patient).filter(Patient.id == user_id).first()
+            if not pat:
+                logging.warning("WebSocket rejected: patient ID %s not found in DB", user_id)
+                await websocket.close(code=4404, reason="Patient account not found")
+                return
+            patient_phone = normalize_phone_last10(pat.phone)
+            # Enforce phone ownership check if phone query was passed
+            if phone:
+                requested_phone = normalize_phone_last10(phone)
+                if requested_phone and requested_phone != patient_phone:
+                    logging.warning("WebSocket phone mismatch rejected: authed=%s, requested=%s", patient_phone, requested_phone)
+                    await websocket.close(code=4403, reason="Unauthorized phone identity mismatch")
+                    return
+            clean_phone = patient_phone
+
+        elif authenticated_role == "hospital":
+            hosp = db_session.query(Hospital).filter(
+                Hospital.id == user_id,
+                or_(Hospital.is_deleted == False, Hospital.is_deleted.is_(None)),
+            ).first()
+            if not hosp:
+                logging.warning("WebSocket rejected: hospital ID %s not found or deleted", user_id)
+                await websocket.close(code=4404, reason="Hospital account not found or deactivated")
+                return
+            # Enforce hospital ownership check if hospital_id query was passed
+            if hospital_id and int(hospital_id) != hosp.id:
+                logging.warning("WebSocket hospital ownership mismatch: authed=%s, requested=%s", hosp.id, hospital_id)
+                await websocket.close(code=4403, reason="Unauthorized hospital ID mismatch")
+                return
+            authenticated_hospital_id = hosp.id
+
+        elif authenticated_role == "admin":
+            adm = db_session.query(Admin).filter(Admin.id == user_id).first()
+            if not adm:
+                logging.warning("WebSocket rejected: admin ID %s not found in DB", user_id)
+                await websocket.close(code=4404, reason="Admin account not found")
+                return
 
     client_info = {
         "role": authenticated_role,
         "user_id": user_id,
-        "hospital_id": hospital_id,
+        "hospital_id": authenticated_hospital_id,
         "phone": clean_phone,
     }
 
@@ -15336,7 +15488,7 @@ async def websocket_messages_endpoint(
 
             # Patient inquiry sent via WebSocket
             if msg_type == "patient_inquiry":
-                h_id = data.get("hospital_id") or hospital_id
+                h_id = data.get("hospital_id") or authenticated_hospital_id
                 pat_name = (data.get("patient_name") or "Patient").strip()
                 pat_phone = clean_phone if (authenticated_role == "patient" and clean_phone) else (data.get("patient_phone") or "").strip()
                 msg_body = (data.get("message") or "").strip()
@@ -15393,7 +15545,7 @@ async def websocket_messages_endpoint(
                     await websocket.send_json({"type": "error", "message": "Only hospital staff or admin can reply."})
                     continue
 
-                h_id = hospital_id or data.get("hospital_id")
+                h_id = authenticated_hospital_id or hospital_id or data.get("hospital_id")
                 inq_id = data.get("inquiry_id")
                 reply_body = (data.get("reply_message") or data.get("message") or "").strip()
                 target_phone = (data.get("patient_phone") or "").strip()
@@ -15409,7 +15561,7 @@ async def websocket_messages_endpoint(
                         await websocket.send_json({"type": "error", "message": "Original inquiry not found."})
                         continue
 
-                    if authenticated_role == "hospital" and orig_inq.hospital_id != hospital_id:
+                    if authenticated_role == "hospital" and orig_inq.hospital_id != authenticated_hospital_id:
                         await websocket.send_json({"type": "error", "message": "You cannot reply to an inquiry directed to another hospital."})
                         continue
 

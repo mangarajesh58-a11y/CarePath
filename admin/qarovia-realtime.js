@@ -2,7 +2,8 @@
  * Q-Arovia Real-Time & Unified Data Synchronization Engine
  * Multi-party low-latency WebSocket communication between
  * Patients, Hospitals, and Admins across Website, Android, and iOS.
- * Enforces standardized Event Taxonomy and Database-backed Catchup.
+ * Enforces standardized Event Taxonomy, Single-Use Ticket Authentication,
+ * Exponential Backoff with Jitter, and Database-backed Catchup & REST Fallback.
  */
 (function (global) {
   "use strict";
@@ -11,8 +12,10 @@
     constructor() {
       this.ws = null;
       this.reconnectAttempts = 0;
-      this.maxReconnectDelay = 8000;
+      this.maxReconnectDelay = 30000;
+      this.reconnectTimer = null;
       this.heartbeatTimer = null;
+      this.restPollingTimer = null;
       this.options = null;
       this.listeners = new Set();
       this.isConnected = false;
@@ -20,6 +23,8 @@
       this.lastHeartbeatAck = Date.now();
       this.lastEventId = 0;
       this.isCatchingUp = false;
+      this.authFailed = false;
+      this.isDestroyed = false;
       this._bindLifecycleHooks();
     }
 
@@ -29,6 +34,43 @@
         (window.location.hostname === "127.0.0.1" ||
          window.location.hostname === "localhost");
       return isLocal ? "http://127.0.0.1:8000" : "https://carepath-3q9q.onrender.com";
+    }
+
+    getBaseWsUrl() {
+      const isLocal =
+        typeof window !== "undefined" &&
+        (window.location.hostname === "127.0.0.1" ||
+         window.location.hostname === "localhost");
+      const wsProtocol = (typeof window !== "undefined" && window.location.protocol === "https:")
+        ? "wss:"
+        : (isLocal ? "ws:" : "wss:");
+      const wsHost = isLocal ? "127.0.0.1:8000" : "carepath-3q9q.onrender.com";
+      return `${wsProtocol}//${wsHost}`;
+    }
+
+    _getStoredToken(role) {
+      if (typeof localStorage === "undefined") return "";
+      try {
+        if (role === "patient") {
+          return localStorage.getItem("patientToken") ||
+                 localStorage.getItem("patient_token") ||
+                 localStorage.getItem("token") || "";
+        } else if (role === "hospital") {
+          return localStorage.getItem("hospitalToken") ||
+                 localStorage.getItem("hospital_token") ||
+                 localStorage.getItem("token") || "";
+        } else if (role === "admin") {
+          return localStorage.getItem("adminToken") ||
+                 localStorage.getItem("admin_token") ||
+                 localStorage.getItem("token") || "";
+        }
+        return localStorage.getItem("token") ||
+               localStorage.getItem("patientToken") ||
+               localStorage.getItem("hospitalToken") ||
+               localStorage.getItem("adminToken") || "";
+      } catch (e) {
+        return "";
+      }
     }
 
     _setStatus(newStatus, detail = {}) {
@@ -44,34 +86,100 @@
       }
     }
 
-    connect(options = {}) {
-      this.options = Object.assign({}, this.options, options);
-      const { role = "patient", token = "", phone = "", hospitalId = null } = this.options;
+    async _negotiateTicket(token) {
+      if (!token) return null;
+      try {
+        const ticketUrl = `${this.getBaseHttpUrl()}/ws/ticket`;
+        const res = await fetch(ticketUrl, {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${token}`,
+            "Content-Type": "application/json"
+          }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.ticket) {
+            return data.ticket;
+          }
+        }
+      } catch (err) {
+        console.warn("[Q-Arovia Realtime] Ticket negotiation network error, falling back to direct auth:", err);
+      }
+      return null;
+    }
 
+    async connect(options = {}) {
+      this.isDestroyed = false;
+      this.authFailed = false;
+
+      // Merge options
+      this.options = Object.assign({}, this.options, options);
+      const role = this.options.role || "patient";
+
+      // Auto-resolve token if not explicitly provided
+      if (!this.options.token) {
+        const discoveredToken = this._getStoredToken(role);
+        if (discoveredToken) {
+          this.options.token = discoveredToken;
+        }
+      }
+
+      // Auto-resolve phone for patient if missing
+      if (role === "patient" && !this.options.phone) {
+        try {
+          if (typeof getActivePatientPhone === "function") {
+            const p = getActivePatientPhone();
+            if (p) this.options.phone = p.replace(/[^0-9]/g, "").slice(-10);
+          } else if (typeof localStorage !== "undefined") {
+            const p = localStorage.getItem("patientPhone") || localStorage.getItem("phone");
+            if (p) this.options.phone = p.replace(/[^0-9]/g, "").slice(-10);
+          }
+        } catch (e) {}
+      }
+
+      // Auto-resolve hospitalId for hospital if missing
+      if ((role === "hospital" || role === "display") && !this.options.hospitalId) {
+        try {
+          if (typeof localStorage !== "undefined") {
+            const hid = localStorage.getItem("hospitalId") || localStorage.getItem("hospital_id");
+            if (hid) this.options.hospitalId = hid;
+          }
+        } catch (e) {}
+      }
+
+      // Prevent concurrent duplicate connections
       if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
         return;
       }
 
+      // Clear any pending reconnect timers
+      if (this.reconnectTimer) {
+        clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+      }
+
       this._setStatus(this.reconnectAttempts > 0 ? "reconnecting" : "connecting");
 
-      // Determine WebSocket scheme & host (Single source of truth)
-      const isLocal =
-        typeof window !== "undefined" &&
-        (window.location.hostname === "127.0.0.1" ||
-         window.location.hostname === "localhost");
-      const wsProtocol = (typeof window !== "undefined" && window.location.protocol === "https:")
-        ? "wss:"
-        : (isLocal ? "ws:" : "wss:");
-      const wsHost = isLocal ? "127.0.0.1:8000" : "carepath-3q9q.onrender.com";
+      // Attempt secure single-use ticket acquisition
+      let ticket = null;
+      if (this.options.token) {
+        ticket = await this._negotiateTicket(this.options.token);
+      }
 
       const params = new URLSearchParams();
-      if (token) params.set("token", token);
-      if (role) params.set("role", role);
-      if (phone) params.set("phone", phone);
-      if (hospitalId) params.set("hospital_id", String(hospitalId));
+      if (ticket) {
+        params.set("ticket", ticket);
+      } else if (this.options.token) {
+        params.set("token", this.options.token);
+      }
 
-      const wsUrl = `${wsProtocol}//${wsHost}/ws/messages?${params.toString()}`;
-      console.log(`[Q-Arovia Realtime] Connecting to ${wsUrl} (${role})...`);
+      if (role) params.set("role", role);
+      if (this.options.phone) params.set("phone", this.options.phone);
+      if (this.options.hospitalId) params.set("hospital_id", String(this.options.hospitalId));
+
+      const wsUrl = `${this.getBaseWsUrl()}/ws/messages?${params.toString()}`;
+      console.log(`[Q-Arovia Realtime] Connecting to ${this.getBaseWsUrl()}/ws/messages (${role})...`);
 
       try {
         this.ws = new WebSocket(wsUrl);
@@ -80,6 +188,8 @@
           console.log(`[Q-Arovia Realtime] Connected successfully (${role})`);
           this._setStatus("connected", { role });
           this.reconnectAttempts = 0;
+          this.authFailed = false;
+          this._stopRestPolling();
           this._startHeartbeat();
 
           if (typeof window !== "undefined") {
@@ -105,12 +215,38 @@
         };
 
         this.ws.onerror = (err) => {
-          console.warn("[Q-Arovia Realtime] WebSocket error:", err);
+          console.warn("[Q-Arovia Realtime] WebSocket connection error:", err);
         };
 
         this.ws.onclose = (event) => {
-          this._setStatus("disconnected", { code: event.code });
+          this._setStatus("disconnected", { code: event.code, reason: event.reason });
           this._stopHeartbeat();
+
+          // Auth failure detection (4403: Forbidden, 4001: Unauthorized, 1008: Policy Violation)
+          const isAuthFailure = (event.code === 4403 || event.code === 4001 || event.code === 1008);
+
+          if (isAuthFailure) {
+            console.warn(`[Q-Arovia Realtime] WebSocket authentication rejected (code: ${event.code}, reason: ${event.reason || 'Unauthorized'}).`);
+
+            // Check if user has re-authenticated in storage with a fresh token
+            const freshToken = this._getStoredToken(role);
+            if (freshToken && freshToken !== this.options?.token) {
+              console.log("[Q-Arovia Realtime] Found fresh token in storage, retrying with new token...");
+              this.options.token = freshToken;
+              this.reconnectAttempts = 0;
+              this._scheduleReconnect();
+              return;
+            }
+
+            this.authFailed = true;
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new CustomEvent("qarovia:auth_failed", { detail: { code: event.code, reason: event.reason } }));
+            }
+            // Start REST polling as fallback if credentials might work via HTTP or public channels
+            this._startRestPolling();
+            return;
+          }
+
           console.log(`[Q-Arovia Realtime] Disconnected (code: ${event.code}). Auto-reconnecting...`);
           if (typeof window !== "undefined") {
             window.dispatchEvent(new CustomEvent("qarovia:disconnected", { detail: { code: event.code } }));
@@ -163,7 +299,7 @@
     }
 
     async catchup() {
-      if (this.isCatchingUp) return;
+      if (this.isCatchingUp || this.isDestroyed) return;
       this.isCatchingUp = true;
       try {
         const role = this.options?.role || "all";
@@ -180,11 +316,13 @@
         }
 
         const headers = {};
-        if (this.options?.token) {
-          headers["Authorization"] = `Bearer ${this.options.token}`;
+        const activeToken = this.options?.token || this._getStoredToken(role);
+        if (activeToken) {
+          headers["Authorization"] = `Bearer ${activeToken}`;
         }
 
-        const res = await fetch(url, { headers });
+        const credentialsMode = (typeof window !== "undefined" && window.location.protocol === "file:") ? "omit" : "same-origin";
+        const res = await fetch(url, { headers, credentials: credentialsMode });
         if (res.ok) {
           const body = await res.json();
           const events = body.events || [];
@@ -212,11 +350,32 @@
       }
     }
 
+    _startRestPolling() {
+      if (this.restPollingTimer || this.isConnected || this.isDestroyed) return;
+      // Background REST sync every 12 seconds when WebSocket is not connected
+      this.restPollingTimer = setInterval(async () => {
+        if (this.isConnected) {
+          this._stopRestPolling();
+          return;
+        }
+        try {
+          await this.catchup();
+        } catch (e) {}
+      }, 12000);
+    }
+
+    _stopRestPolling() {
+      if (this.restPollingTimer) {
+        clearInterval(this.restPollingTimer);
+        this.restPollingTimer = null;
+      }
+    }
+
     _bindLifecycleHooks() {
       if (typeof window === "undefined" || typeof document === "undefined") return;
 
       const triggerResume = async () => {
-        if (!this.isConnected && this.options) {
+        if (!this.isConnected && this.options && !this.isDestroyed && !this.authFailed) {
           console.log("[Q-Arovia Realtime] App resumed/visible, reconnecting WebSocket...");
           this.connect(this.options);
         } else if (this.isConnected) {
@@ -265,10 +424,24 @@
     }
 
     _scheduleReconnect() {
+      if (this.isDestroyed || this.authFailed) return;
+      if (this.reconnectTimer) {
+        clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+      }
+
       this.reconnectAttempts++;
-      const delay = Math.min(1000 * Math.pow(1.5, this.reconnectAttempts - 1), this.maxReconnectDelay);
-      setTimeout(() => {
-        if (!this.isConnected && this.options) {
+      // Exponential backoff base 1.5, capped at 30 seconds
+      const baseDelay = Math.min(1000 * Math.pow(1.5, this.reconnectAttempts - 1), this.maxReconnectDelay);
+      // Random jitter 0 - 1000ms
+      const jitter = Math.floor(Math.random() * 1000);
+      const delay = Math.round(baseDelay + jitter);
+
+      this._setStatus("reconnecting", { attempt: this.reconnectAttempts, delay });
+      this._startRestPolling();
+
+      this.reconnectTimer = setTimeout(() => {
+        if (!this.isConnected && this.options && !this.isDestroyed && !this.authFailed) {
           this.connect(this.options);
         }
       }, delay);
@@ -288,6 +461,27 @@
         return true;
       }
       return false;
+    }
+
+    disconnect(permanent = false) {
+      if (permanent) {
+        this.isDestroyed = true;
+        this.options = null;
+      }
+      if (this.reconnectTimer) {
+        clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+      }
+      this._stopHeartbeat();
+      this._stopRestPolling();
+      if (this.ws) {
+        try {
+          this.ws.onclose = null;
+          this.ws.close();
+        } catch (e) {}
+        this.ws = null;
+      }
+      this._setStatus("disconnected", { permanent });
     }
   }
 
