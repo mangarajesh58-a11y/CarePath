@@ -14893,6 +14893,17 @@ class CreateBroadcastRequest(BaseModel):
     expires_in_hours: Optional[int] = None
 
 
+class EmailBroadcastRequest(BaseModel):
+    target: str = "all"  # "all", "patients", "hospitals"
+    subject: str
+    headline: str = "Q-Arovia Platform Announcement"
+    message_body: str
+    action_button_label: Optional[str] = None
+    action_button_url: Optional[str] = None
+    test_email: Optional[str] = None
+    is_preview: bool = False
+
+
 @app.get("/broadcasts/active")
 def get_active_broadcasts(
     audience: Optional[str] = "all",
@@ -15089,6 +15100,547 @@ def admin_delete_broadcast(
     return {
         "success": True,
         "message": "Broadcast deleted successfully.",
+    }
+
+
+# ============================================================
+# PERSONALIZED EMAIL NOTIFICATIONS TO REGISTERED USERS
+# ============================================================
+
+def extract_recipient_context(record, role: str) -> dict:
+    """Extracts personalized metadata tags for a patient or hospital record."""
+    if role == "patient":
+        full_name = getattr(record, "full_name", "") or "Valued Patient"
+        return {
+            "name": full_name,
+            "first_name": full_name.split()[0] if full_name else "Patient",
+            "email": getattr(record, "email", "") or "",
+            "phone": getattr(record, "phone", "") or "Not registered",
+            "role": "Patient",
+            "account_id": f"P-{record.id}",
+            "id": str(record.id),
+            "age": str(getattr(record, "age", "")) if getattr(record, "age", None) else "N/A",
+            "gender": getattr(record, "gender", "") or "N/A",
+            "blood_group": getattr(record, "blood_group", "") or "N/A",
+            "city": getattr(record, "address", "") or "N/A",
+            "registration_date": record.created_at.strftime("%d %b %Y") if getattr(record, "created_at", None) else "Registered Patient",
+            "portal_url": "https://carepath-patient-mx5v.vercel.app",
+        }
+    else:
+        hosp_name = getattr(record, "name", "") or "Hospital Partner"
+        reg_num = getattr(record, "registration_number", None) or getattr(record, "license_id", None) or "Verified Partner"
+        return {
+            "name": hosp_name,
+            "first_name": hosp_name.split()[0] if hosp_name else "Partner",
+            "hospital_name": hosp_name,
+            "email": getattr(record, "email", "") or "",
+            "phone": getattr(record, "phone", "") or "Not registered",
+            "role": "Hospital Partner",
+            "account_id": f"H-{record.id}",
+            "id": str(record.id),
+            "city": getattr(record, "city", "") or "N/A",
+            "address": getattr(record, "address", "") or "N/A",
+            "registration_number": reg_num,
+            "approval_status": getattr(record, "approval_status", "") or "APPROVED",
+            "registration_date": "Hospital Partner",
+            "portal_url": "https://carepath-hospital.vercel.app",
+        }
+
+
+def render_personalized_text(template: str, context: dict) -> str:
+    """Replaces {{key}} variables with recipient-specific details."""
+    if not template:
+        return ""
+    result = template
+    for key, val in context.items():
+        result = result.replace(f"{{{{{key}}}}}", str(val if val is not None else ""))
+    return result
+
+
+def render_personalized_email_html(
+    headline: str,
+    body_text_or_html: str,
+    context: dict,
+    action_button_label: Optional[str] = None,
+    action_button_url: Optional[str] = None,
+) -> str:
+    """Generates an accessible, branded, mobile-responsive HTML email for personalized announcements."""
+    rendered_headline = render_personalized_text(headline, context)
+    rendered_body = render_personalized_text(body_text_or_html, context)
+
+    # Convert plain-text paragraphs to semantic HTML if HTML tags are absent
+    if "<p>" not in rendered_body and "<div" not in rendered_body:
+        paragraphs = [
+            f"<p style='margin: 0 0 16px; font-size: 15px; line-height: 1.6; color: #334155;'>{p.strip()}</p>"
+            for p in rendered_body.split("\n\n")
+            if p.strip()
+        ]
+        body_content = "".join(paragraphs) if paragraphs else f"<p style='margin: 0 0 16px; font-size: 15px; line-height: 1.6; color: #334155;'>{rendered_body}</p>"
+    else:
+        body_content = rendered_body
+
+    # Call to action button
+    button_html = ""
+    if action_button_label and action_button_url:
+        rendered_btn_url = render_personalized_text(action_button_url, context)
+        button_html = f"""
+        <table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin: 28px 0 16px;">
+          <tr>
+            <td align="center" style="border-radius: 8px; background: #0284c7;">
+              <a href="{rendered_btn_url}" target="_blank" style="display: inline-block; padding: 14px 28px; font-size: 15px; font-weight: 700; color: #ffffff; text-decoration: none; border-radius: 8px; background-color: #0284c7; letter-spacing: -0.2px;">
+                {action_button_label} &rarr;
+              </a>
+            </td>
+          </tr>
+        </table>
+        """
+
+    # Recipient profile details card
+    details_rows = [
+        f"<tr><td style='padding: 4px 0; color: #64748b; width: 35%;'>Recipient Name:</td><td style='padding: 4px 0; font-weight: 600; color: #0f172a;'>{context.get('name', 'N/A')}</td></tr>",
+        f"<tr><td style='padding: 4px 0; color: #64748b;'>Account ID:</td><td style='padding: 4px 0; font-family: monospace; font-weight: 700; color: #0284c7;'>{context.get('account_id', 'N/A')}</td></tr>",
+        f"<tr><td style='padding: 4px 0; color: #64748b;'>Account Type:</td><td style='padding: 4px 0; color: #0f172a;'>{context.get('role', 'N/A')}</td></tr>",
+        f"<tr><td style='padding: 4px 0; color: #64748b;'>Registered Email:</td><td style='padding: 4px 0; color: #0f172a;'>{context.get('email', 'N/A')}</td></tr>",
+    ]
+    if context.get("phone") and context.get("phone") != "Not registered":
+        details_rows.append(f"<tr><td style='padding: 4px 0; color: #64748b;'>Phone Number:</td><td style='padding: 4px 0; color: #0f172a;'>{context.get('phone')}</td></tr>")
+    if context.get("registration_number") and context.get("role") == "Hospital Partner":
+        details_rows.append(f"<tr><td style='padding: 4px 0; color: #64748b;'>Hospital Reg / License:</td><td style='padding: 4px 0; font-weight: 600; color: #0f172a;'>{context.get('registration_number')}</td></tr>")
+    if context.get("city") and context.get("city") != "N/A":
+        details_rows.append(f"<tr><td style='padding: 4px 0; color: #64748b;'>City / Location:</td><td style='padding: 4px 0; color: #0f172a;'>{context.get('city')}</td></tr>")
+
+    rendered_details_table = "".join(details_rows)
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <title>{rendered_headline}</title>
+  <style>
+    body, table, td, p, a, li, blockquote {{ -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }}
+    table, td {{ mso-table-lspace: 0pt; mso-table-rspace: 0pt; }}
+    img {{ -ms-interpolation-mode: bicubic; border: 0; outline: none; text-decoration: none; }}
+  </style>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; color: #1e293b;">
+  <div style="display: none; max-height: 0px; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; opacity: 0;">
+    {rendered_headline} &bull; Notice for {context.get('name', 'Registered Member')}
+  </div>
+
+  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #f8fafc; padding: 36px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 560px; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);">
+          
+          <!-- Brand Header with Logo -->
+          <tr>
+            <td style="padding: 24px 32px; text-align: center; border-bottom: 1px solid #f1f5f9; background: #ffffff;">
+              <table role="presentation" border="0" cellpadding="0" cellspacing="0" align="center" style="margin: 0 auto;">
+                <tr>
+                  <td style="vertical-align: middle; padding-right: 12px;">
+                    <img src="cid:qarovia_logo" alt="Q-Arovia" width="44" height="44" style="display: block; width: 44px; height: 44px; border-radius: 10px; object-fit: cover;" />
+                  </td>
+                  <td style="vertical-align: middle; text-align: left;">
+                    <span style="font-size: 22px; font-weight: 800; color: #0284c7; letter-spacing: -0.5px; line-height: 1.1; display: block;">Q-Arovia</span>
+                    <span style="font-size: 11px; font-weight: 600; color: #64748b; letter-spacing: 0.5px; text-transform: uppercase;">Healthcare Platform</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Content Body -->
+          <tr>
+            <td style="padding: 32px 32px 24px;">
+              <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #0284c7; margin-bottom: 8px;">
+                Platform Announcement
+              </div>
+              <h1 style="margin: 0 0 16px; font-size: 20px; font-weight: 800; color: #0f172a; line-height: 1.3;">
+                {rendered_headline}
+              </h1>
+              
+              <p style="margin: 0 0 16px; font-size: 15px; color: #334155;">
+                Hello <strong>{context.get('name', 'Valued Member')}</strong>,
+              </p>
+
+              {body_content}
+
+              <!-- Personalized Profile Badge -->
+              <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 18px; margin: 24px 0; font-size: 13px; color: #475569;">
+                <div style="font-weight: 700; color: #0f172a; margin-bottom: 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px;">Recipient Registered Profile:</div>
+                <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                  {rendered_details_table}
+                </table>
+              </div>
+
+              {button_html}
+
+              <p style="margin: 20px 0 0; font-size: 13px; line-height: 1.5; color: #64748b;">
+                Thank you for being part of the Q-Arovia healthcare network.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding: 24px 32px; background-color: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center;">
+              <p style="margin: 0 0 8px; font-size: 13px; color: #64748b;">
+                Need help or have questions? Contact <a href="mailto:support@qarovia.com" style="color: #0284c7; text-decoration: none; font-weight: 600;">support@qarovia.com</a>
+              </p>
+              <p style="margin: 0; font-size: 11px; color: #94a3b8; line-height: 1.4;">
+                &copy; 2026 Q-Arovia Healthcare Technologies. All rights reserved.<br>
+                Official notification delivered to {context.get('email', 'your registered email')}.
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+
+
+def render_personalized_email_text(
+    headline: str,
+    body_text: str,
+    context: dict,
+    action_button_label: Optional[str] = None,
+    action_button_url: Optional[str] = None,
+) -> str:
+    """Generates a structured plain-text fallback with personalized recipient details."""
+    rendered_headline = render_personalized_text(headline, context)
+    rendered_body = render_personalized_text(body_text, context)
+    action_str = f"\nAction: {action_button_label} ({render_personalized_text(action_button_url, context)})\n" if action_button_label and action_button_url else ""
+
+    return f"""Q-Arovia Healthcare Platform
+==================================================
+{rendered_headline.upper()}
+==================================================
+
+Hello {context.get('name', 'Valued Member')},
+
+{rendered_body}
+
+REGISTERED ACCOUNT DETAILS:
+- Recipient: {context.get('name')}
+- Account ID: {context.get('account_id')}
+- Role: {context.get('role')}
+- Registered Email: {context.get('email')}
+- Phone: {context.get('phone')}
+{f"- Registration Number: {context.get('registration_number')}" if context.get('role') == 'Hospital Partner' else ""}
+{action_str}
+Thank you for being part of the Q-Arovia healthcare network.
+Support: support@qarovia.com
+
+--
+(c) 2026 Q-Arovia Healthcare Technologies. All rights reserved.
+Official registered notification.
+"""
+
+
+def run_bulk_email_broadcast(
+    recipients_data: list,
+    subject_template: str,
+    headline_template: str,
+    body_template: str,
+    action_button_label: Optional[str] = None,
+    action_button_url: Optional[str] = None,
+    admin_email: str = "admin@qarovia.com",
+):
+    """Executes asynchronous rate-limited delivery across all registered recipients."""
+    import time
+    success_count = 0
+    fail_count = 0
+
+    logging.info("Starting personalized bulk email broadcast to %d recipients", len(recipients_data))
+
+    for item in recipients_data:
+        ctx = item["context"]
+        to_email = ctx.get("email", "").strip()
+        if not to_email or "@" not in to_email:
+            continue
+
+        subj = render_personalized_text(subject_template, ctx)
+        html = render_personalized_email_html(headline_template, body_template, ctx, action_button_label, action_button_url)
+        text = render_personalized_email_text(headline_template, body_template, ctx, action_button_label, action_button_url)
+
+        try:
+            ok = send_qarovia_email(
+                to_email=to_email,
+                subject=subj,
+                text=text,
+                html=html,
+                from_name="Q-Arovia",
+            )
+            if ok:
+                success_count += 1
+            else:
+                fail_count += 1
+        except Exception as exc:
+            logging.error("Failed to send personalized broadcast to %s: %s", to_email, exc)
+            fail_count += 1
+
+        # Smooth pacing to respect SMTP concurrency & provider limits (0.35s delay)
+        time.sleep(0.35)
+
+    logging.info(
+        "Bulk personalized broadcast completed: %d succeeded, %d failed out of %d total (Initiated by %s)",
+        success_count,
+        fail_count,
+        len(recipients_data),
+        admin_email,
+    )
+
+
+@app.get("/admin/notifications/email-stats")
+def admin_get_email_stats(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_role("admin")),
+):
+    """Returns total counts of registered patients and hospitals with active email addresses."""
+    patient_count = db.query(Patient).filter(Patient.email.isnot(None), Patient.email != "").count()
+    hospital_count = db.query(Hospital).filter(
+        Hospital.email.isnot(None),
+        Hospital.email != "",
+        Hospital.is_deleted == False,
+    ).count()
+
+    return {
+        "success": True,
+        "patients": patient_count,
+        "hospitals": hospital_count,
+        "total": patient_count + hospital_count,
+    }
+
+
+@app.post("/admin/notifications/email-preview")
+def admin_preview_email_broadcast(
+    data: EmailBroadcastRequest,
+    current_user: dict = Depends(require_role("admin")),
+):
+    """Generates sample personalized HTML & plain-text previews for Patient and Hospital personas."""
+    sample_patient = {
+        "name": "Ananya Senapati",
+        "first_name": "Ananya",
+        "email": "ananya.senapati@example.com",
+        "phone": "+91 98765 43210",
+        "role": "Patient",
+        "account_id": "P-104",
+        "id": "104",
+        "age": "28",
+        "gender": "Female",
+        "blood_group": "B+",
+        "city": "Bhubaneswar",
+        "registration_date": "15 Oct 2026",
+        "portal_url": "https://carepath-patient-mx5v.vercel.app",
+    }
+    sample_hospital = {
+        "name": "Apollo City Care Hospital",
+        "first_name": "Apollo",
+        "hospital_name": "Apollo City Care Hospital",
+        "email": "contact@apollocare.org",
+        "phone": "+91 91234 56789",
+        "role": "Hospital Partner",
+        "account_id": "H-58",
+        "id": "58",
+        "city": "Cuttack",
+        "address": "Ring Road Sector 4, Cuttack",
+        "registration_number": "REG-HOSP-2026-9812",
+        "approval_status": "APPROVED",
+        "registration_date": "Hospital Partner",
+        "portal_url": "https://carepath-hospital.vercel.app",
+    }
+
+    patient_subj = render_personalized_text(data.subject, sample_patient)
+    patient_html = render_personalized_email_html(
+        data.headline, data.message_body, sample_patient, data.action_button_label, data.action_button_url
+    )
+    patient_text = render_personalized_email_text(
+        data.headline, data.message_body, sample_patient, data.action_button_label, data.action_button_url
+    )
+
+    hospital_subj = render_personalized_text(data.subject, sample_hospital)
+    hospital_html = render_personalized_email_html(
+        data.headline, data.message_body, sample_hospital, data.action_button_label, data.action_button_url
+    )
+    hospital_text = render_personalized_email_text(
+        data.headline, data.message_body, sample_hospital, data.action_button_label, data.action_button_url
+    )
+
+    return {
+        "success": True,
+        "previews": {
+            "patient": {
+                "subject": patient_subj,
+                "html": patient_html,
+                "text": patient_text,
+                "context": sample_patient,
+            },
+            "hospital": {
+                "subject": hospital_subj,
+                "html": hospital_html,
+                "text": hospital_text,
+                "context": sample_hospital,
+            },
+        },
+    }
+
+
+@app.post("/admin/notifications/email-broadcast")
+def admin_send_email_broadcast(
+    data: EmailBroadcastRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_role("admin")),
+):
+    """
+    Broadcasts personalized notifications to registered emails.
+    Supports dry-run test emails, recipient filtering (all, patients, hospitals), and background throttled dispatch.
+    """
+    subject = data.subject.strip()
+    headline = data.headline.strip()
+    message_body = data.message_body.strip()
+
+    if not subject:
+        raise HTTPException(status_code=400, detail="Subject line is required.")
+    if not message_body:
+        raise HTTPException(status_code=400, detail="Message body cannot be empty.")
+
+    target = data.target.lower().strip()
+    if target not in ("all", "patients", "hospitals"):
+        target = "all"
+
+    # --- Mode 1: Single Test Email Preview ---
+    if data.test_email:
+        test_email = data.test_email.strip()
+        sample_ctx = {
+            "name": "Dr. Rajesh Admin (Test Preview)",
+            "first_name": "Rajesh",
+            "email": test_email,
+            "phone": "+91 98765 00000",
+            "role": "Administrator (Preview)",
+            "account_id": "PREVIEW-001",
+            "id": "1",
+            "city": "Bhubaneswar",
+            "registration_number": "TEST-REG-2026",
+            "approval_status": "APPROVED",
+            "registration_date": datetime.utcnow().strftime("%d %b %Y"),
+            "portal_url": "https://carepath-patient-mx5v.vercel.app",
+        }
+        subj = render_personalized_text(f"[TEST PREVIEW] {subject}", sample_ctx)
+        html = render_personalized_email_html(headline, message_body, sample_ctx, data.action_button_label, data.action_button_url)
+        text = render_personalized_email_text(headline, message_body, sample_ctx, data.action_button_label, data.action_button_url)
+
+        ok = send_qarovia_email(
+            to_email=test_email,
+            subject=subj,
+            text=text,
+            html=html,
+            from_name="Q-Arovia",
+        )
+        if not ok:
+            raise HTTPException(status_code=500, detail="Failed to send test preview email. Please verify SMTP settings.")
+
+        return {
+            "success": True,
+            "message": f"Test preview email sent successfully to {test_email}.",
+            "test_email": test_email,
+        }
+
+    # --- Mode 2: Bulk Personalized Broadcast ---
+    recipients = []
+    seen_emails = set()
+
+    if target in ("all", "patients"):
+        patients = db.query(Patient).filter(Patient.email.isnot(None), Patient.email != "").all()
+        for p in patients:
+            clean_e = p.email.strip().lower()
+            if clean_e and clean_e not in seen_emails and "@" in clean_e:
+                seen_emails.add(clean_e)
+                recipients.append({"role": "patient", "context": extract_recipient_context(p, "patient")})
+
+    if target in ("all", "hospitals"):
+        hospitals = db.query(Hospital).filter(
+            Hospital.email.isnot(None),
+            Hospital.email != "",
+            Hospital.is_deleted == False,
+        ).all()
+        for h in hospitals:
+            clean_e = h.email.strip().lower()
+            if clean_e and clean_e not in seen_emails and "@" in clean_e:
+                seen_emails.add(clean_e)
+                recipients.append({"role": "hospital", "context": extract_recipient_context(h, "hospital")})
+
+    if not recipients:
+        raise HTTPException(status_code=400, detail="No registered users found for the selected target.")
+
+    # Record Audit Log
+    admin_email = current_user.get("email", "admin@qarovia.com")
+    try:
+        audit_log = AdminAuditLog(
+            admin_email=admin_email,
+            action="EMAIL_BROADCAST",
+            target_type=target,
+            target_id=f"count_{len(recipients)}",
+            details=f"Subject: {subject} | Headline: {headline} | Recipients: {len(recipients)}",
+            created_at=datetime.utcnow(),
+        )
+        db.add(audit_log)
+        db.commit()
+    except Exception as audit_err:
+        logging.warning("Could not record email broadcast audit log: %s", audit_err)
+
+    # Schedule background dispatch
+    background_tasks.add_task(
+        run_bulk_email_broadcast,
+        recipients_data=recipients,
+        subject_template=subject,
+        headline_template=headline,
+        body_template=message_body,
+        action_button_label=data.action_button_label,
+        action_button_url=data.action_button_url,
+        admin_email=admin_email,
+    )
+
+    estimated_seconds = int(len(recipients) * 0.35)
+    return {
+        "success": True,
+        "message": f"Personalized email broadcast initiated for {len(recipients)} registered recipients.",
+        "recipient_count": len(recipients),
+        "target": target,
+        "estimated_duration_seconds": estimated_seconds,
+    }
+
+
+@app.get("/admin/notifications/email-broadcast-history")
+def admin_get_broadcast_history(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_role("admin")),
+):
+    """Fetches recent email broadcast audit logs."""
+    logs = (
+        db.query(AdminAuditLog)
+        .filter(AdminAuditLog.action == "EMAIL_BROADCAST")
+        .order_by(AdminAuditLog.id.desc())
+        .limit(20)
+        .all()
+    )
+    return {
+        "success": True,
+        "history": [
+            {
+                "id": log.id,
+                "admin_email": log.admin_email,
+                "target": log.target_type,
+                "details": log.details,
+                "created_at": log.created_at.isoformat() if log.created_at else None,
+            }
+            for log in logs
+        ],
     }
 
 
