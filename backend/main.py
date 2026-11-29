@@ -15129,6 +15129,8 @@ def extract_recipient_context(record, role: str) -> dict:
     else:
         hosp_name = getattr(record, "name", "") or "Hospital Partner"
         reg_num = getattr(record, "registration_number", None) or getattr(record, "license_id", None) or "Verified Partner"
+        fee = getattr(record, "token_fee", 0)
+        authority = getattr(record, "issuing_authority", "") or ""
         return {
             "name": hosp_name,
             "first_name": hosp_name.split()[0] if hosp_name else "Partner",
@@ -15141,6 +15143,8 @@ def extract_recipient_context(record, role: str) -> dict:
             "city": getattr(record, "city", "") or "N/A",
             "address": getattr(record, "address", "") or "N/A",
             "registration_number": reg_num,
+            "issuing_authority": authority,
+            "token_fee": f"₹{fee}" if fee else "N/A",
             "approval_status": getattr(record, "approval_status", "") or "APPROVED",
             "registration_date": "Hospital Partner",
             "portal_url": "https://carepath-hospital.vercel.app",
@@ -15208,6 +15212,10 @@ def render_personalized_email_html(
         details_rows.append(f"<tr><td style='padding: 4px 0; color: #64748b;'>Hospital Reg / License:</td><td style='padding: 4px 0; font-weight: 600; color: #0f172a;'>{context.get('registration_number')}</td></tr>")
     if context.get("city") and context.get("city") != "N/A":
         details_rows.append(f"<tr><td style='padding: 4px 0; color: #64748b;'>City / Location:</td><td style='padding: 4px 0; color: #0f172a;'>{context.get('city')}</td></tr>")
+    if context.get("issuing_authority") and context.get("role") == "Hospital Partner":
+        details_rows.append(f"<tr><td style='padding: 4px 0; color: #64748b;'>Issuing Authority:</td><td style='padding: 4px 0; color: #0f172a;'>{context.get('issuing_authority')}</td></tr>")
+    if context.get("token_fee") and context.get("token_fee") != "N/A" and context.get("role") == "Hospital Partner":
+        details_rows.append(f"<tr><td style='padding: 4px 0; color: #64748b;'>OPD Token Fee:</td><td style='padding: 4px 0; font-weight: 600; color: #0284c7;'>{context.get('token_fee')}</td></tr>")
 
     rendered_details_table = "".join(details_rows)
 

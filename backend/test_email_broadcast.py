@@ -41,6 +41,8 @@ class MockHospital:
     city = "Bhubaneswar"
     address = "Plot 12, Chandrasekharpur"
     registration_number = "OD-BBSR-HOSP-2026-0058"
+    issuing_authority = "Odisha Health Directorate"
+    token_fee = 350
     approval_status = "APPROVED"
     is_deleted = False
 
@@ -74,6 +76,8 @@ class TestPersonalizedEmailBroadcast(unittest.TestCase):
         self.assertEqual(ctx["account_id"], "H-58")
         self.assertEqual(ctx["city"], "Bhubaneswar")
         self.assertEqual(ctx["registration_number"], "OD-BBSR-HOSP-2026-0058")
+        self.assertEqual(ctx["issuing_authority"], "Odisha Health Directorate")
+        self.assertEqual(ctx["token_fee"], "₹350")
 
     def test_placeholder_substitution(self):
         """Verifies {{name}}, {{account_id}}, {{city}}, {{email}} placeholder substitutions."""
