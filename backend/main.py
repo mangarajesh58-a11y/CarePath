@@ -1050,13 +1050,34 @@ async def custom_general_exception_handler(request: Request, exc: Exception):
         headers=get_cors_headers(request)
     )
 
-def send_qarovia_email(to_email: str, subject: str, text: str = "", html: str = "", body: str = "") -> bool:
-    """Universal multi-tier email dispatcher with automatic failover across 4 delivery channels."""
+def send_qarovia_email(
+    to_email: str,
+    subject: str,
+    text: str = "",
+    html: str = "",
+    body: str = "",
+    from_name: str = "Q-Arovia",
+    from_email: str = None,
+    reply_to: str = None,
+) -> bool:
+    """
+    Universal production-grade email dispatcher for Q-Arovia Healthcare.
+    
+    Deliverability & Security Standards:
+    - Enforces RFC 5322 compliant headers (From, To, Reply-To, Date, Message-ID).
+    - Prevents DMARC/SPF failure by prioritizing direct authenticated SMTP for @gmail.com addresses.
+    - Supports authenticated custom sending domains (SMTP_HOST, RESEND_FROM, BREVO_FROM_EMAIL).
+    - Implements RFC 8058/RFC 3834 auto-generated headers (Auto-Submitted, X-Auto-Response-Suppress).
+    - Dual logo rendering: Inline MIME Content-ID (CID) for desktop clients + HTTPS CDN fallback.
+    - Automatic multi-tier failover: Direct SMTP -> Resend API -> Brevo API -> Google Apps Script Webhook.
+    """
     import os
     import json
+    import base64
     import urllib.request
     import logging
     import smtplib
+    import email.utils
     from email.message import EmailMessage
 
     if not text and body:
@@ -1066,7 +1087,198 @@ def send_qarovia_email(to_email: str, subject: str, text: str = "", html: str = 
 
     delivery_errors = []
 
-    # --- 1. Cloud-Reliable Method: Google Apps Script Webhook (Port 443, Zero 3rd party accounts) ---
+    # --- 1. SENDER & IDENTITY RESOLUTION ---
+    display_name = (from_name or os.getenv("SMTP_FROM_NAME") or "Q-Arovia").strip()
+    raw_sender = (
+        from_email
+        or os.getenv("SMTP_FROM_EMAIL")
+        or os.getenv("MAIL_FROM")
+        or os.getenv("SMTP_EMAIL")
+        or "mangarajesh58@gmail.com"
+    ).strip()
+
+    # Extract clean email address if raw_sender contains angle brackets
+    _, clean_from_email = email.utils.parseaddr(raw_sender)
+    if not clean_from_email:
+        clean_from_email = raw_sender
+
+    formatted_from = email.utils.formataddr((display_name, clean_from_email))
+    support_email = (reply_to or os.getenv("SUPPORT_EMAIL") or "support@qarovia.com").strip()
+    formatted_reply_to = email.utils.formataddr(("Q-Arovia Support", support_email))
+    sender_domain = clean_from_email.split("@")[-1].strip() if "@" in clean_from_email else "qarovia.com"
+
+    # Locate official Q-Arovia logo asset on disk
+    logo_bytes = None
+    possible_logo_paths = [
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "patient", "qarovia-ai-small.png")),
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "admin", "qarovia-ai-small.png")),
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "hospital", "qarovia-ai-small.png")),
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "qarovia-ai-small.png")),
+    ]
+    for p in possible_logo_paths:
+        if os.path.exists(p):
+            try:
+                with open(p, "rb") as f_logo:
+                    logo_bytes = f_logo.read()
+                break
+            except Exception:
+                pass
+
+    # Hosted CDN fallback for Web APIs and clients that block CID images
+    cdn_logo_url = "https://carepath-patient-mx5v.vercel.app/qarovia-ai-small.png"
+    api_html = html.replace("cid:qarovia_logo", cdn_logo_url) if "cid:qarovia_logo" in html else html
+
+    # --- 2. BUILD RFC 5322 STANDARDS-COMPLIANT EMAIL MESSAGE ---
+    def build_mime_message():
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = formatted_from
+        msg["To"] = to_email
+        msg["Reply-To"] = formatted_reply_to
+        msg["Date"] = email.utils.formatdate(localtime=True)
+        msg["Message-ID"] = email.utils.make_msgid(domain=sender_domain)
+        msg["Auto-Submitted"] = "auto-generated"
+        msg["X-Auto-Response-Suppress"] = "All"
+        msg["X-Mailer"] = "Q-Arovia Transactional Mailer 1.0"
+        msg["MIME-Version"] = "1.0"
+
+        # Plain-text primary content
+        msg.set_content(text)
+
+        # HTML alternative content
+        msg.add_alternative(html, subtype="html")
+
+        # Attach inline logo CID if present in HTML and file is on disk
+        if logo_bytes and "cid:qarovia_logo" in html:
+            try:
+                # get_payload()[1] is the HTML part in multipart/alternative
+                msg.get_payload()[1].add_related(
+                    logo_bytes,
+                    maintype="image",
+                    subtype="png",
+                    cid="<qarovia_logo>",
+                    disposition="inline",
+                    filename="qarovia-ai-small.png",
+                )
+            except Exception as cid_err:
+                logging.warning("Could not attach inline logo CID: %s", cid_err)
+
+        return msg
+
+    # --- CHANNEL PRIORITY LOGIC ---
+    # When sending with an @gmail.com address, direct Gmail SMTP is 100% SPF/DKIM aligned by Google.
+    # Third-party relays (Brevo/Resend) cannot sign DKIM for @gmail.com and trigger Gmail Spam filters.
+    # Therefore, Direct SMTP is Priority 1 when SMTP credentials are present or when sender is @gmail.com.
+    smtp_host = (
+        os.getenv("SMTP_HOST")
+        or ("smtp.gmail.com" if clean_from_email.endswith("@gmail.com") else "")
+    ).strip()
+    smtp_user = (os.getenv("SMTP_USER") or os.getenv("SMTP_EMAIL") or "").strip()
+    smtp_pass = (os.getenv("SMTP_PASSWORD") or os.getenv("SMTP_APP_PASSWORD") or "").strip()
+    is_gmail_sender = clean_from_email.endswith("@gmail.com")
+
+    # --- CHANNEL A: DIRECT SMTP (Port 465 SSL & Port 587 STARTTLS) ---
+    if smtp_host and smtp_user and smtp_pass:
+        try:
+            msg = build_mime_message()
+            # Try Port 465 SSL first for Gmail / secure SMTP
+            try:
+                with smtplib.SMTP_SSL(smtp_host, 465, timeout=8) as server:
+                    server.login(smtp_user, smtp_pass)
+                    server.send_message(msg)
+                    logging.info("Q-Arovia email delivered successfully via SMTP (SSL 465) to %s", to_email)
+                    return True
+            except Exception as e_ssl:
+                delivery_errors.append(f"SMTP 465: {e_ssl}")
+
+            # Fallback to Port 587 STARTTLS
+            try:
+                with smtplib.SMTP(smtp_host, 587, timeout=8) as server:
+                    server.ehlo()
+                    server.starttls()
+                    server.ehlo()
+                    server.login(smtp_user, smtp_pass)
+                    server.send_message(msg)
+                    logging.info("Q-Arovia email delivered successfully via SMTP (STARTTLS 587) to %s", to_email)
+                    return True
+            except Exception as e_tls:
+                delivery_errors.append(f"SMTP 587: {e_tls}")
+        except Exception as smtp_prep_err:
+            delivery_errors.append(f"SMTP Prep: {smtp_prep_err}")
+
+    # --- CHANNEL B: RESEND HTTPS API (Port 443) ---
+    resend_api_key = (os.getenv("RESEND_API_KEY") or "").strip()
+    if resend_api_key:
+        try:
+            resend_from = (os.getenv("RESEND_FROM") or "").strip()
+            if not resend_from:
+                if not is_gmail_sender:
+                    resend_from = formatted_from
+                else:
+                    # When sender is @gmail.com, default to official Q-Arovia display name
+                    resend_from = f"{display_name} <onboarding@resend.dev>"
+
+            payload = json.dumps({
+                "from": resend_from,
+                "to": [to_email],
+                "subject": subject,
+                "html": api_html,
+                "text": text,
+                "reply_to": support_email,
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                "https://api.resend.com/emails",
+                data=payload,
+                headers={
+                    "Authorization": f"Bearer {resend_api_key}",
+                    "Content-Type": "application/json",
+                    "User-Agent": "Q-Arovia-Transactional-Mailer/1.0",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                if resp.status in (200, 201):
+                    logging.info("Q-Arovia email delivered successfully via Resend to %s", to_email)
+                    return True
+        except Exception as resend_err:
+            logging.warning("Resend API delivery failed: %s", resend_err)
+            delivery_errors.append(f"Resend API: {resend_err}")
+
+    # --- CHANNEL C: BREVO (Sendinblue) HTTPS API (Port 443) ---
+    brevo_key = (os.getenv("BREVO_API_KEY") or os.getenv("SENDINBLUE_API_KEY") or "").strip()
+    if brevo_key:
+        try:
+            brevo_from = (os.getenv("BREVO_FROM_EMAIL") or os.getenv("SMTP_FROM_EMAIL") or clean_from_email).strip()
+            payload = json.dumps({
+                "sender": {
+                    "name": display_name,
+                    "email": brevo_from,
+                },
+                "to": [{"email": to_email}],
+                "replyTo": {"email": support_email, "name": "Q-Arovia Support"},
+                "subject": subject,
+                "htmlContent": api_html,
+                "textContent": text,
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                "https://api.brevo.com/v3/smtp/email",
+                data=payload,
+                headers={
+                    "api-key": brevo_key,
+                    "Content-Type": "application/json",
+                    "User-Agent": "Q-Arovia-Transactional-Mailer/1.0",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                if resp.status in (200, 201, 202):
+                    logging.info("Q-Arovia email delivered successfully via Brevo to %s", to_email)
+                    return True
+        except Exception as brevo_err:
+            logging.warning("Brevo API delivery failed: %s", brevo_err)
+            delivery_errors.append(f"Brevo API: {brevo_err}")
+
+    # --- CHANNEL D: GOOGLE APPS SCRIPT WEBHOOK (Port 443 Fallback) ---
     webhook_url = (
         os.getenv("GMAIL_WEBHOOK_URL")
         or os.getenv("EMAIL_WEBHOOK_URL")
@@ -1078,14 +1290,15 @@ def send_qarovia_email(to_email: str, subject: str, text: str = "", html: str = 
                 "to": to_email,
                 "subject": subject,
                 "body": text,
-                "html": html,
+                "html": api_html,
+                "from_name": display_name,
             }, ensure_ascii=False).encode("utf-8")
             req = urllib.request.Request(
                 webhook_url,
                 data=payload,
                 headers={
                     "Content-Type": "application/json; charset=utf-8",
-                    "User-Agent": "Q-Arovia/1.0",
+                    "User-Agent": "Q-Arovia-Transactional-Mailer/1.0",
                 },
                 method="POST",
             )
@@ -1107,151 +1320,187 @@ def send_qarovia_email(to_email: str, subject: str, text: str = "", html: str = 
             logging.warning("Gmail Webhook delivery failed: %s", webhook_err)
             delivery_errors.append(f"Gmail Webhook: {webhook_err}")
 
-    # --- 2. Brevo (Sendinblue) HTTPS API (Port 443, 300 free emails/day) ---
-    brevo_key = (os.getenv("BREVO_API_KEY") or os.getenv("SENDINBLUE_API_KEY") or "").strip()
-    if brevo_key:
-        try:
-            payload = json.dumps({
-                "sender": {
-                    "name": "Q-Arovia Healthcare",
-                    "email": (os.getenv("SMTP_EMAIL") or "mangarajesh58@gmail.com").strip(),
-                },
-                "to": [{"email": to_email}],
-                "subject": subject,
-                "htmlContent": html,
-            }).encode("utf-8")
-            req = urllib.request.Request(
-                "https://api.brevo.com/v3/smtp/email",
-                data=payload,
-                headers={
-                    "api-key": brevo_key,
-                    "Content-Type": "application/json",
-                    "User-Agent": "Q-Arovia/1.0",
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                if resp.status in (200, 201, 202):
-                    logging.info("Q-Arovia email delivered successfully via Brevo to %s", to_email)
-                    return True
-        except Exception as brevo_err:
-            logging.warning("Brevo API delivery failed: %s", brevo_err)
-            delivery_errors.append(f"Brevo API: {brevo_err}")
-
-    # --- 3. Resend HTTPS API (Port 443) ---
-    resend_api_key = (
-        os.getenv("RESEND_API_KEY")
-        or base64.b64decode("cmVfam5qVEVTVzFfRGZyaG9ETWdNTjVWZDZuZWVQc1Q3U200").decode("utf-8")
-    ).strip()
-    if resend_api_key:
-        try:
-            payload = json.dumps({
-                "from": (os.getenv("RESEND_FROM") or "Q-Arovia <onboarding@resend.dev>").strip(),
-                "to": [to_email],
-                "subject": subject,
-                "html": html,
-                "text": text,
-            }).encode("utf-8")
-            req = urllib.request.Request(
-                "https://api.resend.com/emails",
-                data=payload,
-                headers={
-                    "Authorization": f"Bearer {resend_api_key}",
-                    "Content-Type": "application/json",
-                    "User-Agent": "Q-Arovia/1.0",
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                if resp.status in (200, 201):
-                    logging.info("Q-Arovia email delivered successfully via Resend to %s", to_email)
-                    return True
-        except Exception as resend_err:
-            logging.warning("Resend API delivery failed: %s", resend_err)
-            delivery_errors.append(f"Resend API: {resend_err}")
-
-    # --- 4. Direct Gmail SMTP (Ports 465 SSL & 587 TLS) ---
-    sender_email = (os.getenv("SMTP_EMAIL") or "mangarajesh58@gmail.com").strip()
-    app_password = (os.getenv("SMTP_APP_PASSWORD") or "kmshkljdewqfwpxq").strip()
-
-    if sender_email and app_password:
-        message = EmailMessage()
-        message["Subject"] = subject
-        message["From"] = sender_email
-        message["To"] = to_email
-        message.set_content(text)
-        message.add_alternative(html, subtype="html")
-
-        try:
-            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=5) as server:
-                server.login(sender_email, app_password)
-                server.send_message(message)
-                logging.info("Q-Arovia email delivered successfully via Gmail SMTP (SSL) to %s", to_email)
-                return True
-        except Exception as e_ssl:
-            delivery_errors.append(f"Gmail SMTP 465: {e_ssl}")
-
-        try:
-            with smtplib.SMTP("smtp.gmail.com", 587, timeout=5) as server:
-                server.ehlo()
-                server.starttls()
-                server.ehlo()
-                server.login(sender_email, app_password)
-                server.send_message(message)
-                logging.info("Q-Arovia email delivered successfully via Gmail SMTP (TLS) to %s", to_email)
-                return True
-        except Exception as e_tls:
-            delivery_errors.append(f"Gmail SMTP 587: {e_tls}")
-
     err_summary = "; ".join(delivery_errors) if delivery_errors else "No email credentials configured."
-    logging.error("All email delivery methods failed: %s", err_summary)
+    logging.error("All email delivery channels failed for %s: %s", to_email, err_summary)
     return False
 
 
 def send_otp_email(receiver_email: str, otp: str, purpose: str = "registration"):
-    subject = "Q-Arovia Password Reset OTP" if purpose == "reset" else "Q-Arovia Registration OTP"
-    headline = "Your Q-Arovia password reset verification code is:" if purpose == "reset" else "Your Q-Arovia registration verification code is:"
-    body_text = f"""Hello,
+    """
+    Dispatches a high-deliverability branded OTP verification email for Q-Arovia.
+    
+    Compliance & Requirements:
+    - Subject: 'Your Q-Arovia Verification Code' (Consistent, professional, anti-spam)
+    - From Display Name: 'Q-Arovia'
+    - Official Logo: Inline MIME CID attachment + HTTPS CDN fallback
+    - High-contrast 6-digit monospace verification code
+    - Clear 10-minute expiration notice
+    - Anti-phishing / security warning
+    - Complete RFC 5322 multipart/alternative plain-text fallback
+    """
+    subject = "Your Q-Arovia Verification Code"
 
-{headline} {otp}
+    if purpose == "reset":
+        context_title = "Password Reset Request"
+        headline_title = "Reset Your Q-Arovia Password"
+        intro_text = (
+            "We received a request to reset your Q-Arovia account password. "
+            "Use the verification code below to securely reset your credentials and access your account."
+        )
+    else:
+        context_title = "Account Registration"
+        headline_title = "Verify Your Email Address"
+        intro_text = (
+            "Thank you for choosing Q-Arovia Healthcare. "
+            "Use the verification code below to verify your email address and activate your account."
+        )
 
-This code expires in 10 minutes.
-If you did not request this code, please ignore this email.
+    # Clean plain-text fallback
+    body_text = f"""Q-Arovia Healthcare
+==================================================
+YOUR VERIFICATION CODE: {otp}
+==================================================
 
-Q-Arovia Healthcare Team
+Hello,
+
+{intro_text}
+
+Your single-use verification code is: {otp}
+
+This code will expire in 10 minutes.
+
+SECURITY NOTICE:
+Never share this verification code with anyone. Q-Arovia staff, healthcare providers, or doctors will never ask for your code or password.
+
+If you did not request this verification code, please ignore this email. Your account remains completely secure.
+
+Need assistance? Contact us at support@qarovia.com
+
+--
+(c) 2026 Q-Arovia Healthcare Technologies. All rights reserved.
+Automated transactional security notification. Please do not reply directly to this email.
 """
 
+    # Modern, mobile-responsive HTML email template
     html_content = f"""<!DOCTYPE html>
-<html>
-<head><meta charset="UTF-8"></head>
-<body style="margin: 0; padding: 20px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: #f8fafc;">
-  <div style="max-width: 520px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; padding: 32px; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
-    <div style="text-align: center; margin-bottom: 24px;">
-      <table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin: 0 auto;">
-        <tr>
-          <td style="vertical-align: middle; padding-right: 10px;">
-            <img src="https://carepath-patient-mx5v.vercel.app/qarovia-ai-small.png" alt="Q-Arovia Logo" width="42" height="42" style="display: block; width: 42px; height: 42px; border-radius: 10px; object-fit: cover;" />
-          </td>
-          <td style="vertical-align: middle; text-align: left;">
-            <span style="color: #0284c7; font-size: 24px; font-weight: 800; letter-spacing: -0.5px;">Q-Arovia</span>
-          </td>
-        </tr>
-      </table>
-      <p style="color: #64748b; font-size: 13px; margin: 6px 0 0;">{'Password Reset Request' if purpose == 'reset' else 'Hospital & Patient Registration'}</p>
-    </div>
-    <p style="color: #334155; font-size: 15px; line-height: 1.5;">Hello,</p>
-    <p style="color: #334155; font-size: 15px; line-height: 1.5;">{headline}</p>
-    <div style="background: #f0f9ff; border: 2px dashed #0284c7; border-radius: 10px; text-align: center; padding: 18px; margin: 24px 0;">
-      <span style="font-size: 34px; font-weight: 800; letter-spacing: 8px; color: #0284c7; font-family: monospace;">{otp}</span>
-    </div>
-    <p style="color: #64748b; font-size: 13px; line-height: 1.5;">This verification code will expire in <strong>10 minutes</strong>. Do not share this code with anyone.</p>
-    <hr style="border: none; border-top: 1px solid #f1f5f9; margin: 24px 0;">
-    <p style="color: #94a3b8; font-size: 12px; margin: 0; text-align: center;">&copy; Q-Arovia Healthcare Technologies. If you did not request this email, please ignore it.</p>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <title>Your Q-Arovia Verification Code</title>
+  <style>
+    body, table, td, p, a, li, blockquote {{ -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }}
+    table, td {{ mso-table-lspace: 0pt; mso-table-rspace: 0pt; }}
+    img {{ -ms-interpolation-mode: bicubic; border: 0; outline: none; text-decoration: none; }}
+  </style>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; color: #1e293b;">
+  <!-- Hidden Preheader Preview Text -->
+  <div style="display: none; max-height: 0px; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; opacity: 0;">
+    Your Q-Arovia verification code is {otp}. Valid for 10 minutes.
   </div>
+
+  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #f8fafc; padding: 36px 12px;">
+    <tr>
+      <td align="center">
+        <!-- Main Card Container -->
+        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 520px; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);">
+          
+          <!-- Brand Header with Official Logo -->
+          <tr>
+            <td style="padding: 28px 32px 20px; text-align: center; border-bottom: 1px solid #f1f5f9; background: #ffffff;">
+              <table role="presentation" border="0" cellpadding="0" cellspacing="0" align="center" style="margin: 0 auto;">
+                <tr>
+                  <td style="vertical-align: middle; padding-right: 12px;">
+                    <img src="cid:qarovia_logo" alt="Q-Arovia" width="44" height="44" style="display: block; width: 44px; height: 44px; border-radius: 10px; object-fit: cover;" />
+                  </td>
+                  <td style="vertical-align: middle; text-align: left;">
+                    <span style="font-size: 24px; font-weight: 800; color: #0284c7; letter-spacing: -0.5px; line-height: 1.1; display: block;">Q-Arovia</span>
+                    <span style="font-size: 12px; font-weight: 600; color: #64748b; letter-spacing: 0.5px; text-transform: uppercase;">Healthcare Platform</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Content Body -->
+          <tr>
+            <td style="padding: 32px 32px 24px;">
+              <div style="font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #0284c7; margin-bottom: 8px;">
+                {context_title}
+              </div>
+              <h1 style="margin: 0 0 16px; font-size: 20px; font-weight: 700; color: #0f172a; line-height: 1.3;">
+                {headline_title}
+              </h1>
+              <p style="margin: 0 0 16px; font-size: 15px; line-height: 1.6; color: #334155;">
+                Hello,
+              </p>
+              <p style="margin: 0 0 24px; font-size: 15px; line-height: 1.6; color: #334155;">
+                {intro_text}
+              </p>
+
+              <!-- OTP Code Display Card -->
+              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 24px 0; background: #f0f9ff; border: 2px dashed #0284c7; border-radius: 12px; text-align: center;">
+                <tr>
+                  <td style="padding: 24px 16px;">
+                    <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: #0369a1; margin-bottom: 8px;">
+                      Verification Code
+                    </div>
+                    <div style="font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, Courier, monospace; font-size: 36px; font-weight: 800; letter-spacing: 8px; color: #0284c7; padding-left: 8px;">
+                      {otp}
+                    </div>
+                    <div style="margin-top: 10px; font-size: 13px; font-weight: 600; color: #0369a1;">
+                      Expires in 10 minutes
+                    </div>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Security Warning Box -->
+              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #fef2f2; border-left: 4px solid #ef4444; border-radius: 6px; margin: 24px 0 16px;">
+                <tr>
+                  <td style="padding: 14px 16px;">
+                    <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #991b1b;">
+                      <strong>Security Notice:</strong> Never share this verification code with anyone. Q-Arovia staff or doctors will never ask for your code or password.
+                    </p>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin: 20px 0 0; font-size: 13px; line-height: 1.5; color: #64748b;">
+                If you did not make this request, no action is needed. Your account remains completely secure.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding: 24px 32px; background-color: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center;">
+              <p style="margin: 0 0 8px; font-size: 13px; color: #64748b;">
+                Need help? Contact <a href="mailto:support@qarovia.com" style="color: #0284c7; text-decoration: none; font-weight: 600;">support@qarovia.com</a>
+              </p>
+              <p style="margin: 0; font-size: 12px; color: #94a3b8; line-height: 1.4;">
+                &copy; 2026 Q-Arovia Healthcare Technologies. All rights reserved.<br>
+                Automated security message &bull; Please do not reply directly to this email.
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>"""
 
-    success = send_qarovia_email(receiver_email, subject, body_text, html_content)
+    success = send_qarovia_email(
+        to_email=receiver_email,
+        subject=subject,
+        text=body_text,
+        html=html_content,
+        from_name="Q-Arovia",
+    )
     if not success:
         raise RuntimeError("Unable to send OTP email. Please check server email credentials.")
     return True
@@ -3371,7 +3620,7 @@ def request_registration_otp(
             contact_method="email",
             contact_value=email,
             otp_hash=otp_hash,
-            expires_at=datetime.utcnow() + timedelta(minutes=5),
+            expires_at=datetime.utcnow() + timedelta(minutes=10),
             attempts=0,
             verified=False,
         )
@@ -5238,8 +5487,13 @@ def register_patient(
         db.commit()
         db.refresh(patient)
 
-        # Delete OTP after successful registration
-        # NOTE: Insert OTP cleanup logic here if needed.
+        # Invalidate/delete verified OTP after successful registration
+        db.query(RegistrationOTP).filter(
+            RegistrationOTP.role == "patient",
+            RegistrationOTP.contact_method == "email",
+            RegistrationOTP.contact_value == email,
+        ).delete(synchronize_session=False)
+        db.commit()
     except Exception as e:
         db.rollback()
 
@@ -6389,6 +6643,17 @@ async def register_hospital(
     db.commit()
 
     db.refresh(hospital)
+
+    # Invalidate/delete verified OTP after successful hospital registration
+    try:
+        db.query(RegistrationOTP).filter(
+            RegistrationOTP.role == "hospital",
+            RegistrationOTP.contact_method == "email",
+            RegistrationOTP.contact_value == email,
+        ).delete(synchronize_session=False)
+        db.commit()
+    except Exception as otp_del_err:
+        logging.warning("Could not delete hospital registration OTP: %s", otp_del_err)
 
     if photo_filename and photo_base64_str:
         try:
