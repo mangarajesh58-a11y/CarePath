@@ -15465,6 +15465,64 @@ def admin_get_email_stats(
     }
 
 
+@app.get("/admin/notifications/email-recipients")
+def admin_get_email_recipients(
+    target: str = "all",
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_role("admin")),
+):
+    """Returns the verified deliverable recipient list with names, emails, roles, IDs, and cities."""
+    target = target.lower().strip()
+    recipients = []
+    seen_patient_emails = set()
+    seen_hospital_emails = set()
+
+    if target in ("all", "patients"):
+        patients = db.query(Patient).filter(Patient.email.isnot(None), Patient.email != "").all()
+        for p in patients:
+            clean_e = p.email.strip().lower()
+            if clean_e and clean_e not in seen_patient_emails and "@" in clean_e and is_deliverable_email(clean_e):
+                seen_patient_emails.add(clean_e)
+                ctx = extract_recipient_context(p, "patient")
+                recipients.append({
+                    "id": p.id,
+                    "name": p.full_name or "Registered Patient",
+                    "email": clean_e,
+                    "phone": p.phone or "N/A",
+                    "role": "Patient",
+                    "account_id": f"P-{p.id}",
+                    "city": ctx.get("city") or "N/A",
+                })
+
+    if target in ("all", "hospitals"):
+        hospitals = db.query(Hospital).filter(
+            Hospital.email.isnot(None),
+            Hospital.email != "",
+            Hospital.is_deleted == False,
+        ).all()
+        for h in hospitals:
+            clean_e = h.email.strip().lower()
+            if clean_e and clean_e not in seen_hospital_emails and "@" in clean_e and is_deliverable_email(clean_e):
+                seen_hospital_emails.add(clean_e)
+                ctx = extract_recipient_context(h, "hospital")
+                recipients.append({
+                    "id": h.id,
+                    "name": h.name or "Partner Hospital",
+                    "email": clean_e,
+                    "phone": h.phone or "N/A",
+                    "role": "Hospital Partner",
+                    "account_id": f"H-{h.id}",
+                    "city": ctx.get("city") or "N/A",
+                })
+
+    return {
+        "success": True,
+        "target": target,
+        "count": len(recipients),
+        "recipients": recipients,
+    }
+
+
 @app.post("/admin/notifications/email-preview")
 def admin_preview_email_broadcast(
     data: EmailBroadcastRequest,
@@ -15601,14 +15659,15 @@ def admin_send_email_broadcast(
 
     # --- Mode 2: Bulk Personalized Broadcast ---
     recipients = []
-    seen_emails = set()
+    seen_patient_emails = set()
+    seen_hospital_emails = set()
 
     if target in ("all", "patients"):
         patients = db.query(Patient).filter(Patient.email.isnot(None), Patient.email != "").all()
         for p in patients:
             clean_e = p.email.strip().lower()
-            if clean_e and clean_e not in seen_emails and "@" in clean_e and is_deliverable_email(clean_e):
-                seen_emails.add(clean_e)
+            if clean_e and clean_e not in seen_patient_emails and "@" in clean_e and is_deliverable_email(clean_e):
+                seen_patient_emails.add(clean_e)
                 recipients.append({"role": "patient", "context": extract_recipient_context(p, "patient")})
 
     if target in ("all", "hospitals"):
@@ -15619,8 +15678,8 @@ def admin_send_email_broadcast(
         ).all()
         for h in hospitals:
             clean_e = h.email.strip().lower()
-            if clean_e and clean_e not in seen_emails and "@" in clean_e and is_deliverable_email(clean_e):
-                seen_emails.add(clean_e)
+            if clean_e and clean_e not in seen_hospital_emails and "@" in clean_e and is_deliverable_email(clean_e):
+                seen_hospital_emails.add(clean_e)
                 recipients.append({"role": "hospital", "context": extract_recipient_context(h, "hospital")})
 
     if not recipients:
