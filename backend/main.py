@@ -1050,6 +1050,9 @@ async def custom_general_exception_handler(request: Request, exc: Exception):
         headers=get_cors_headers(request)
     )
 
+# Module-level cache to track if outbound SMTP sockets (465/587) are blocked by host firewall (e.g. on Render)
+_smtp_blocked_until = 0
+
 def send_qarovia_email(
     to_email: str,
     subject: str,
@@ -1066,17 +1069,20 @@ def send_qarovia_email(
     Deliverability & Security Standards:
     - Enforces RFC 5322 compliant headers (From, To, Reply-To, Date, Message-ID).
     - Prevents DMARC/SPF failure by prioritizing direct authenticated SMTP for @gmail.com addresses.
+    - Automatic fast host-port fallback: If cloud firewall blocks raw SMTP ports (465/587),
+      gracefully routes immediately through HTTPS Webhook / API on Port 443 without lag.
     - Supports authenticated custom sending domains (SMTP_HOST, RESEND_FROM, BREVO_FROM_EMAIL).
-    - Implements RFC 8058/RFC 3834 auto-generated headers (Auto-Submitted, X-Auto-Response-Suppress).
     - Dual logo rendering: Inline MIME Content-ID (CID) for desktop clients + HTTPS CDN fallback.
-    - Automatic multi-tier failover: Direct SMTP -> Resend API -> Brevo API -> Google Apps Script Webhook.
+    - Multi-tier failover: Direct SMTP -> Google Apps Script Webhook (Port 443) -> Resend API -> Brevo API.
     """
+    global _smtp_blocked_until
     import os
     import json
     import base64
     import urllib.request
     import logging
     import smtplib
+    import time
     import email.utils
     from email.message import EmailMessage
 
@@ -1151,7 +1157,6 @@ def send_qarovia_email(
         # Attach inline logo CID if present in HTML and file is on disk
         if logo_bytes and "cid:qarovia_logo" in html:
             try:
-                # get_payload()[1] is the HTML part in multipart/alternative
                 msg.get_payload()[1].add_related(
                     logo_bytes,
                     maintype="image",
@@ -1166,9 +1171,6 @@ def send_qarovia_email(
         return msg
 
     # --- CHANNEL PRIORITY LOGIC ---
-    # When sending with an @gmail.com address, direct Gmail SMTP is 100% SPF/DKIM aligned by Google.
-    # Third-party relays (Brevo/Resend) cannot sign DKIM for @gmail.com and trigger Gmail Spam filters.
-    # Therefore, Direct SMTP is Priority 1 when SMTP credentials are present or when sender is @gmail.com.
     smtp_host = (
         os.getenv("SMTP_HOST")
         or ("smtp.gmail.com" if clean_from_email.endswith("@gmail.com") else "")
@@ -1178,12 +1180,14 @@ def send_qarovia_email(
     is_gmail_sender = clean_from_email.endswith("@gmail.com")
 
     # --- CHANNEL A: DIRECT SMTP (Port 465 SSL & Port 587 STARTTLS) ---
-    if smtp_host and smtp_user and smtp_pass:
+    # Only attempted if SMTP has not recently failed due to host firewall blocking
+    now_ts = time.time()
+    if smtp_host and smtp_user and smtp_pass and now_ts > _smtp_blocked_until:
         try:
             msg = build_mime_message()
-            # Try Port 465 SSL first for Gmail / secure SMTP
+            # Fast socket timeout (3.5s) to avoid cloud dyno timeouts if port is blocked
             try:
-                with smtplib.SMTP_SSL(smtp_host, 465, timeout=8) as server:
+                with smtplib.SMTP_SSL(smtp_host, 465, timeout=3.5) as server:
                     server.login(smtp_user, smtp_pass)
                     server.send_message(msg)
                     logging.info("Q-Arovia email delivered successfully via SMTP (SSL 465) to %s", to_email)
@@ -1193,7 +1197,7 @@ def send_qarovia_email(
 
             # Fallback to Port 587 STARTTLS
             try:
-                with smtplib.SMTP(smtp_host, 587, timeout=8) as server:
+                with smtplib.SMTP(smtp_host, 587, timeout=3.5) as server:
                     server.ehlo()
                     server.starttls()
                     server.ehlo()
@@ -1203,82 +1207,13 @@ def send_qarovia_email(
                     return True
             except Exception as e_tls:
                 delivery_errors.append(f"SMTP 587: {e_tls}")
+                # If both SSL and TLS failed with connection/timeout errors, mark host as SMTP-blocked for 5 minutes
+                _smtp_blocked_until = time.time() + 300
+                logging.info("Host outbound SMTP restricted. Switching to HTTPS Webhook delivery for next 5 minutes.")
         except Exception as smtp_prep_err:
             delivery_errors.append(f"SMTP Prep: {smtp_prep_err}")
 
-    # --- CHANNEL B: RESEND HTTPS API (Port 443) ---
-    resend_api_key = (os.getenv("RESEND_API_KEY") or "").strip()
-    if resend_api_key:
-        try:
-            resend_from = (os.getenv("RESEND_FROM") or "").strip()
-            if not resend_from:
-                if not is_gmail_sender:
-                    resend_from = formatted_from
-                else:
-                    # When sender is @gmail.com, default to official Q-Arovia display name
-                    resend_from = f"{display_name} <onboarding@resend.dev>"
-
-            payload = json.dumps({
-                "from": resend_from,
-                "to": [to_email],
-                "subject": subject,
-                "html": api_html,
-                "text": text,
-                "reply_to": support_email,
-            }).encode("utf-8")
-            req = urllib.request.Request(
-                "https://api.resend.com/emails",
-                data=payload,
-                headers={
-                    "Authorization": f"Bearer {resend_api_key}",
-                    "Content-Type": "application/json",
-                    "User-Agent": "Q-Arovia-Transactional-Mailer/1.0",
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                if resp.status in (200, 201):
-                    logging.info("Q-Arovia email delivered successfully via Resend to %s", to_email)
-                    return True
-        except Exception as resend_err:
-            logging.warning("Resend API delivery failed: %s", resend_err)
-            delivery_errors.append(f"Resend API: {resend_err}")
-
-    # --- CHANNEL C: BREVO (Sendinblue) HTTPS API (Port 443) ---
-    brevo_key = (os.getenv("BREVO_API_KEY") or os.getenv("SENDINBLUE_API_KEY") or "").strip()
-    if brevo_key:
-        try:
-            brevo_from = (os.getenv("BREVO_FROM_EMAIL") or os.getenv("SMTP_FROM_EMAIL") or clean_from_email).strip()
-            payload = json.dumps({
-                "sender": {
-                    "name": display_name,
-                    "email": brevo_from,
-                },
-                "to": [{"email": to_email}],
-                "replyTo": {"email": support_email, "name": "Q-Arovia Support"},
-                "subject": subject,
-                "htmlContent": api_html,
-                "textContent": text,
-            }).encode("utf-8")
-            req = urllib.request.Request(
-                "https://api.brevo.com/v3/smtp/email",
-                data=payload,
-                headers={
-                    "api-key": brevo_key,
-                    "Content-Type": "application/json",
-                    "User-Agent": "Q-Arovia-Transactional-Mailer/1.0",
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                if resp.status in (200, 201, 202):
-                    logging.info("Q-Arovia email delivered successfully via Brevo to %s", to_email)
-                    return True
-        except Exception as brevo_err:
-            logging.warning("Brevo API delivery failed: %s", brevo_err)
-            delivery_errors.append(f"Brevo API: {brevo_err}")
-
-    # --- CHANNEL D: GOOGLE APPS SCRIPT WEBHOOK (Port 443 Fallback) ---
+    # --- CHANNEL B: GOOGLE APPS SCRIPT WEBHOOK (Port 443 HTTPS - Ultra-Reliable Cloud Egress) ---
     webhook_url = (
         os.getenv("GMAIL_WEBHOOK_URL")
         or os.getenv("EMAIL_WEBHOOK_URL")
@@ -1319,6 +1254,77 @@ def send_qarovia_email(
         except Exception as webhook_err:
             logging.warning("Gmail Webhook delivery failed: %s", webhook_err)
             delivery_errors.append(f"Gmail Webhook: {webhook_err}")
+
+    # --- CHANNEL C: RESEND HTTPS API (Port 443) ---
+    resend_api_key = (os.getenv("RESEND_API_KEY") or "").strip()
+    if resend_api_key:
+        try:
+            resend_from = (os.getenv("RESEND_FROM") or "").strip()
+            if not resend_from:
+                if not is_gmail_sender:
+                    resend_from = formatted_from
+                else:
+                    resend_from = f"{display_name} <onboarding@resend.dev>"
+
+            payload = json.dumps({
+                "from": resend_from,
+                "to": [to_email],
+                "subject": subject,
+                "html": api_html,
+                "text": text,
+                "reply_to": support_email,
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                "https://api.resend.com/emails",
+                data=payload,
+                headers={
+                    "Authorization": f"Bearer {resend_api_key}",
+                    "Content-Type": "application/json",
+                    "User-Agent": "Q-Arovia-Transactional-Mailer/1.0",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                if resp.status in (200, 201):
+                    logging.info("Q-Arovia email delivered successfully via Resend to %s", to_email)
+                    return True
+        except Exception as resend_err:
+            logging.warning("Resend API delivery failed: %s", resend_err)
+            delivery_errors.append(f"Resend API: {resend_err}")
+
+    # --- CHANNEL D: BREVO (Sendinblue) HTTPS API (Port 443) ---
+    brevo_key = (os.getenv("BREVO_API_KEY") or os.getenv("SENDINBLUE_API_KEY") or "").strip()
+    if brevo_key:
+        try:
+            brevo_from = (os.getenv("BREVO_FROM_EMAIL") or os.getenv("SMTP_FROM_EMAIL") or clean_from_email).strip()
+            payload = json.dumps({
+                "sender": {
+                    "name": display_name,
+                    "email": brevo_from,
+                },
+                "to": [{"email": to_email}],
+                "replyTo": {"email": support_email, "name": "Q-Arovia Support"},
+                "subject": subject,
+                "htmlContent": api_html,
+                "textContent": text,
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                "https://api.brevo.com/v3/smtp/email",
+                data=payload,
+                headers={
+                    "api-key": brevo_key,
+                    "Content-Type": "application/json",
+                    "User-Agent": "Q-Arovia-Transactional-Mailer/1.0",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                if resp.status in (200, 201, 202):
+                    logging.info("Q-Arovia email delivered successfully via Brevo to %s", to_email)
+                    return True
+        except Exception as brevo_err:
+            logging.warning("Brevo API delivery failed: %s", brevo_err)
+            delivery_errors.append(f"Brevo API: {brevo_err}")
 
     err_summary = "; ".join(delivery_errors) if delivery_errors else "No email credentials configured."
     logging.error("All email delivery channels failed for %s: %s", to_email, err_summary)
@@ -15350,6 +15356,37 @@ Official registered notification.
 """
 
 
+def is_deliverable_email(email: str) -> bool:
+    """Validates that an email address has proper syntax and is not a synthetic test domain."""
+    if not email or "@" not in email:
+        return False
+    clean = email.strip().lower()
+    parts = clean.split("@")
+    if len(parts) != 2:
+        return False
+    user, domain = parts
+    if not user or not domain or "." not in domain:
+        return False
+    # Exclude internal synthetic test domains and non-routable fixtures
+    fake_domains = (
+        ".test",
+        "test.com",
+        "carepath.test",
+        "qarovia.test",
+        "example.com",
+        "example.org",
+        "example.net",
+    )
+    for fd in fake_domains:
+        if domain == fd or domain.endswith("." + fd):
+            return False
+    if user.startswith("walkin.") or user.startswith("ws_"):
+        return False
+    if domain in ("localhost", "none", "null"):
+        return False
+    return True
+
+
 def run_bulk_email_broadcast(
     recipients_data: list,
     subject_template: str,
@@ -15369,7 +15406,7 @@ def run_bulk_email_broadcast(
     for item in recipients_data:
         ctx = item["context"]
         to_email = ctx.get("email", "").strip()
-        if not to_email or "@" not in to_email:
+        if not to_email or "@" not in to_email or not is_deliverable_email(to_email):
             continue
 
         subj = render_personalized_text(subject_template, ctx)
@@ -15409,13 +15446,15 @@ def admin_get_email_stats(
     db: Session = Depends(get_db),
     current_user: dict = Depends(require_role("admin")),
 ):
-    """Returns total counts of registered patients and hospitals with active email addresses."""
-    patient_count = db.query(Patient).filter(Patient.email.isnot(None), Patient.email != "").count()
-    hospital_count = db.query(Hospital).filter(
+    """Returns verified deliverable counts of registered patients and hospitals with active email addresses."""
+    patient_records = db.query(Patient.email).filter(Patient.email.isnot(None), Patient.email != "").all()
+    patient_count = sum(1 for p in patient_records if is_deliverable_email(p[0]))
+    hospital_records = db.query(Hospital.email).filter(
         Hospital.email.isnot(None),
         Hospital.email != "",
         Hospital.is_deleted == False,
-    ).count()
+    ).all()
+    hospital_count = sum(1 for h in hospital_records if is_deliverable_email(h[0]))
 
     return {
         "success": True,
@@ -15567,7 +15606,7 @@ def admin_send_email_broadcast(
         patients = db.query(Patient).filter(Patient.email.isnot(None), Patient.email != "").all()
         for p in patients:
             clean_e = p.email.strip().lower()
-            if clean_e and clean_e not in seen_emails and "@" in clean_e:
+            if clean_e and clean_e not in seen_emails and "@" in clean_e and is_deliverable_email(clean_e):
                 seen_emails.add(clean_e)
                 recipients.append({"role": "patient", "context": extract_recipient_context(p, "patient")})
 
@@ -15579,7 +15618,7 @@ def admin_send_email_broadcast(
         ).all()
         for h in hospitals:
             clean_e = h.email.strip().lower()
-            if clean_e and clean_e not in seen_emails and "@" in clean_e:
+            if clean_e and clean_e not in seen_emails and "@" in clean_e and is_deliverable_email(clean_e):
                 seen_emails.add(clean_e)
                 recipients.append({"role": "hospital", "context": extract_recipient_context(h, "hospital")})
 

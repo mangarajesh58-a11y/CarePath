@@ -26,6 +26,7 @@ from main import (
     render_personalized_email_html,
     render_personalized_email_text,
     send_qarovia_email,
+    is_deliverable_email,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -91,7 +92,7 @@ def main():
             patients = db.query(Patient).filter(Patient.email.isnot(None), Patient.email != "").all()
             for p in patients:
                 clean_e = p.email.strip().lower()
-                if clean_e and clean_e not in seen_emails and "@" in clean_e:
+                if clean_e and clean_e not in seen_emails and "@" in clean_e and is_deliverable_email(clean_e):
                     seen_emails.add(clean_e)
                     recipients.append({"role": "patient", "context": extract_recipient_context(p, "patient")})
 
@@ -103,7 +104,7 @@ def main():
             ).all()
             for h in hospitals:
                 clean_e = h.email.strip().lower()
-                if clean_e and clean_e not in seen_emails and "@" in clean_e:
+                if clean_e and clean_e not in seen_emails and "@" in clean_e and is_deliverable_email(clean_e):
                     seen_emails.add(clean_e)
                     recipients.append({"role": "hospital", "context": extract_recipient_context(h, "hospital")})
 
