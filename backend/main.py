@@ -15372,6 +15372,7 @@ def is_deliverable_email(email: str) -> bool:
         ".test",
         "test.com",
         "carepath.test",
+        "carepath.io",
         "qarovia.test",
         "example.com",
         "example.org",
