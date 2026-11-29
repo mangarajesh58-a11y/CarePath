@@ -1143,10 +1143,9 @@ def send_qarovia_email(
         msg["Reply-To"] = formatted_reply_to
         msg["Date"] = email.utils.formatdate(localtime=True)
         msg["Message-ID"] = email.utils.make_msgid(domain=sender_domain)
-        msg["Auto-Submitted"] = "auto-generated"
-        msg["X-Auto-Response-Suppress"] = "All"
-        msg["X-Mailer"] = "Q-Arovia Transactional Mailer 1.0"
         msg["MIME-Version"] = "1.0"
+        msg["X-Priority"] = "3"
+        msg["Importance"] = "Normal"
 
         # Plain-text primary content
         msg.set_content(text)
@@ -14902,11 +14901,12 @@ class CreateBroadcastRequest(BaseModel):
 class EmailBroadcastRequest(BaseModel):
     target: str = "all"  # "all", "patients", "hospitals"
     subject: str
-    headline: str = "Q-Arovia Platform Announcement"
+    headline: str = "Q-Arovia Healthcare System Notification"
     message_body: str
     action_button_label: Optional[str] = None
     action_button_url: Optional[str] = None
     test_email: Optional[str] = None
+    send_all_to: Optional[str] = None
     is_preview: bool = False
 
 
@@ -15194,11 +15194,11 @@ def render_personalized_email_html(
     if action_button_label and action_button_url:
         rendered_btn_url = render_personalized_text(action_button_url, context)
         button_html = f"""
-        <table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin: 28px 0 16px;">
+        <table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin: 20px 0 12px;">
           <tr>
-            <td align="center" style="border-radius: 8px; background: #0284c7;">
-              <a href="{rendered_btn_url}" target="_blank" style="display: inline-block; padding: 14px 28px; font-size: 15px; font-weight: 700; color: #ffffff; text-decoration: none; border-radius: 8px; background-color: #0284c7; letter-spacing: -0.2px;">
-                {action_button_label} &rarr;
+            <td align="left" style="border-radius: 6px; background: #0284c7;">
+              <a href="{rendered_btn_url}" target="_blank" style="display: inline-block; padding: 11px 22px; font-size: 14px; font-weight: 700; color: #ffffff; text-decoration: none; border-radius: 6px; background-color: #0284c7;">
+                {action_button_label}
               </a>
             </td>
           </tr>
@@ -15246,18 +15246,18 @@ def render_personalized_email_html(
   <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #f8fafc; padding: 36px 12px;">
     <tr>
       <td align="center">
-        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 560px; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);">
+        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 580px; background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden;">
           
           <!-- Brand Header with Logo -->
           <tr>
-            <td style="padding: 24px 32px; text-align: center; border-bottom: 1px solid #f1f5f9; background: #ffffff;">
-              <table role="presentation" border="0" cellpadding="0" cellspacing="0" align="center" style="margin: 0 auto;">
+            <td style="padding: 24px 32px; border-bottom: 1px solid #e2e8f0; background: #ffffff;">
+              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                 <tr>
-                  <td style="vertical-align: middle; padding-right: 12px;">
-                    <img src="cid:qarovia_logo" alt="Q-Arovia" width="44" height="44" style="display: block; width: 44px; height: 44px; border-radius: 10px; object-fit: cover;" />
+                  <td style="vertical-align: middle; width: 44px; padding-right: 12px;">
+                    <img src="cid:qarovia_logo" alt="Q-Arovia" width="40" height="40" style="display: block; width: 40px; height: 40px; border-radius: 8px;" />
                   </td>
                   <td style="vertical-align: middle; text-align: left;">
-                    <span style="font-size: 22px; font-weight: 800; color: #0284c7; letter-spacing: -0.5px; line-height: 1.1; display: block;">Q-Arovia</span>
+                    <span style="font-size: 20px; font-weight: 800; color: #0284c7; letter-spacing: -0.3px; line-height: 1.1; display: block;">Q-Arovia</span>
                     <span style="font-size: 11px; font-weight: 600; color: #64748b; letter-spacing: 0.5px; text-transform: uppercase;">Healthcare Platform</span>
                   </td>
                 </tr>
@@ -15267,23 +15267,20 @@ def render_personalized_email_html(
 
           <!-- Content Body -->
           <tr>
-            <td style="padding: 32px 32px 24px;">
-              <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #0284c7; margin-bottom: 8px;">
-                Platform Announcement
-              </div>
-              <h1 style="margin: 0 0 16px; font-size: 20px; font-weight: 800; color: #0f172a; line-height: 1.3;">
+            <td style="padding: 28px 32px 20px;">
+              <h1 style="margin: 0 0 16px; font-size: 19px; font-weight: 700; color: #0f172a; line-height: 1.35;">
                 {rendered_headline}
               </h1>
               
-              <p style="margin: 0 0 16px; font-size: 15px; color: #334155;">
-                Hello <strong>{context.get('name', 'Valued Member')}</strong>,
+              <p style="margin: 0 0 16px; font-size: 15px; color: #334155; line-height: 1.5;">
+                Dear {context.get('name', 'Valued Member')},
               </p>
 
               {body_content}
 
               <!-- Personalized Profile Badge -->
-              <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 18px; margin: 24px 0; font-size: 13px; color: #475569;">
-                <div style="font-weight: 700; color: #0f172a; margin-bottom: 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px;">Recipient Registered Profile:</div>
+              <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 18px; margin: 20px 0; font-size: 13px; color: #475569;">
+                <div style="font-weight: 700; color: #0f172a; margin-bottom: 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px;">Registered Account Details:</div>
                 <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
                   {rendered_details_table}
                 </table>
@@ -15291,8 +15288,10 @@ def render_personalized_email_html(
 
               {button_html}
 
-              <p style="margin: 20px 0 0; font-size: 13px; line-height: 1.5; color: #64748b;">
-                Thank you for being part of the Q-Arovia healthcare network.
+              <p style="margin: 24px 0 0; font-size: 14px; line-height: 1.6; color: #475569;">
+                Sincerely,<br>
+                <strong style="color: #0f172a;">Q-Arovia Healthcare Operations</strong><br>
+                <span style="font-size: 12px; color: #64748b;">Official Healthcare Communication</span>
               </p>
             </td>
           </tr>
@@ -15396,38 +15395,41 @@ def run_bulk_email_broadcast(
     action_button_label: Optional[str] = None,
     action_button_url: Optional[str] = None,
     admin_email: str = "admin@qarovia.com",
+    send_all_to: Optional[str] = None,
 ):
     """Executes asynchronous rate-limited delivery across all registered recipients."""
     import time
     success_count = 0
     fail_count = 0
 
-    logging.info("Starting personalized bulk email broadcast to %d recipients", len(recipients_data))
+    logging.info("Starting personalized bulk email broadcast to %d recipients (send_all_to=%s)", len(recipients_data), send_all_to)
 
     for item in recipients_data:
         ctx = item["context"]
-        to_email = ctx.get("email", "").strip()
-        if not to_email or "@" not in to_email or not is_deliverable_email(to_email):
+        registered_email = ctx.get("email", "").strip()
+        if not registered_email or "@" not in registered_email or not is_deliverable_email(registered_email):
             continue
 
-        subj = render_personalized_text(subject_template, ctx)
+        effective_to = send_all_to.strip() if send_all_to else registered_email
+        base_subj = render_personalized_text(subject_template, ctx)
+        subj = f"[{ctx.get('name', 'User')}] {base_subj}" if send_all_to else base_subj
         html = render_personalized_email_html(headline_template, body_template, ctx, action_button_label, action_button_url)
         text = render_personalized_email_text(headline_template, body_template, ctx, action_button_label, action_button_url)
 
         try:
             ok = send_qarovia_email(
-                to_email=to_email,
+                to_email=effective_to,
                 subject=subj,
                 text=text,
                 html=html,
-                from_name="Q-Arovia",
+                from_name="Q-Arovia Healthcare",
             )
             if ok:
                 success_count += 1
             else:
                 fail_count += 1
         except Exception as exc:
-            logging.error("Failed to send personalized broadcast to %s: %s", to_email, exc)
+            logging.error("Failed to send personalized broadcast to %s: %s", effective_to, exc)
             fail_count += 1
 
         # Smooth pacing to respect SMTP concurrency & provider limits (0.35s delay)
@@ -15711,14 +15713,17 @@ def admin_send_email_broadcast(
         action_button_label=data.action_button_label,
         action_button_url=data.action_button_url,
         admin_email=admin_email,
+        send_all_to=data.send_all_to,
     )
 
     estimated_seconds = int(len(recipients) * 0.35)
+    routing_msg = f" (Auditing to {data.send_all_to})" if data.send_all_to else ""
     return {
         "success": True,
-        "message": f"Personalized email broadcast initiated for {len(recipients)} registered recipients.",
+        "message": f"Personalized email broadcast initiated for {len(recipients)} registered recipients{routing_msg}.",
         "recipient_count": len(recipients),
         "target": target,
+        "send_all_to": data.send_all_to,
         "estimated_duration_seconds": estimated_seconds,
     }
 

@@ -683,6 +683,14 @@ Please visit your portal to review updated OPD schedules and live queue consulta
                     </div>
                 </div>
 
+                <!-- ADMIN AUDIT OPTION -->
+                <div style="margin-top: 14px; background: #f0fdf4; border: 1.5px solid #bbf7d0; border-radius: 8px; padding: 12px 16px;">
+                    <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 13.5px; color: #166534; font-weight: 600; margin: 0;">
+                        <input type="checkbox" id="sendAllToAdmin" style="width: 18px; height: 18px; accent-color: #16a34a;">
+                        <span>🧪 <strong>Admin Test Mode:</strong> Send all generated emails directly to my email (<code style="color: #0369a1; font-weight: 700;">mangarajesh58@gmail.com</code>) so I can verify every recipient's personalized details in my own inbox.</span>
+                    </label>
+                </div>
+
                 <!-- TEST PREVIEW & BROADCAST ACTIONS ROW -->
                 <div style="margin-top: 24px; padding-top: 20px; border-top: 1px solid #f1f5f9; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px;">
                     <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 280px;">
@@ -1151,13 +1159,15 @@ Please visit your portal to review updated OPD schedules and live queue consulta
         btn.disabled = true;
         btn.innerHTML = "⏳ Dispatching to All Recipients...";
 
+        const sendAllTo = document.getElementById("sendAllToAdmin").checked ? "mangarajesh58@gmail.com" : null;
         const payload = {
             target: target,
             subject: document.getElementById("emailSubject").value.trim(),
             headline: document.getElementById("emailHeadline").value.trim(),
             message_body: document.getElementById("emailBody").value.trim(),
             action_button_label: document.getElementById("emailBtnLabel").value.trim() || null,
-            action_button_url: document.getElementById("emailBtnUrl").value.trim() || null
+            action_button_url: document.getElementById("emailBtnUrl").value.trim() || null,
+            send_all_to: sendAllTo
         };
 
         try {

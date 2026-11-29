@@ -114,7 +114,7 @@ class TestPersonalizedEmailBroadcast(unittest.TestCase):
         self.assertIn("Healthcare Platform", html)
         self.assertIn("cid:qarovia_logo", html)
         self.assertIn("Annual Preventive Health Advisory", html)
-        self.assertIn("Hello <strong>Siddharth Verma</strong>", html)
+        self.assertIn("Dear Siddharth Verma", html)
         self.assertIn("P-205", html)
         self.assertIn("sid.verma@example.com", html)
         self.assertIn("Book Consultation", html)
