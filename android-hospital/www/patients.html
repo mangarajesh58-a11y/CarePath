@@ -830,14 +830,30 @@ function hospitalLogout() {
 
 loadQueueDepartments();
 
-setInterval(function() {
-    const department = document.getElementById("queueDepartment").value;
+// Smart Adaptive Queue Sync
+window.addEventListener("qarovia:token_update", function() {
+    const department = document.getElementById("queueDepartment")?.value;
     const doctor = getSelectedDoctorName();
-
     if (department && doctor && !document.hidden) {
         loadPatients(true);
     }
-}, 5000);
+});
+
+let patientPollTimer = null;
+function scheduleAdaptivePatientPoll() {
+    if (patientPollTimer) clearTimeout(patientPollTimer);
+    const isWs = window.QAroviaRealtime && window.QAroviaRealtime.isConnected;
+    const delay = isWs ? 45000 : 10000;
+    patientPollTimer = setTimeout(() => {
+        const department = document.getElementById("queueDepartment")?.value;
+        const doctor = getSelectedDoctorName();
+        if (department && doctor && !document.hidden) {
+            loadPatients(true);
+        }
+        scheduleAdaptivePatientPoll();
+    }, delay);
+}
+scheduleAdaptivePatientPoll();
 
 </script>
 

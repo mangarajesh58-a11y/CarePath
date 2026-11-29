@@ -259,7 +259,9 @@
 <script>
     document.addEventListener("DOMContentLoaded", function () {
         loadOnlineUsers();
-        setInterval(loadOnlineUsers, 15000);
+        let onlinePoll = setInterval(() => {
+            if (!document.hidden) loadOnlineUsers();
+        }, 15000);
     });
 </script>
 

@@ -37,6 +37,11 @@ class Patient(Base):
 class Hospital(Base):
     __tablename__ = "hospitals"
 
+    __table_args__ = (
+        Index("idx_hospitals_discovery", "approval_status", "is_published", "is_deleted"),
+        Index("idx_hospitals_city_discovery", "city", "approval_status", "is_published", "is_deleted"),
+    )
+
     id = Column(Integer, primary_key=True, index=True)
 
     # Basic information
@@ -130,6 +135,7 @@ class Doctor(Base):
 
     __table_args__ = (
         Index("ix_doctors_hosp_dept", "hospital_id", "department"),
+        Index("idx_doctors_hosp_avail", "hospital_id", "is_available"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -230,6 +236,7 @@ class Token(Base):
     __table_args__ = (
         Index("idx_tokens_hosp_date_status", "hospital_id", "appointment_date", "status"),
         Index("idx_tokens_hosp_date_doctor", "hospital_id", "appointment_date", "doctor_id"),
+        Index("idx_tokens_hosp_date_doc_status", "hospital_id", "appointment_date", "doctor_id", "status"),
         Index("idx_tokens_patient_status", "patient_id", "status"),
         Index("idx_tokens_hosp_id", "hospital_id", "id"),
         Index("idx_tokens_hosp_appt_date", "hospital_id", "appointment_date"),
@@ -486,6 +493,10 @@ class AdminAuditLog(Base):
 
 class UserPresence(Base):
     __tablename__ = "user_presences"
+
+    __table_args__ = (
+        Index("idx_user_presences_role_time", "user_role", "last_seen_at"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, nullable=True, index=True)

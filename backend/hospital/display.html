@@ -1469,6 +1469,21 @@
             }
         }
 
+        // Smart Adaptive Queue Polling:
+        // Instant WebSocket push delivers live updates with 0-delay.
+        // Polling backs off to 45s as a silent safety net while connected,
+        // and automatically switches to 5s if WebSocket disconnects.
+        let queuePollTimer = null;
+        function scheduleAdaptiveQueuePoll() {
+            if (queuePollTimer) clearTimeout(queuePollTimer);
+            const isWsConnected = window.QAroviaRealtime && window.QAroviaRealtime.isConnected;
+            const interval = isWsConnected ? 45000 : 5000;
+            queuePollTimer = setTimeout(async () => {
+                await fetchQueue();
+                scheduleAdaptiveQueuePoll();
+            }, interval);
+        }
+
         // Unified real-time synchronization listener
         if (window.QAroviaRealtime) {
             QAroviaRealtime.connect({
@@ -1479,14 +1494,19 @@
                 console.log("[QArovia Realtime TV] Live token update event:", e.detail);
                 fetchQueue();
             });
+            window.addEventListener("qarovia:connected", function() {
+                scheduleAdaptiveQueuePoll();
+            });
+            window.addEventListener("qarovia:disconnected", function() {
+                scheduleAdaptiveQueuePoll();
+            });
             window.addEventListener("qarovia:resume", function() {
                 console.log("[QArovia Realtime TV] Screen resumed, refreshing queue...");
                 fetchQueue();
             });
         }
 
-        // Poll every 3 seconds for real-time responsiveness
-        setInterval(fetchQueue, 3000);
+        scheduleAdaptiveQueuePoll();
         fetchQueue();
     </script>
 </body>

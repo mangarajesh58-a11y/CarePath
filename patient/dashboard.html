@@ -4642,8 +4642,18 @@ async function checkPatientChatUnread() {
     } catch(e) {}
 }
 
-// Auto poll every 12 seconds for replies
-setInterval(checkPatientChatUnread, 12000);
+// Smart Adaptive Unread Poll (WebSocket push updates immediately when connected)
+let unreadChatPollTimer = null;
+function scheduleAdaptiveChatUnreadPoll() {
+    if (unreadChatPollTimer) clearTimeout(unreadChatPollTimer);
+    const isWs = window.QAroviaRealtime && window.QAroviaRealtime.isConnected;
+    const delay = isWs ? 60000 : 15000;
+    unreadChatPollTimer = setTimeout(() => {
+        checkPatientChatUnread();
+        scheduleAdaptiveChatUnreadPoll();
+    }, delay);
+}
+scheduleAdaptiveChatUnreadPoll();
 setTimeout(checkPatientChatUnread, 1500);
 
 function escapeHtml(str) {

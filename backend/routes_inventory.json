@@ -1,0 +1,1634 @@
+[
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/ai/chat",
+    "name": "qarovia_ai_chat"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/ai/tts",
+    "name": "qarovia_ai_text_to_speech_post"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/ai/tts",
+    "name": "qarovia_ai_text_to_speech"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/ai/transcribe",
+    "name": "qarovia_ai_transcribe_audio"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/ai/analyze-prescription/",
+    "name": "qarovia_ai_analyze_prescription"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/ai/analyze-prescription",
+    "name": "qarovia_ai_analyze_prescription"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/registration/request-otp",
+    "name": "request_registration_otp"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/registration/verify-otp",
+    "name": "verify_registration_otp"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/auth/forgot-password/request-otp",
+    "name": "request_forgot_password_otp"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/auth/forgot-password/reset",
+    "name": "reset_password"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/auth/refresh",
+    "name": "refresh_session_token"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/auth/logout",
+    "name": "logout_user"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/auth/logout-all",
+    "name": "logout_all_sessions"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/auth/sessions",
+    "name": "list_user_sessions"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/auth/sessions/{session_id}",
+    "name": "revoke_specific_session"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/tokens/next-available",
+    "name": "get_next_available_token"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospitals/{hospital_id}/reset-doctor-queue",
+    "name": "reset_doctor_queue"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/",
+    "name": "root"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/health",
+    "name": "health"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/patients/register",
+    "name": "register_patient"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/patients/login",
+    "name": "patient_login"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/patients/google-login",
+    "name": "patient_google_login"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/patients/request-account-deletion/",
+    "name": "request_patient_account_deletion_public"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/patients/request-account-deletion",
+    "name": "request_patient_account_deletion_public"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/patients/me/",
+    "name": "delete_current_patient_account"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/patients/me",
+    "name": "delete_current_patient_account"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/patients/profile",
+    "name": "get_current_patient_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/patient/profile",
+    "name": "get_current_patient_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/patients/me/",
+    "name": "get_current_patient_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/patients/me",
+    "name": "get_current_patient_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PATCH"
+    ],
+    "path": "/patients/me/",
+    "name": "update_current_patient_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/patients/me/",
+    "name": "update_current_patient_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/patients/me/",
+    "name": "update_current_patient_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PATCH"
+    ],
+    "path": "/patients/me",
+    "name": "update_current_patient_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/patients/me",
+    "name": "update_current_patient_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/patients/me",
+    "name": "update_current_patient_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PATCH"
+    ],
+    "path": "/patients/profile/",
+    "name": "update_patient_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/patients/profile/",
+    "name": "update_patient_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/patients/profile/",
+    "name": "update_patient_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PATCH"
+    ],
+    "path": "/patients/profile",
+    "name": "update_patient_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/patients/profile",
+    "name": "update_patient_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/patients/profile",
+    "name": "update_patient_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/auth/verify",
+    "name": "get_authenticated_user_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/auth/me",
+    "name": "get_authenticated_user_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/auth/google",
+    "name": "generic_google_login"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospitals",
+    "name": "register_hospital"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospitals/login",
+    "name": "hospital_login"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospitals/google-login",
+    "name": "hospital_google_login"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospitals/{hospital_id}/photo",
+    "name": "upload_hospital_photo"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospital-photos/{filename}",
+    "name": "get_hospital_photo"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospitals",
+    "name": "get_hospitals"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/hospitals/me",
+    "name": "get_my_hospital_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospitals/me",
+    "name": "get_my_hospital_profile"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospitals/{hospital_id}",
+    "name": "get_hospital"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/doctors/{doctor_id}",
+    "name": "delete_doctor"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/doctors/{doctor_id}",
+    "name": "update_doctor"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PATCH"
+    ],
+    "path": "/doctors/{doctor_id}",
+    "name": "update_doctor"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/doctors/{doctor_id}/toggle-availability",
+    "name": "toggle_doctor_availability_endpoint"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/hospitals/{hospital_id}/doctors/{doctor_id}",
+    "name": "update_hospital_doctor"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PATCH"
+    ],
+    "path": "/hospitals/{hospital_id}/doctors/{doctor_id}",
+    "name": "update_hospital_doctor"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospitals/{hospital_id}/doctors/{doctor_id}/toggle-availability",
+    "name": "toggle_hospital_doctor_availability"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/hospitals/{hospital_id}",
+    "name": "update_hospital"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/hospitals/{hospital_id}/location",
+    "name": "save_hospital_location"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospitals/{hospital_id}/departments",
+    "name": "get_departments"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/doctors",
+    "name": "get_doctors"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospitals/{hospital_id}/doctors",
+    "name": "get_hospital_doctors"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/doctors/{doctor_id}",
+    "name": "get_doctor_by_id"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/doctors",
+    "name": "add_doctor"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/hospitals/{hospital_id}/payment-account",
+    "name": "save_payment_account"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/payments/create-order",
+    "name": "create_cashfree_order"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/create-order",
+    "name": "create_cashfree_order"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/payments/cashfree-webhook",
+    "name": "cashfree_payment_webhook"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/patient/tokens/{token_id}/cancel",
+    "name": "cancel_patient_token"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/tokens/free",
+    "name": "create_free_token"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/payments/verify",
+    "name": "create_token"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/tokens",
+    "name": "create_token"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/tokens/{token_id}/email-receipt",
+    "name": "resend_token_receipt"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/patient/tokens/{token_id}/send-receipt",
+    "name": "resend_token_receipt"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/patient/my-tokens",
+    "name": "get_patient_token_history"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/patient/token-history",
+    "name": "get_patient_token_history"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/patient/tokens",
+    "name": "get_patient_token_history"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/patient/tokens/lookup",
+    "name": "lookup_patient_tokens"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/patient/tokens/{token_id}",
+    "name": "get_patient_single_token"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/tokens/{token_id}/documents",
+    "name": "upload_token_documents"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/patient/tokens/{token_id}/documents",
+    "name": "upload_token_documents"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/tokens/{token_id}/documents",
+    "name": "get_token_documents"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/patient/tokens/{token_id}/documents",
+    "name": "get_token_documents"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/patient/documents/{document_id}",
+    "name": "get_medical_document_file"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/patient/documents/{document_id}/preview",
+    "name": "get_medical_document_file"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/patient/documents/{document_id}/download",
+    "name": "get_medical_document_file"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/patient/documents/{document_id}",
+    "name": "delete_medical_document"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/patient/tokens-documents-batch",
+    "name": "get_batch_token_documents"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospital/tokens",
+    "name": "get_hospital_tokens"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/tokens/walk-in",
+    "name": "create_walk_in_token"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/walk-in-token",
+    "name": "create_walk_in_token"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/walk-in-tokens",
+    "name": "create_walk_in_token"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospital/walk-in-tokens",
+    "name": "create_walk_in_token"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/next-patient",
+    "name": "next_patient"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/tokens/{token_id}/number",
+    "name": "update_token_number"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/tokens/{token_id}/call",
+    "name": "call_token"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/tokens/{token_id}",
+    "name": "get_token_live_status"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/tokens/{token_id}/live-status",
+    "name": "get_token_live_status"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospitals/{hospital_id}/live-queue",
+    "name": "get_hospital_live_queue"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/tokens/{token_id}/complete",
+    "name": "complete_token"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/tokens/{token_id}/skip",
+    "name": "skip_token"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/platform/fee",
+    "name": "get_platform_fee_public"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/ad-pricing",
+    "name": "get_ad_pricing"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/ad-pricing",
+    "name": "get_ad_pricing"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/admin/ad-pricing",
+    "name": "update_ad_pricing"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/contact-settings",
+    "name": "get_platform_contact"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/contact",
+    "name": "get_platform_contact"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/platform/contact",
+    "name": "get_platform_contact"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/admin/contact-settings",
+    "name": "update_platform_contact"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/admin/contact-settings",
+    "name": "update_platform_contact"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/admin/contact",
+    "name": "update_platform_contact"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/admin/contact",
+    "name": "update_platform_contact"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/commission",
+    "name": "get_commission_settings"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/admin/commission",
+    "name": "update_commission_settings"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/admin/commission",
+    "name": "update_commission_settings"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/heartbeat",
+    "name": "register_heartbeat"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/online-users",
+    "name": "get_admin_online_users"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/patients",
+    "name": "get_admin_patients_directory"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/patients/{patient_id}",
+    "name": "get_admin_patient_dossier"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/admin/login",
+    "name": "admin_login"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/hospitals",
+    "name": "admin_get_hospitals"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/hospitals/{hospital_id}",
+    "name": "admin_get_hospital"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/admin/hospitals/{hospital_id}/certificate/verify",
+    "name": "verify_hospital_certificate"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/admin/hospitals/{hospital_id}/certificate/reject",
+    "name": "reject_hospital_certificate"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospitals/{hospital_id}/certificate",
+    "name": "get_hospital_certificate"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/hospitals/{hospital_id}/certificate",
+    "name": "get_hospital_certificate"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/admin/hospitals/{hospital_id}/approve",
+    "name": "approve_hospital"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/admin/hospitals/{hospital_id}/reject",
+    "name": "reject_hospital"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/admin/hospitals/{hospital_id}/publish",
+    "name": "publish_hospital"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/admin/hospitals/{hospital_id}/unpublish",
+    "name": "unpublish_hospital"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/admin/hospitals/{hospital_id}",
+    "name": "delete_hospital"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/hospital-backups",
+    "name": "get_admin_hospital_backups"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/hospital-backups/{backup_id}",
+    "name": "get_admin_hospital_backup_detail"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/hospital-backups/{backup_id}/doctors",
+    "name": "get_backup_doctors"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/hospital-backups/{backup_id}/ads",
+    "name": "get_backup_advertisements"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/hospital-backups/{backup_id}/tokens",
+    "name": "get_backup_tokens"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/hospital-backups/{backup_id}/download",
+    "name": "download_admin_hospital_backup"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/admin/hospital-backups/{backup_id}/restore",
+    "name": "restore_admin_hospital_backup"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/admin/hospital-backups/{backup_id}/permanent",
+    "name": "purge_admin_hospital_backup"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospitals/{hospital_id}/doctors",
+    "name": "add_hospital_doctor"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/revenue",
+    "name": "admin_revenue"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/payments",
+    "name": "admin_payments"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/tokens",
+    "name": "admin_tokens"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospitals/{hospital_id}/collection-summary",
+    "name": "get_hospital_collection_summary"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospital/collection-summary",
+    "name": "get_hospital_collection_summary"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/collection-summary",
+    "name": "get_admin_collection_summary"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospitals/{hospital_id}/tokens",
+    "name": "hospital_tokens"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospitals/{hospital_id}/tokens/purge-expired",
+    "name": "hospital_purge_expired_tokens"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/hospitals/{hospital_id}/revenue",
+    "name": "admin_hospital_revenue"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/admin/hospitals/{hospital_id}/certificate",
+    "name": "admin_upload_hospital_certificate"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/admin/hospitals/{hospital_id}/photo",
+    "name": "admin_upload_hospital_photo"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospitals/{hospital_id}/certificate",
+    "name": "hospital_upload_certificate"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/doctors/{doctor_id}/photo",
+    "name": "upload_doctor_photo"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/doctor-photos/{filename}",
+    "name": "get_doctor_photo"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospitals/{hospital_id}/closures",
+    "name": "schedule_hospital_closure"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospitals/{hospital_id}/closures",
+    "name": "get_hospital_closures"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/hospitals/{hospital_id}/closures/{closure_id}",
+    "name": "delete_hospital_closure"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospitals/{hospital_id}/doctors/{doctor_id}/leave",
+    "name": "mark_doctor_on_leave"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/doctors/{doctor_id}/leave",
+    "name": "get_doctor_leaves"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospitals/{hospital_id}/doctors/{doctor_id}/exceptions",
+    "name": "get_doctor_leaves"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/hospitals/{hospital_id}/doctors/{doctor_id}/leave/{leave_date}",
+    "name": "cancel_doctor_leave"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospital-ads/{filename}",
+    "name": "get_hospital_ad_image"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospital-ads/videos/{filename}",
+    "name": "get_hospital_ad_video"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospitals/{hospital_id}/ads/create-order",
+    "name": "create_hospital_ad_order"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospitals/{hospital_id}/ads/verify-payment",
+    "name": "verify_hospital_ad_payment"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospitals/{hospital_id}/ads",
+    "name": "get_hospital_ads"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/ads/active",
+    "name": "get_active_ads"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/broadcasts/active",
+    "name": "get_active_broadcasts"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/broadcasts",
+    "name": "admin_get_broadcasts"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/admin/broadcasts",
+    "name": "admin_create_broadcast"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/admin/broadcasts/{broadcast_id}/toggle",
+    "name": "admin_toggle_broadcast"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/admin/broadcasts/{broadcast_id}",
+    "name": "admin_delete_broadcast"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/ws/events/sync",
+    "name": "sync_ws_events"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/ws/ticket",
+    "name": "create_ws_ticket"
+  },
+  {
+    "type": "WS",
+    "methods": [
+      "WS"
+    ],
+    "path": "/ws/messages",
+    "name": "websocket_messages_endpoint"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/hospitals/{hospital_id}/messages",
+    "name": "admin_get_hospital_messages"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/admin/hospitals/{hospital_id}/messages",
+    "name": "admin_send_hospital_message"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospitals/{hospital_id}/messages",
+    "name": "hospital_get_direct_messages"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/hospitals/{hospital_id}/messages/unread-count",
+    "name": "hospital_get_unread_message_count"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospitals/{hospital_id}/messages/reply",
+    "name": "hospital_reply_to_admin"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospitals/{hospital_id}/patient-inquiry",
+    "name": "submit_patient_inquiry"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/hospitals/{hospital_id}/patient-inquiry/reply",
+    "name": "hospital_reply_to_patient_inquiry"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/patients/messages",
+    "name": "get_patient_messages"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/patients/messages/mark-read",
+    "name": "patient_mark_messages_read"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/ledger",
+    "name": "get_admin_hospital_ledger"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/admin/hospitals/{hospital_id}/settle",
+    "name": "create_hospital_settlement"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/settlements",
+    "name": "list_all_settlements"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/hospitals/{hospital_id}/settlements",
+    "name": "list_hospital_settlements"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/failed-refunds",
+    "name": "list_failed_refunds"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/admin/refunds/{token_id}/retry",
+    "name": "retry_refund_endpoint"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/analytics",
+    "name": "get_admin_analytics"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/audit-logs",
+    "name": "get_admin_audit_logs"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/hospitals/{hospital_id}/ads/{ad_id}",
+    "name": "delete_hospital_ad"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/admin/ads/{ad_id}",
+    "name": "admin_delete_ad"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/admin/ads",
+    "name": "get_admin_ads"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/admin/ads/{ad_id}/approve",
+    "name": "approve_admin_ad"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "POST"
+    ],
+    "path": "/admin/ads/{ad_id}/reject",
+    "name": "reject_admin_ad"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/online-users.html",
+    "name": "serve_root_online_users"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/dashboard.html",
+    "name": "serve_root_dashboard"
+  },
+  {
+    "type": "HTTP",
+    "methods": [
+      "GET"
+    ],
+    "path": "/patient/dashboard.html",
+    "name": "serve_sub_dashboard"
+  }
+]

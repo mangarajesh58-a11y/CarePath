@@ -4779,68 +4779,42 @@ def get_next_available_token(
                 clean_doc = doc_record.name
                 clean_dept = doc_record.department
 
-        # Check maximum existing token allocated in tokens table
-        max_existing = (
-            db.query(func.max(Token.token_number))
-            .filter(
-                Token.hospital_id == hospital_id,
-                Token.appointment_date == target_date,
-                or_(
-                    Token.doctor_id == doctor_id if doctor_id else False,
-                    func.lower(Token.doctor) == clean_doc.lower()
-                )
-            )
-            .scalar() or 0
-        )
+        # High-performance consolidated queue metrics query (1 single database roundtrip)
+        stats_row = db.execute(text("""
+            SELECT 
+                COALESCE(MAX(t.token_number), 0) AS max_token,
+                COUNT(*) FILTER (WHERE t.status = 'waiting') AS waiting_cnt,
+                COUNT(*) FILTER (WHERE t.status = 'completed') AS completed_cnt,
+                COALESCE((
+                    SELECT MAX(last_token_number) FROM token_sequences 
+                    WHERE hospital_id = :h_id AND appointment_date = :dt 
+                      AND ((:d_id IS NOT NULL AND doctor_id = :d_id) OR LOWER(doctor) = LOWER(:d_name))
+                ), 0) AS seq_last,
+                (
+                    SELECT token_number FROM tokens 
+                    WHERE hospital_id = :h_id AND appointment_date = :dt 
+                      AND ((:d_id IS NOT NULL AND doctor_id = :d_id) OR LOWER(doctor) = LOWER(:d_name))
+                      AND status = 'serving' 
+                    ORDER BY called_at DESC, id DESC LIMIT 1
+                ) AS serving_tok
+            FROM tokens t
+            WHERE t.hospital_id = :h_id AND t.appointment_date = :dt
+              AND ((:d_id IS NOT NULL AND t.doctor_id = :d_id) OR LOWER(t.doctor) = LOWER(:d_name))
+        """), {
+            "h_id": hospital_id,
+            "d_id": doctor_id,
+            "d_name": clean_doc,
+            "dt": target_date
+        }).fetchone()
 
-        seq_last = 0
-        if doctor_id:
-            seq_val = db.execute(text("""
-                SELECT MAX(last_token_number) FROM token_sequences
-                WHERE hospital_id = :h_id AND appointment_date = :dt
-                  AND (doctor_id = :d_id OR LOWER(doctor) = LOWER(:d_name))
-            """), {"h_id": hospital_id, "d_id": doctor_id, "d_name": clean_doc, "dt": target_date}).scalar()
-            seq_last = seq_val or 0
-        else:
-            seq_val = db.execute(text("""
-                SELECT MAX(last_token_number) FROM token_sequences
-                WHERE hospital_id = :h_id AND appointment_date = :dt
-                  AND LOWER(doctor) = LOWER(:d_name)
-            """), {"h_id": hospital_id, "d_name": clean_doc, "dt": target_date}).scalar()
-            seq_last = seq_val or 0
+        max_existing = stats_row[0] or 0
+        waiting_cnt = stats_row[1] or 0
+        completed_cnt = stats_row[2] or 0
+        seq_last = stats_row[3] or 0
+        serving_tok = (stats_row[4],) if stats_row[4] is not None else None
 
         current_max = max(int(max_existing), int(seq_last))
         next_token = current_max + 1
-
-        serving_tok = db.query(Token.token_number).filter(
-            Token.hospital_id == hospital_id,
-            Token.appointment_date == target_date,
-            Token.status == "serving",
-            or_(
-                Token.doctor_id == doctor_id if doctor_id else False,
-                func.lower(Token.doctor) == clean_doc.lower()
-            )
-        ).order_by(Token.called_at.desc(), Token.id.desc()).first()
-
-        waiting_cnt = db.query(func.count(Token.id)).filter(
-            Token.hospital_id == hospital_id,
-            Token.appointment_date == target_date,
-            Token.status == "waiting",
-            or_(
-                Token.doctor_id == doctor_id if doctor_id else False,
-                func.lower(Token.doctor) == clean_doc.lower()
-            )
-        ).scalar() or 0
-
-        completed_cnt = db.query(func.count(Token.id)).filter(
-            Token.hospital_id == hospital_id,
-            Token.appointment_date == target_date,
-            Token.status == "completed",
-            or_(
-                Token.doctor_id == doctor_id if doctor_id else False,
-                func.lower(Token.doctor) == clean_doc.lower()
-            )
-        ).scalar() or 0
 
         return {
             "hospital_id": hospital_id,
@@ -11300,26 +11274,6 @@ async def register_heartbeat(
         email = None
         phone = None
 
-    # Lookup profile info from DB if missing
-    if user_id:
-        if role == "patient" and (not name or not email or not phone):
-            p = db.query(Patient).filter(Patient.id == user_id).first()
-            if p:
-                name = name or p.full_name
-                email = email or p.email
-                phone = phone or p.phone
-        elif role == "hospital" and (not name or not email):
-            h = db.query(Hospital).filter(Hospital.id == user_id).first()
-            if h:
-                name = name or h.name
-                email = email or h.email
-                phone = phone or h.phone
-        elif role == "admin" and not name:
-            a = db.query(Admin).filter(Admin.id == user_id).first()
-            if a:
-                name = name or a.email
-                email = email or a.email
-
     name = name or ("Visitor" if role == "visitor" else f"{role.capitalize()} #{user_id or 1}")
     client_ip = request.client.host if request.client else None
 
@@ -11442,14 +11396,16 @@ def get_admin_online_users(
 
 @app.get("/admin/patients")
 def get_admin_patients_directory(
+    limit: int = 500,
+    offset: int = 0,
     db: Session = Depends(get_db),
     current_user: dict = Depends(require_role("admin")),
 ):
     """
-    Returns every patient record in the database with demographics, contact details,
-    account creation date, and total tokens booked.
+    Returns patient records with demographics, contact details,
+    account creation date, and total tokens booked. Supports limit & offset pagination.
     """
-    patients = db.query(Patient).order_by(Patient.created_at.desc()).all()
+    patients = db.query(Patient).order_by(Patient.created_at.desc()).offset(offset).limit(limit).all()
     results = []
 
     # Batch token count calculations
@@ -12881,31 +12837,45 @@ def admin_revenue(
             response.headers["X-Cache"] = "HIT"
         return cached
 
-    paid_tokens = (
-        db.query(Token)
-        .filter(Token.payment_status == "paid")
-        .all()
-    )
+    # Use SQL aggregation instead of fetching all rows into Python memory
+    token_agg = db.query(
+        func.coalesce(func.sum(func.cast(Token.token_fee, Integer)), 0).label("hospital_revenue"),
+        func.coalesce(func.sum(func.cast(Token.platform_fee, Integer)), 0).label("platform_revenue"),
+        func.coalesce(func.sum(func.cast(Token.total_amount, Integer)), 0).label("total_collected"),
+        func.count(Token.id).label("token_count"),
+    ).filter(Token.payment_status == "paid").one()
 
-    paid_ads = (
-        db.query(HospitalAdvertisement)
-        .filter(HospitalAdvertisement.payment_status == "paid")
-        .all()
-    )
+    hospital_revenue = int(token_agg.hospital_revenue or 0)
+    platform_revenue = int(token_agg.platform_revenue or 0)
+    total_collected_tokens = int(token_agg.total_collected or 0)
+    token_count = int(token_agg.token_count or 0)
 
-    hospital_revenue = sum(int(token.token_fee or 0) for token in paid_tokens)
-    platform_revenue = sum(int(token.platform_fee or 0) for token in paid_tokens)
-    
-    paid_banner_ads = [ad for ad in paid_ads if getattr(ad, "ad_type", "banner") != "video"]
-    paid_video_ads = [ad for ad in paid_ads if getattr(ad, "ad_type", "banner") == "video"]
-    banner_ads_revenue = sum(int(ad.amount_paid or 0) for ad in paid_banner_ads)
-    video_ads_revenue = sum(int(ad.amount_paid or 0) for ad in paid_video_ads)
+    # Ads aggregation with type split
+    ads_agg = db.query(
+        HospitalAdvertisement.ad_type,
+        func.coalesce(func.sum(func.cast(HospitalAdvertisement.amount_paid, Integer)), 0).label("revenue"),
+        func.count(HospitalAdvertisement.id).label("count"),
+    ).filter(
+        HospitalAdvertisement.payment_status == "paid"
+    ).group_by(HospitalAdvertisement.ad_type).all()
+
+    banner_ads_revenue = 0
+    video_ads_revenue = 0
+    banner_ads_count = 0
+    video_ads_count = 0
+    ads_count = 0
+    for row in ads_agg:
+        ads_count += int(row.count or 0)
+        if (row.ad_type or "banner") == "video":
+            video_ads_revenue += int(row.revenue or 0)
+            video_ads_count += int(row.count or 0)
+        else:
+            banner_ads_revenue += int(row.revenue or 0)
+            banner_ads_count += int(row.count or 0)
     ads_revenue = banner_ads_revenue + video_ads_revenue
 
     total_developer_revenue = platform_revenue + ads_revenue
-    total_collected = sum(int(token.total_amount or 0) for token in paid_tokens) + ads_revenue
-    token_count = len(paid_tokens)
-    ads_count = len(paid_ads)
+    total_collected = total_collected_tokens + ads_revenue
 
     result = {
         "success": True,
@@ -12916,8 +12886,8 @@ def admin_revenue(
         "banner_ads_revenue": banner_ads_revenue,
         "video_ads_revenue": video_ads_revenue,
         "ads_count": ads_count,
-        "banner_ads_count": len(paid_banner_ads),
-        "video_ads_count": len(paid_video_ads),
+        "banner_ads_count": banner_ads_count,
+        "video_ads_count": video_ads_count,
         "developer_total_revenue": total_developer_revenue,
         "total_revenue": total_developer_revenue,
         "total_collected": total_collected,
@@ -12940,28 +12910,21 @@ def admin_revenue(
 
 @app.get("/admin/payments")
 def admin_payments(
+    limit: int = 200,
+    offset: int = 0,
     db: Session = Depends(get_db),
     current_user: dict = Depends(require_role("admin")),
 ):
     payments = (
         db.query(Token)
-        .filter(
-            Token.payment_status ==
-            "paid"
-        )
-        .order_by(
-            Token.created_at.desc()
-        )
+        .filter(Token.payment_status == "paid")
+        .order_by(Token.created_at.desc())
+        .limit(limit)
+        .offset(offset)
         .all()
     )
 
-
-    return [
-
-        token_to_dict(payment)
-
-        for payment in payments
-    ]
+    return [token_to_dict(payment) for payment in payments]
 
 # ADMIN - ALL TOKENS (ADMIN AUTHENTICATION REQUIRED)
 # ============================================================
@@ -13484,38 +13447,25 @@ def admin_hospital_revenue(
             detail="Hospital not found",
         )
 
-    paid_tokens = (
-        db.query(Token)
-        .filter(
-            Token.hospital_id == hospital_id,
-            Token.payment_status == "paid",
-        )
-        .all()
-    )
-
-    hospital_revenue = sum(
-        int(token.token_fee or 0)
-        for token in paid_tokens
-    )
-
-    platform_revenue = sum(
-        int(token.platform_fee or 0)
-        for token in paid_tokens
-    )
-
-    total_collected = sum(
-        int(token.total_amount or 0)
-        for token in paid_tokens
-    )
+    # Use SQL aggregation instead of fetching all paid tokens into memory
+    agg = db.query(
+        func.count(Token.id).label("paid_count"),
+        func.coalesce(func.sum(func.cast(Token.token_fee, Integer)), 0).label("hospital_revenue"),
+        func.coalesce(func.sum(func.cast(Token.platform_fee, Integer)), 0).label("platform_revenue"),
+        func.coalesce(func.sum(func.cast(Token.total_amount, Integer)), 0).label("total_collected"),
+    ).filter(
+        Token.hospital_id == hospital_id,
+        Token.payment_status == "paid",
+    ).one()
 
     return {
         "success": True,
         "hospital_id": hospital.id,
         "hospital": hospital.name,
-        "paid_tokens": len(paid_tokens),
-        "hospital_revenue": hospital_revenue,
-        "platform_revenue": platform_revenue,
-        "total_collected": total_collected,
+        "paid_tokens": int(agg.paid_count or 0),
+        "hospital_revenue": int(agg.hospital_revenue or 0),
+        "platform_revenue": int(agg.platform_revenue or 0),
+        "total_collected": int(agg.total_collected or 0),
     }
 # ============================================================
 # STARTUP ROUTINE & 90-DAY RETENTION MAINTENANCE
@@ -16665,19 +16615,44 @@ def retry_refund_endpoint(
 # ADMIN - PLATFORM ANALYTICS (PEAK HOURS, DEPARTMENTS, QUEUE)
 # ============================================================
 
+_ANALYTICS_CACHE: dict = {}
+_ANALYTICS_CACHE_TTL = 60.0  # 60-second cache
+
+
 @app.get("/admin/analytics")
 def get_admin_analytics(
     db: Session = Depends(get_db),
     current_user: dict = Depends(require_role("admin")),
 ):
-    all_tokens = db.query(Token).all()
-    today = date.today()
+    # 60-second in-memory cache to avoid repeated full-table scans
+    cached = _ANALYTICS_CACHE.get("analytics")
+    if cached:
+        ts, data = cached
+        if (time.time() - ts) < _ANALYTICS_CACHE_TTL:
+            return data
 
-    # 1. Hourly Distribution (0 to 23 in IST)
+    today = date.today()
+    fourteen_days_ago = today - timedelta(days=13)
+
+    # 1. Hourly Distribution via SQL GROUP BY (IST offset +330 minutes)
+    # PostgreSQL: extract(hour from (created_at + interval '5 hours 30 minutes'))
     hourly_counts = {h: 0 for h in range(24)}
-    for t in all_tokens:
-        if t.created_at:
-            ist_hour = (t.created_at + timedelta(hours=5, minutes=30)).hour
+    try:
+        hourly_rows = db.execute(
+            text(
+                "SELECT EXTRACT(HOUR FROM (created_at + INTERVAL '5 hours 30 minutes'))::int AS ist_hour,"
+                " COUNT(*) AS cnt FROM tokens WHERE created_at IS NOT NULL GROUP BY ist_hour"
+            )
+        ).fetchall()
+        for row in hourly_rows:
+            h = int(row[0])
+            if 0 <= h <= 23:
+                hourly_counts[h] = int(row[1])
+    except Exception:
+        # Fallback: limited row scan (only recent 10k rows for speed)
+        recent_tokens = db.query(Token.created_at).filter(Token.created_at.isnot(None)).limit(10000).all()
+        for (created_at,) in recent_tokens:
+            ist_hour = (created_at + timedelta(hours=5, minutes=30)).hour
             hourly_counts[ist_hour] += 1
 
     max_hourly = max(hourly_counts.values()) if any(hourly_counts.values()) else 1
@@ -16692,64 +16667,88 @@ def get_admin_analytics(
             "is_peak": hourly_counts[h] >= (max_hourly * 0.7 if max_hourly > 0 else 1),
         })
 
-    # 2. Daily Trends (last 14 days)
+    # 2. Daily Trends (last 14 days) via SQL GROUP BY
+    daily_rows = db.query(
+        Token.appointment_date,
+        func.count(Token.id).label("total"),
+        func.sum(
+            case((Token.payment_status == "paid", func.cast(Token.total_amount, Integer)), else_=0)
+        ).label("revenue"),
+        func.sum(
+            case((Token.payment_status == "paid", func.cast(Token.platform_fee, Integer)), else_=0)
+        ).label("platform_revenue"),
+    ).filter(
+        Token.appointment_date >= fourteen_days_ago,
+        Token.appointment_date <= today,
+    ).group_by(Token.appointment_date).all()
+
+    daily_map = {row.appointment_date: row for row in daily_rows}
     daily_trends = []
     for day_offset in range(13, -1, -1):
         target_date = today - timedelta(days=day_offset)
-        day_tokens = [t for t in all_tokens if t.appointment_date == target_date]
-        paid_tokens = [t for t in day_tokens if t.payment_status == "paid"]
+        row = daily_map.get(target_date)
         daily_trends.append({
             "date": target_date.strftime("%b %d"),
             "full_date": str(target_date),
-            "tokens": len(day_tokens),
-            "revenue": sum(int(t.total_amount or 0) for t in paid_tokens),
-            "platform_revenue": sum(int(t.platform_fee or 0) for t in paid_tokens),
+            "tokens": int(row.total) if row else 0,
+            "revenue": int(row.revenue or 0) if row else 0,
+            "platform_revenue": int(row.platform_revenue or 0) if row else 0,
         })
 
-    # 3. Department Breakdown
-    dept_counts = {}
-    for t in all_tokens:
-        dept = (t.department or "General").strip().title()
-        dept_counts[dept] = dept_counts.get(dept, 0) + 1
+    # 3. Department Breakdown via SQL GROUP BY
+    dept_rows = db.query(
+        Token.department,
+        func.count(Token.id).label("cnt"),
+    ).group_by(Token.department).order_by(func.count(Token.id).desc()).limit(8).all()
 
-    total_tokens_count = len(all_tokens) or 1
-    department_breakdown = sorted([
-        {
+    total_tokens_count = db.query(func.count(Token.id)).scalar() or 1
+    department_breakdown = []
+    for row in dept_rows:
+        dept = (row.department or "General").strip().title()
+        cnt = int(row.cnt)
+        department_breakdown.append({
             "department": dept,
             "count": cnt,
             "percentage": round((cnt / total_tokens_count) * 100, 1),
-        }
-        for dept, cnt in dept_counts.items()
-    ], key=lambda x: x["count"], reverse=True)[:8]
+        })
 
-    # 4. Queue Health & Doctors Status
-    waiting_count = sum(1 for t in all_tokens if t.status == "waiting")
-    serving_count = sum(1 for t in all_tokens if t.status == "serving")
-    completed_count = sum(1 for t in all_tokens if t.status == "completed")
-    cancelled_count = sum(1 for t in all_tokens if t.status == "cancelled")
+    # 4. Queue Health via SQL COUNT GROUP BY status
+    status_rows = db.query(
+        Token.status,
+        func.count(Token.id).label("cnt"),
+    ).group_by(Token.status).all()
+    status_map = {row.status: int(row.cnt) for row in status_rows}
+    waiting_count = status_map.get("waiting", 0)
+    serving_count = status_map.get("serving", 0)
+    completed_count = status_map.get("completed", 0)
+    cancelled_count = status_map.get("cancelled", 0)
 
-    all_doctors = db.query(Doctor).all()
-    on_duty_doctors = sum(1 for d in all_doctors if getattr(d, "is_available", True))
-    off_duty_doctors = len(all_doctors) - on_duty_doctors
+    # 5. Doctors and Hospitals via SQL COUNT (no full table loads)
+    total_doctors = db.query(func.count(Doctor.id)).scalar() or 0
+    on_duty_doctors = db.query(func.count(Doctor.id)).filter(Doctor.is_available == True).scalar() or 0
+    off_duty_doctors = total_doctors - on_duty_doctors
+    total_hospitals = db.query(func.count(Hospital.id)).scalar() or 0
 
-    hospitals = db.query(Hospital).all()
+    # License expiry check — only load license_expiry_date column
+    license_rows = db.query(Hospital.license_expiry_date).filter(
+        Hospital.license_expiry_date.isnot(None)
+    ).all()
     expiring_licenses = 0
     expired_licenses = 0
-    for h in hospitals:
-        if h.license_expiry_date:
-            diff = (h.license_expiry_date - today).days
-            if diff < 0:
-                expired_licenses += 1
-            elif diff <= 30:
-                expiring_licenses += 1
+    for (exp_date,) in license_rows:
+        diff = (exp_date - today).days
+        if diff < 0:
+            expired_licenses += 1
+        elif diff <= 30:
+            expiring_licenses += 1
 
-    return {
+    result = {
         "success": True,
         "hourly_distribution": hourly_distribution,
         "daily_trends": daily_trends,
         "department_breakdown": department_breakdown,
         "queue_health": {
-            "total_tokens": len(all_tokens),
+            "total_tokens": total_tokens_count,
             "waiting": waiting_count,
             "serving": serving_count,
             "completed": completed_count,
@@ -16757,12 +16756,15 @@ def get_admin_analytics(
             "estimated_avg_wait_minutes": 15,
             "on_duty_doctors": on_duty_doctors,
             "off_duty_doctors": off_duty_doctors,
-            "total_doctors": len(all_doctors),
-            "total_hospitals": len(hospitals),
+            "total_doctors": total_doctors,
+            "total_hospitals": total_hospitals,
             "expiring_licenses_30d": expiring_licenses,
             "expired_licenses": expired_licenses,
         }
     }
+
+    _ANALYTICS_CACHE["analytics"] = (time.time(), result)
+    return result
 
 
 # ============================================================

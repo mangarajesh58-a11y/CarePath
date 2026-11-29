@@ -1809,13 +1809,22 @@
       document.getElementById("patientRxModal").style.display = "none";
     }
 
-    // Auto-poll live queue status every 8 seconds if there are active tokens
-    setInterval(() => {
-      const hasActive = allTokens && allTokens.some(t => ["waiting", "serving"].includes(t.status));
-      if (hasActive && document.visibilityState === "visible") {
-        loadTokenHistory();
-      }
-    }, 8000);
+    // Smart Adaptive Queue Polling: Instant WebSocket push updates live queue.
+    // Polling acts as silent fallback (45s when connected, 12s when disconnected).
+    let myTokensPollTimer = null;
+    function scheduleAdaptiveMyTokensPoll() {
+      if (myTokensPollTimer) clearTimeout(myTokensPollTimer);
+      const isWs = window.QAroviaRealtime && window.QAroviaRealtime.isConnected;
+      const delay = isWs ? 45000 : 12000;
+      myTokensPollTimer = setTimeout(() => {
+        const hasActive = allTokens && allTokens.some(t => ["waiting", "serving"].includes(t.status));
+        if (hasActive && document.visibilityState === "visible") {
+          loadTokenHistory();
+        }
+        scheduleAdaptiveMyTokensPoll();
+      }, delay);
+    }
+    scheduleAdaptiveMyTokensPoll();
     
     // =====================================================
     // PATIENT PHONE ALERT ON TOKEN CALLED
