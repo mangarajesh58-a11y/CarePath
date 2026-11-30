@@ -15194,7 +15194,7 @@ def render_personalized_email_html(
     if action_button_label and action_button_url:
         rendered_btn_url = render_personalized_text(action_button_url, context)
         button_html = f"""
-        <table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin: 20px 0 12px;">
+        <table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin: 20px 0 8px;">
           <tr>
             <td align="left" style="border-radius: 6px; background: #0284c7;">
               <a href="{rendered_btn_url}" target="_blank" style="display: inline-block; padding: 11px 22px; font-size: 14px; font-weight: 700; color: #ffffff; text-decoration: none; border-radius: 6px; background-color: #0284c7;">
@@ -15203,6 +15203,7 @@ def render_personalized_email_html(
             </td>
           </tr>
         </table>
+        <div style="font-size: 12px; color: #64748b; margin-bottom: 16px;">Direct link: <a href="{rendered_btn_url}" style="color: #0284c7; text-decoration: underline;">{rendered_btn_url}</a></div>
         """
 
     # Recipient profile details card
@@ -15239,10 +15240,6 @@ def render_personalized_email_html(
   </style>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; color: #1e293b;">
-  <div style="display: none; max-height: 0px; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; opacity: 0;">
-    {rendered_headline} &bull; Notice for {context.get('name', 'Registered Member')}
-  </div>
-
   <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #f8fafc; padding: 36px 12px;">
     <tr>
       <td align="center">
@@ -15289,22 +15286,21 @@ def render_personalized_email_html(
               {button_html}
 
               <p style="margin: 24px 0 0; font-size: 14px; line-height: 1.6; color: #475569;">
-                Sincerely,<br>
-                <strong style="color: #0f172a;">Q-Arovia Healthcare Operations</strong><br>
-                <span style="font-size: 12px; color: #64748b;">Official Healthcare Communication</span>
+                Best regards,<br>
+                <strong style="color: #0f172a;">Q-Arovia Support Team</strong><br>
+                <span style="font-size: 12px; color: #64748b;">Healthcare Operations</span>
               </p>
             </td>
           </tr>
 
           <!-- Footer -->
           <tr>
-            <td style="padding: 24px 32px; background-color: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center;">
-              <p style="margin: 0 0 8px; font-size: 13px; color: #64748b;">
+            <td style="padding: 20px 32px; background-color: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center;">
+              <p style="margin: 0 0 6px; font-size: 13px; color: #64748b;">
                 Need help or have questions? Contact <a href="mailto:support@qarovia.com" style="color: #0284c7; text-decoration: none; font-weight: 600;">support@qarovia.com</a>
               </p>
               <p style="margin: 0; font-size: 11px; color: #94a3b8; line-height: 1.4;">
-                &copy; 2026 Q-Arovia Healthcare Technologies. All rights reserved.<br>
-                Official notification delivered to {context.get('email', 'your registered email')}.
+                &copy; 2026 Q-Arovia Healthcare Technologies. Delivered to {context.get('email', 'your registered email')}.
               </p>
             </td>
           </tr>
@@ -15330,9 +15326,7 @@ def render_personalized_email_text(
     action_str = f"\nAction: {action_button_label} ({render_personalized_text(action_button_url, context)})\n" if action_button_label and action_button_url else ""
 
     return f"""Q-Arovia Healthcare Platform
-==================================================
 {rendered_headline.upper()}
-==================================================
 
 Hello {context.get('name', 'Valued Member')},
 
@@ -15347,11 +15341,10 @@ REGISTERED ACCOUNT DETAILS:
 {f"- Registration Number: {context.get('registration_number')}" if context.get('role') == 'Hospital Partner' else ""}
 {action_str}
 Thank you for being part of the Q-Arovia healthcare network.
-Support: support@qarovia.com
+Need help? Contact support@qarovia.com
 
---
-(c) 2026 Q-Arovia Healthcare Technologies. All rights reserved.
-Official registered notification.
+Best regards,
+Q-Arovia Support Team
 """
 
 
@@ -15432,8 +15425,8 @@ def run_bulk_email_broadcast(
             logging.error("Failed to send personalized broadcast to %s: %s", effective_to, exc)
             fail_count += 1
 
-        # Smooth pacing to respect SMTP concurrency & provider limits (0.35s delay)
-        time.sleep(0.35)
+        # Smooth pacing to respect SMTP concurrency, avoid burst filters & provider limits (2.0s delay)
+        time.sleep(2.0)
 
     logging.info(
         "Bulk personalized broadcast completed: %d succeeded, %d failed out of %d total (Initiated by %s)",

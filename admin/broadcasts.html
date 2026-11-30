@@ -581,10 +581,22 @@
                 </span>
             </div>
 
-            <p style="font-size: 14px; color: #475569; margin: -10px 0 20px; line-height: 1.5;">
+            <p style="font-size: 14px; color: #475569; margin: -10px 0 16px; line-height: 1.5;">
                 Send an authenticated, branded transactional notification to all registered patients and hospitals.
                 Dynamic tags (such as <code>{{name}}</code>, <code>{{account_id}}</code>, <code>{{role}}</code>) are automatically replaced with each recipient's specific details.
             </p>
+
+            <!-- PRIMARY INBOX DELIVERABILITY GUIDE -->
+            <div style="background: #f0fdf4; border: 1.5px solid #bbf7d0; border-radius: 10px; padding: 14px 18px; margin-bottom: 22px; font-size: 13.5px; color: #166534; line-height: 1.6;">
+                <div style="font-weight: 700; font-size: 14px; margin-bottom: 6px; display: flex; align-items: center; gap: 8px; color: #14532d;">
+                    <span>📬 100% Primary Inbox ("Index") Placement Tips:</span>
+                </div>
+                <ul style="margin: 0; padding-left: 20px; color: #166534;">
+                    <li><strong>Natural Subject Line:</strong> Avoid spam words like <em>"Advisory"</em>, <em>"Urgent"</em>, or <em>"Important"</em>. Use personalized transactional subjects like <code>Account and Consultation Details for {{name}}</code>.</li>
+                    <li><strong>Dynamic Tags:</strong> Addressing recipients by <code>{{name}}</code> signals to Google and Yahoo that this is a 1-to-1 authenticated transaction, not promotional bulk mail.</li>
+                    <li><strong>First-Time Gmail Recipients:</strong> If an external recipient finds the email in Spam or Promotions on their first delivery, asking them to click <strong>"Report not spam"</strong> or drag it to <strong>"Primary"</strong> once permanently whitelists your sender address.</li>
+                </ul>
+            </div>
 
             <form id="emailBroadcastForm" onsubmit="handleSendBulkEmailBroadcast(event)">
                 <div class="form-grid">
@@ -610,9 +622,9 @@
                         <input
                             type="text"
                             id="emailHeadline"
-                            placeholder="e.g. Important Service Advisory or Platform Health Update"
+                            placeholder="e.g. Your Q-Arovia Account Details"
                             required
-                            value="Q-Arovia Healthcare Advisory"
+                            value="Your Q-Arovia Account Details"
                         >
                         <span class="field-hint">Top title rendered in the email body.</span>
                     </div>
@@ -623,9 +635,9 @@
                         <input
                             type="text"
                             id="emailSubject"
-                            placeholder="e.g. Important Healthcare Advisory for {{name}} - Q-Arovia"
+                            placeholder="e.g. Account and Consultation Details for {{name}} - Q-Arovia"
                             required
-                            value="Important Healthcare Update for {{name}} - Q-Arovia"
+                            value="Account and Consultation Details for {{name}} - Q-Arovia"
                         >
                         <span class="field-hint">Supports dynamic placeholder tags (e.g., <code>{{name}}</code>, <code>{{role}}</code>).</span>
                     </div>
@@ -654,9 +666,13 @@
                             rows="6"
                             placeholder="Write your announcement here. Use {{name}} to address each recipient by their name..."
                             required
-                        >We are writing to share an important healthcare operational update regarding your {{role}} profile on Q-Arovia.
+                        >Hello {{name}},
 
-Please visit your portal to review updated OPD schedules and live queue consultation options. Thank you for your continued partnership with Q-Arovia Healthcare Technologies.</textarea>
+Here are your registered account and consultation details on the Q-Arovia healthcare network.
+
+Please find your registered profile and consultation access information listed below. You can log in to your portal and track live OPD queues at any time.
+
+Thank you for choosing Q-Arovia Healthcare Technologies.</textarea>
                         <span class="field-hint">Supports multiple paragraphs and dynamic personalization tags.</span>
                     </div>
 
