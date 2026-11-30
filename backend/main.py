@@ -1109,9 +1109,13 @@ def send_qarovia_email(
         clean_from_email = raw_sender
 
     formatted_from = email.utils.formataddr((display_name, clean_from_email))
-    support_email = (reply_to or os.getenv("SUPPORT_EMAIL") or "support@qarovia.com").strip()
-    formatted_reply_to = email.utils.formataddr(("Q-Arovia Support", support_email))
-    sender_domain = clean_from_email.split("@")[-1].strip() if "@" in clean_from_email else "qarovia.com"
+    if reply_to and reply_to.strip():
+        formatted_reply_to = email.utils.formataddr((display_name, reply_to.strip()))
+    else:
+        # Default Reply-To directly to the authenticated sender address to eliminate
+        # the high-penalty 'FREEMAIL_FROM_DIFFERENT_REPLYTO' phishing heuristic in Gmail/Yahoo
+        formatted_reply_to = formatted_from
+    sender_domain = clean_from_email.split("@")[-1].strip() if "@" in clean_from_email else "gmail.com"
 
     # Locate official Q-Arovia logo asset on disk
     logo_bytes = None
