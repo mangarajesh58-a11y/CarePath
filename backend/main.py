@@ -4725,7 +4725,8 @@ def doctor_to_dict(doctor, hospital=None):
     doc_fee = getattr(doctor, "token_fee", None)
     effective_fee = doc_fee if doc_fee is not None else hosp_fee
 
-    photo_b64 = getattr(doctor, "photo_base64", None)
+    # Respect SQLAlchemy defer(Doctor.photo_base64) so list endpoints avoid N+1 BLOB loads and 2MB+ payloads
+    photo_b64 = doctor.__dict__.get("photo_base64") if "photo_base64" in doctor.__dict__ else None
     if photo_b64 and isinstance(photo_b64, str) and not photo_b64.startswith("data:"):
         mime = "image/png" if (getattr(doctor, "image_url", None) and str(doctor.image_url).lower().endswith(".png")) else "image/jpeg"
         photo_b64 = f"data:{mime};base64,{photo_b64}"

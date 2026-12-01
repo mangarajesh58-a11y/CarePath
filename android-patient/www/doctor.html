@@ -1754,77 +1754,87 @@
     // ============================================================
     // 6. BACKGROUND LIVE DATA FETCH
     // ============================================================
+    async function fetchJsonWithTimeout(url, timeoutMs = 28000) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort("Request timed out"), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) return null;
+        return await res.json();
+      } catch (err) {
+        return null;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    }
+
+    function enrichAndRenderDoctors(liveDoctors) {
+      if (!Array.isArray(liveDoctors) || liveDoctors.length === 0) return;
+
+      const enriched = liveDoctors.map(d => {
+        if (!d.hospital_name) {
+          const foundH = PRESEED_HOSPITALS.find(h => Number(h.id) === Number(d.hospital_id));
+          if (foundH) d.hospital_name = foundH.name;
+        }
+        if (activeHospitalId && String(d.hospital_id) === String(activeHospitalId) && !activeHospitalName && d.hospital_name) {
+          activeHospitalName = d.hospital_name;
+          try { localStorage.setItem("selectedHospitalName", activeHospitalName); } catch (_) {}
+          updateHeaderBanner();
+        }
+        const pre = PRESEED_DOCTORS.find(p => Number(p.id) === Number(d.id));
+        if (pre) {
+          if (!d.photo_base64 && pre.photo_base64) d.photo_base64 = pre.photo_base64;
+          if (d.token_fee == null && pre.token_fee != null) d.token_fee = pre.token_fee;
+        }
+        return d;
+      });
+
+      allDoctors = enriched;
+      try {
+        localStorage.setItem("qarovia_cached_all_doctors", JSON.stringify(enriched));
+      } catch (_) {}
+
+      renderHospitalTabs();
+      renderDepartmentChips();
+      renderCards();
+    }
+
     async function fetchFreshData() {
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 12000);
-
         let liveDoctors = [];
+        const hasSpecificHospital = Boolean(activeHospitalId && activeHospitalId !== "ALL");
 
-        // If user came via a specific hospital (e.g. ?id=58), fetch that hospital's doctors directly
-        if (activeHospitalId && activeHospitalId !== "ALL") {
-          try {
-            const hRes = await fetch(`${API}/hospitals/${encodeURIComponent(activeHospitalId)}/doctors`, { signal: controller.signal });
-            if (hRes.ok) {
-              const hDocs = await hRes.json();
-              if (Array.isArray(hDocs) && hDocs.length > 0) {
-                liveDoctors = hDocs;
-                if (!activeHospitalName && hDocs[0].hospital_name) {
-                  activeHospitalName = hDocs[0].hospital_name;
-                  localStorage.setItem("selectedHospitalName", activeHospitalName);
-                  updateHeaderBanner();
-                }
-              }
+        const hospPromise = hasSpecificHospital
+          ? fetchJsonWithTimeout(`${API}/hospitals/${encodeURIComponent(activeHospitalId)}/doctors`, 30000)
+          : Promise.resolve(null);
+        const allPromise = fetchJsonWithTimeout(`${API}/doctors`, 30000);
+
+        if (hasSpecificHospital) {
+          const hDocs = await hospPromise;
+          if (Array.isArray(hDocs) && hDocs.length > 0) {
+            liveDoctors = hDocs.slice();
+            if (!activeHospitalName && hDocs[0].hospital_name) {
+              activeHospitalName = hDocs[0].hospital_name;
+              try { localStorage.setItem("selectedHospitalName", activeHospitalName); } catch (_) {}
+              updateHeaderBanner();
             }
-          } catch (hErr) {}
-        }
-
-        // Also fetch global /doctors
-        const res = await fetch(`${API}/doctors`, { signal: controller.signal });
-        clearTimeout(timeoutId);
-
-        if (res.ok) {
-          const allLive = await res.json();
-          if (Array.isArray(allLive) && allLive.length > 0) {
-            // Merge with any specific hospital doctors
-            const seenIds = new Set(liveDoctors.map(d => Number(d.id)));
-            allLive.forEach(d => {
-              if (!seenIds.has(Number(d.id))) {
-                liveDoctors.push(d);
-                seenIds.add(Number(d.id));
-              }
-            });
+            enrichAndRenderDoctors(liveDoctors);
           }
         }
 
-        if (Array.isArray(liveDoctors) && liveDoctors.length > 0) {
-          const enriched = liveDoctors.map(d => {
-            if (!d.hospital_name) {
-              const foundH = PRESEED_HOSPITALS.find(h => Number(h.id) === Number(d.hospital_id));
-              if (foundH) d.hospital_name = foundH.name;
+        const allLive = await allPromise;
+        if (Array.isArray(allLive) && allLive.length > 0) {
+          const seenIds = new Set(liveDoctors.map(d => Number(d.id)));
+          allLive.forEach(d => {
+            if (!seenIds.has(Number(d.id))) {
+              liveDoctors.push(d);
+              seenIds.add(Number(d.id));
             }
-            if (activeHospitalId && String(d.hospital_id) === String(activeHospitalId) && !activeHospitalName && d.hospital_name) {
-              activeHospitalName = d.hospital_name;
-              localStorage.setItem("selectedHospitalName", activeHospitalName);
-              updateHeaderBanner();
-            }
-            const pre = PRESEED_DOCTORS.find(p => Number(p.id) === Number(d.id));
-            if (pre) {
-              if (!d.photo_base64 && pre.photo_base64) d.photo_base64 = pre.photo_base64;
-              if (d.token_fee == null && pre.token_fee != null) d.token_fee = pre.token_fee;
-            }
-            return d;
           });
-
-          allDoctors = enriched;
-          localStorage.setItem("qarovia_cached_all_doctors", JSON.stringify(enriched));
-
-          renderHospitalTabs();
-          renderDepartmentChips();
-          renderCards();
+          enrichAndRenderDoctors(liveDoctors);
         }
       } catch (err) {
-        console.log("Background sync completed or offline mode:", err.message);
+        console.log("Background sync offline fallback:", err && err.message ? err.message : err);
       }
     }
 
