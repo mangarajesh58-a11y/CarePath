@@ -13326,20 +13326,20 @@ def get_hospital_collection_summary(
     ist_today = ist_now.date()
     curr_month_str = ist_today.strftime("%Y-%m")
 
-    # Fetch recent successful collections (Online paid tokens) and walk-in registrations
-    # Scoped to recent 90-day retention window with limit of 200 detailed records for zero-wait JSON payload
-    cutoff_summary = ist_today - timedelta(days=90)
+    # Fetch all non-cancelled, non-refunded collection & completed tokens across full history
+    status_norm = func.lower(func.coalesce(Token.status, ""))
+    payment_norm = func.lower(func.coalesce(Token.payment_status, ""))
     valid_tokens = (
         db.query(Token)
         .filter(
             Token.hospital_id == target_hospital_id,
-            Token.status != "cancelled",
-            Token.payment_status != "refunded",
-            or_(Token.appointment_date >= cutoff_summary, Token.appointment_date.is_(None)),
+            status_norm != "cancelled",
+            payment_norm != "refunded",
             or_(
+                status_norm == "completed",
                 Token.booking_type == "WALK_IN",
                 and_(
-                    Token.payment_status.in_(["paid", "succeeded", "completed"]),
+                    payment_norm.in_(["paid", "succeeded", "completed", "captured", "success"]),
                     or_(
                         Token.token_fee > 0,
                         Token.total_amount > 0
@@ -13348,16 +13348,18 @@ def get_hospital_collection_summary(
             )
         )
         .order_by(Token.appointment_date.desc(), Token.id.desc())
-        .limit(250)
         .all()
     )
 
     today_collection = 0
     today_tokens_count = 0
+    today_completed_count = 0
     month_collection = 0
     month_tokens_count = 0
+    month_completed_count = 0
     all_time_collection = 0
     all_time_tokens_count = 0
+    all_time_completed_count = 0
 
     detailed_records = []
     daily_map = {}
@@ -13372,14 +13374,21 @@ def get_hospital_collection_summary(
         m_name = d.strftime("%B %Y")
         day_name = days_short[d.weekday()]
 
-        is_walkin = (t.booking_type == "WALK_IN")
-        # Walk-in registrations are completely separated from online fee collection ($0 fee)
-        fee = 0 if is_walkin else int(t.token_fee or t.total_amount or 0)
+        is_walkin = ((t.booking_type or "").upper() == "WALK_IN")
+        is_completed = ((t.status or "").lower() == "completed")
+        is_paid = ((t.payment_status or "").lower() in ("paid", "succeeded", "completed", "captured", "success"))
+        raw_fee = int(t.token_fee or 0)
+        if is_walkin:
+            fee = raw_fee if is_paid else 0
+        else:
+            fee = raw_fee if raw_fee > 0 else (int(t.total_amount or 0) if is_paid else 0)
         booking_type_label = "Walk-in" if is_walkin else "Online"
-        payment_type_label = "Walk-in (Counter)" if is_walkin else "Online (Paid)"
+        payment_type_label = ("Walk-in (Paid)" if (is_walkin and is_paid and fee > 0) else ("Walk-in (Counter)" if is_walkin else ("Online (Paid)" if is_paid else "Online")))
 
         all_time_collection += fee
         all_time_tokens_count += 1
+        if is_completed:
+            all_time_completed_count += 1
 
         is_today = (d == ist_today)
         is_this_month = (m_str == curr_month_str)
@@ -13387,10 +13396,14 @@ def get_hospital_collection_summary(
         if is_today:
             today_collection += fee
             today_tokens_count += 1
+            if is_completed:
+                today_completed_count += 1
 
         if is_this_month:
             month_collection += fee
             month_tokens_count += 1
+            if is_completed:
+                month_completed_count += 1
 
         rec = {
             "id": t.id,
@@ -13430,7 +13443,7 @@ def get_hospital_collection_summary(
             daily_map[d_str]["walkin_tokens"] += 1
         else:
             daily_map[d_str]["online_tokens"] += 1
-        if t.status == "completed":
+        if is_completed:
             daily_map[d_str]["completed_tokens"] += 1
         daily_map[d_str]["collection"] += fee
 
@@ -13452,7 +13465,7 @@ def get_hospital_collection_summary(
             monthly_map[m_str]["walkin_tokens"] += 1
         else:
             monthly_map[m_str]["online_tokens"] += 1
-        if t.status == "completed":
+        if is_completed:
             monthly_map[m_str]["completed_tokens"] += 1
         monthly_map[m_str]["collection"] += fee
 
@@ -13469,16 +13482,19 @@ def get_hospital_collection_summary(
             "date_display": ist_today.strftime("%d %b %Y"),
             "collection": today_collection,
             "total_tokens": today_tokens_count,
+            "completed_tokens": today_completed_count,
         },
         "this_month": {
             "month": curr_month_str,
             "month_name": ist_today.strftime("%B %Y"),
             "collection": month_collection,
             "total_tokens": month_tokens_count,
+            "completed_tokens": month_completed_count,
         },
         "all_time": {
             "total_collection": all_time_collection,
             "total_tokens": all_time_tokens_count,
+            "completed_tokens": all_time_completed_count,
         },
         "records": detailed_records,
         "records_today": [r for r in detailed_records if r["is_today"]],

@@ -1781,8 +1781,8 @@
                 <div class="vital-value" id="todayRevenueDisplay">₹0</div>
                 <span style="font-size: 11px; font-weight: 700; color: #7c3aed; background: rgba(168, 85, 247, 0.12); padding: 2px 7px; border-radius: 999px;">Today</span>
             </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 11.5px; color: var(--slate-500); border-top: 1px solid var(--slate-100); padding-top: 5px; margin-top: 3px;">
-                <span>Month: <strong id="monthRevenueDisplay" style="color: var(--slate-800);">₹0</strong></span>
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 11.5px; color: var(--slate-500); border-top: 1px solid var(--slate-100); padding-top: 5px; margin-top: 3px;">
+                <span>Month: <strong id="monthRevenueDisplay" style="color: var(--slate-800);">₹0</strong> · Total: <strong id="allTimeRevenueCardDisplay" style="color: #059669;">₹0</strong> <span id="allTimeCompletedCardCount" style="font-size: 10.5px; color: var(--slate-500);"></span></span>
                 <span style="color: var(--primary); font-weight: 700; font-size: 11px;">History →</span>
             </div>
         </div>
@@ -2189,7 +2189,7 @@
             <div role="region" aria-label="Collection History Modal Table" tabindex="0" style="width: 100%; max-width: 100%; min-width: 0; max-height: 55vh; overflow-y: auto; overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; scrollbar-gutter: stable;">
                 <table class="responsive-table">
                     <thead>
-                        <tr style="background: #f8fafc; color: #475569; border-bottom: 1.5px solid #e2e8f0; font-weight: 700;">
+                        <tr id="modalCollectionTableHeaderRow" style="background: #f8fafc; color: #475569; border-bottom: 1.5px solid #e2e8f0; font-weight: 700;">
                             <th style="padding: 10px 14px;">Date / Period</th>
                             <th style="padding: 10px 14px;">Total Tokens</th>
                             <th style="padding: 10px 14px;">Online Paid</th>
@@ -3259,13 +3259,23 @@ async function loadQueue(isRetry = false) {
         const activeServingAll = todayTokens.filter(t => (t.status || "").toLowerCase() === "serving");
         const activeCompletedAll = todayTokens.filter(t => (t.status || "").toLowerCase() === "completed");
 
-        // Today's Collection computation (strictly today's active online tokens, walk-in excluded)
-        const tokenFee = Number(storedHospital && storedHospital.token_fee ? storedHospital.token_fee : 10);
+        // Today's Collection computation (only update directly before full collection-summary API is loaded)
+        const tokenFee = Number(storedHospital && storedHospital.token_fee ? storedHospital.token_fee : 0);
+        const paidStatuses = new Set(["paid", "succeeded", "completed", "captured", "success"]);
         const todayRevenue = todayTokens
-            .filter(t => (t.booking_type || "").toUpperCase() !== "WALK_IN" && (t.status || "").toLowerCase() !== "cancelled" && (t.payment_status || "").toLowerCase() !== "refunded")
-            .reduce((sum, t) => sum + Number(t.token_fee || tokenFee || 0), 0);
-        const revEl = document.getElementById("todayRevenueDisplay");
-        if (revEl) revEl.textContent = `₹${todayRevenue.toLocaleString()}`;
+            .filter(t => {
+                const isCancelled = (t.status || "").toLowerCase() === "cancelled";
+                const isRefunded = (t.payment_status || "").toLowerCase() === "refunded";
+                if (isCancelled || isRefunded) return false;
+                const isWalkin = (t.booking_type || "").toUpperCase() === "WALK_IN";
+                const isPaid = paidStatuses.has((t.payment_status || "").toLowerCase());
+                return isWalkin ? (isPaid && Number(t.token_fee || 0) > 0) : isPaid;
+            })
+            .reduce((sum, t) => sum + Number(t.token_fee || t.total_amount || tokenFee || 0), 0);
+        if (!hasApiCollectionSummary) {
+            const revEl = document.getElementById("todayRevenueDisplay");
+            if (revEl) revEl.textContent = `₹${todayRevenue.toLocaleString()}`;
+        }
 
         // Scoping by Selected Calling Doctor
         let waiting = activeWaitingAll;
@@ -3332,12 +3342,19 @@ async function loadQueue(isRetry = false) {
 
         renderQueueFeed(waiting);
         updateWalkInLiveQueue();
-        if (typeof computeCollectionFromTokens === "function") {
+        if (!hasApiCollectionSummary && typeof computeCollectionFromTokens === "function") {
             computeCollectionFromTokens();
         }
         try {
             localStorage.setItem("cached_hospital_tokens_" + hospitalId, JSON.stringify(tokens));
         } catch(e) {}
+        if (hasApiCollectionSummary && typeof fetchHospitalCollectionSummary === "function") {
+            const sig = `${tokens.length}:${activeCompletedAll.length}:${todayRevenue}`;
+            if (lastCollectionTokenSig !== null && lastCollectionTokenSig !== sig) {
+                fetchHospitalCollectionSummary();
+            }
+            lastCollectionTokenSig = sig;
+        }
     } catch (e) {
         console.warn("Load queue connection notice:", e.message || e);
         if (!isRetry) {
@@ -3435,7 +3452,10 @@ async function callPreviousPatient() {
     const msg = document.getElementById("nextMessage");
 
     if (!Array.isArray(allHospitalTokens) || allHospitalTokens.length === 0) {
-        await loadQueue();
+        await Promise.allSettled([
+        loadQueue(),
+        typeof fetchHospitalCollectionSummary === "function" ? fetchHospitalCollectionSummary() : Promise.resolve()
+    ]);
     }
 
     if (!Array.isArray(allHospitalTokens) || allHospitalTokens.length === 0) {
@@ -3549,7 +3569,10 @@ async function callNextPatient() {
     const msg = document.getElementById("nextMessage");
 
     if (!Array.isArray(allHospitalTokens) || allHospitalTokens.length === 0) {
-        await loadQueue();
+        await Promise.allSettled([
+        loadQueue(),
+        typeof fetchHospitalCollectionSummary === "function" ? fetchHospitalCollectionSummary() : Promise.resolve()
+    ]);
     }
 
     const todayStr = getTodayDateString();
@@ -3687,7 +3710,10 @@ async function callSpecificToken(tokenId, tokenNum, patientName, doctor, trigger
         msg.textContent = `✓ Token #${tokenNum} (${pName || 'Patient'}) called successfully.`;
     }
 
-    await loadQueue();
+    await Promise.allSettled([
+        loadQueue(),
+        typeof fetchHospitalCollectionSummary === "function" ? fetchHospitalCollectionSummary() : Promise.resolve()
+    ]);
 
     if (activeBtn) activeBtn.disabled = false;
     if (nextBtn) nextBtn.innerHTML = "<span>📢</span> Call Next";
@@ -3788,7 +3814,10 @@ async function repeatCallCurrentPatient() {
             msg.style.color = "#86efac";
             msg.textContent = `✓ Repeat call sent for Token #${tokenNum} (${patientName}).`;
         }
-        await loadQueue();
+        await Promise.allSettled([
+        loadQueue(),
+        typeof fetchHospitalCollectionSummary === "function" ? fetchHospitalCollectionSummary() : Promise.resolve()
+    ]);
     }
 
     if (btn) {
@@ -3873,7 +3902,10 @@ async function completeCurrentToken() {
         msg.style.color = "#86efac";
         msg.textContent = `✓ Token #${tokenNum} completed successfully.`;
     }
-    await loadQueue();
+    await Promise.allSettled([
+        loadQueue(),
+        typeof fetchHospitalCollectionSummary === "function" ? fetchHospitalCollectionSummary() : Promise.resolve()
+    ]);
 }
 
 async function skipCurrentToken() {
@@ -3911,7 +3943,10 @@ async function skipCurrentToken() {
             msg.style.color = "#fef08a";
             msg.textContent = `✓ Token #${tokenNum} skipped. Advancing to next patient...`;
         }
-        await loadQueue();
+        await Promise.allSettled([
+        loadQueue(),
+        typeof fetchHospitalCollectionSummary === "function" ? fetchHospitalCollectionSummary() : Promise.resolve()
+    ]);
     } catch (e) {
         console.error("Skip consultation error:", e);
         showToast(e.message || "Failed to skip token", "⚠️");
@@ -4630,9 +4665,11 @@ async function handleDashboardWalkInSubmit(event) {
         if (manualTokenInput) manualTokenInput.value = "";
 
         // Reload queue and token collection summary immediately
-        await loadQueue();
+        await Promise.allSettled([
+            loadQueue(),
+            typeof fetchHospitalCollectionSummary === "function" ? fetchHospitalCollectionSummary() : Promise.resolve()
+        ]);
         await updateWalkInLiveQueue();
-        await fetchHospitalCollectionSummary();
 
     } catch (err) {
         console.error("Walk-in registration error:", err);
@@ -4797,7 +4834,17 @@ function hydrateDashboardFromCache() {
             }
             renderQueueFeed(waiting);
             updateWalkInLiveQueue();
-            if (typeof computeCollectionFromTokens === "function") {
+            const cachedSummaryRaw = localStorage.getItem("cached_collection_summary_" + hospitalId);
+            if (cachedSummaryRaw && typeof applyCollectionSummaryToUI === "function") {
+                try {
+                    const parsedSummary = JSON.parse(cachedSummaryRaw);
+                    if (parsedSummary && typeof parsedSummary === "object") {
+                        cachedCollectionSummary = parsedSummary;
+                        hasApiCollectionSummary = true;
+                        applyCollectionSummaryToUI(parsedSummary);
+                    }
+                } catch (_) {}
+            } else if (typeof computeCollectionFromTokens === "function") {
                 computeCollectionFromTokens();
             }
         }
@@ -5013,13 +5060,71 @@ async function saveHospitalSettings() {
     // =====================================================
     let currentCollectionTab = "today";
     let cachedCollectionSummary = null;
+    let hasApiCollectionSummary = false;
+    let lastCollectionTokenSig = null;
 
-    // Real-time calculation from available tokens (0ms offline-first fallback)
+    function applyCollectionSummaryToUI(data) {
+        if (!data || typeof data !== "object") return;
+
+        const todayColl = data.today ? Number(data.today.collection || 0) : 0;
+        const todayTok = data.today ? Number(data.today.total_tokens || 0) : 0;
+        const monthColl = data.this_month ? Number(data.this_month.collection || 0) : 0;
+        const monthTok = data.this_month ? Number(data.this_month.total_tokens || 0) : 0;
+        const allTimeColl = data.all_time ? Number(data.all_time.total_collection || 0) : 0;
+        const allTimeTok = data.all_time ? Number(data.all_time.total_tokens || 0) : 0;
+        const allTimeCompleted = data.all_time && data.all_time.completed_tokens !== undefined
+            ? Number(data.all_time.completed_tokens || 0)
+            : (data.records || []).filter(r => String(r.status || "").toLowerCase() === "completed").length;
+
+        const todayEl = document.getElementById("todayRevenueDisplay");
+        if (todayEl) todayEl.textContent = `₹${todayColl.toLocaleString()}`;
+
+        const monthEl = document.getElementById("monthRevenueDisplay");
+        if (monthEl) monthEl.textContent = `₹${monthColl.toLocaleString()}`;
+
+        const allCardEl = document.getElementById("allTimeRevenueCardDisplay");
+        if (allCardEl) allCardEl.textContent = `₹${allTimeColl.toLocaleString()}`;
+
+        const allCompEl = document.getElementById("allTimeCompletedCardCount");
+        if (allCompEl) {
+            allCompEl.textContent = allTimeCompleted > 0 ? `(${allTimeCompleted} Done)` : (allTimeTok > 0 ? `(${allTimeTok} Tokens)` : "");
+        }
+
+        const kpiTodayColl = document.getElementById("kpiTodayCollection");
+        if (kpiTodayColl) kpiTodayColl.textContent = `₹${todayColl.toLocaleString()}`;
+
+        const kpiTodayTok = document.getElementById("kpiTodayTokens");
+        if (kpiTodayTok) kpiTodayTok.textContent = `${todayTok} Tokens Collected Today`;
+
+        const kpiMonthColl = document.getElementById("kpiMonthCollection");
+        if (kpiMonthColl) kpiMonthColl.textContent = `₹${monthColl.toLocaleString()}`;
+
+        const kpiMonthTok = document.getElementById("kpiMonthTokens");
+        if (kpiMonthTok) kpiMonthTok.textContent = `${monthTok} Tokens (${data.this_month?.month_name || 'This Month'})`;
+
+        const kpiAllTimeColl = document.getElementById("kpiAllTimeCollection");
+        if (kpiAllTimeColl) kpiAllTimeColl.textContent = `₹${allTimeColl.toLocaleString()}`;
+
+        const kpiAllTimeTok = document.getElementById("kpiAllTimeTokens");
+        if (kpiAllTimeTok) kpiAllTimeTok.textContent = `${allTimeTok} Total Tokens (${allTimeCompleted} Completed)`;
+
+        const todayList = data.records_today || (data.records || []).filter(r => r.is_today);
+        if (currentCollectionTab === "today" && todayList.length === 0 && (data.records || []).length > 0) {
+            switchCollectionTab("all");
+            return;
+        }
+
+        renderCollectionHistoryTable();
+    }
+
+    // Real-time calculation from available tokens (offline-first fallback before full API summary loads)
     function computeCollectionFromTokens() {
+        if (hasApiCollectionSummary) return;
         if (!Array.isArray(allHospitalTokens)) return;
         const todayStr = getTodayDateString();
         const thisMonthStr = todayStr.substring(0, 7);
-        const hospFee = Number(storedHospital && storedHospital.token_fee ? storedHospital.token_fee : 50);
+        const hospFee = Number(storedHospital && storedHospital.token_fee ? storedHospital.token_fee : 0);
+        const paidStatuses = new Set(["paid", "succeeded", "completed", "captured", "success"]);
 
         let todayCount = 0;
         let todayRev = 0;
@@ -5027,6 +5132,7 @@ async function saveHospitalSettings() {
         let monthRev = 0;
         let allCount = 0;
         let allRev = 0;
+        let allCompleted = 0;
 
         const dailyMap = {};
         const monthlyMap = {};
@@ -5042,13 +5148,15 @@ async function saveHospitalSettings() {
             const isCancelled = (t.status || "").toLowerCase() === "cancelled";
             const isRefunded = (t.payment_status || "").toLowerCase() === "refunded";
             const isCompleted = (t.status || "").toLowerCase() === "completed";
+            const isPaid = paidStatuses.has((t.payment_status || "").toLowerCase());
 
-            // Walk-in patients are completely free of Q-Arovia token fee (fee = 0)
-            const fee = isWalkin ? 0 : Number(t.token_fee || t.amount || hospFee || 0);
+            const rawFee = Number(t.token_fee || 0);
+            const fee = isWalkin ? (isPaid ? rawFee : 0) : (rawFee > 0 ? rawFee : (isPaid ? Number(t.total_amount || hospFee || 0) : 0));
 
-            if (!isCancelled && !isRefunded) {
+            if (!isCancelled && !isRefunded && (isCompleted || isWalkin || (isPaid && fee > 0))) {
                 allCount++;
                 allRev += fee;
+                if (isCompleted) allCompleted++;
 
                 if (tokenDate === todayStr) {
                     todayCount++;
@@ -5059,102 +5167,78 @@ async function saveHospitalSettings() {
                     monthCount++;
                     monthRev += fee;
                 }
-            }
 
-            if (tokenDate) {
-                if (!dailyMap[tokenDate]) {
-                    const parts = tokenDate.split("-");
-                    const dateObj = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-                    const dayName = isNaN(dateObj.getTime()) ? "" : daysShort[dateObj.getDay()];
-                    dailyMap[tokenDate] = {
-                        date: tokenDate,
-                        date_display: isNaN(dateObj.getTime()) ? tokenDate : dateObj.toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" }),
-                        day_name: dayName,
-                        total_tokens: 0,
-                        online_tokens: 0,
-                        walkin_tokens: 0,
-                        completed_tokens: 0,
-                        collection: 0
-                    };
+                if (tokenDate) {
+                    if (!dailyMap[tokenDate]) {
+                        const parts = tokenDate.split("-");
+                        const dateObj = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+                        const dayName = isNaN(dateObj.getTime()) ? "" : daysShort[dateObj.getDay()];
+                        dailyMap[tokenDate] = {
+                            date: tokenDate,
+                            date_display: isNaN(dateObj.getTime()) ? tokenDate : dateObj.toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" }),
+                            day_name: dayName,
+                            total_tokens: 0,
+                            online_tokens: 0,
+                            walkin_tokens: 0,
+                            completed_tokens: 0,
+                            collection: 0
+                        };
+                    }
+                    dailyMap[tokenDate].total_tokens++;
+                    dailyMap[tokenDate].collection += fee;
+                    if (isWalkin) dailyMap[tokenDate].walkin_tokens++;
+                    else dailyMap[tokenDate].online_tokens++;
+                    if (isCompleted) dailyMap[tokenDate].completed_tokens++;
                 }
-                dailyMap[tokenDate].total_tokens++;
-                dailyMap[tokenDate].collection += fee;
-                if (isWalkin) dailyMap[tokenDate].walkin_tokens++;
-                else dailyMap[tokenDate].online_tokens++;
-                if (isCompleted) dailyMap[tokenDate].completed_tokens++;
-            }
 
-            if (tokenMonth) {
-                if (!monthlyMap[tokenMonth]) {
-                    const [my, mm] = tokenMonth.split("-");
-                    const dateObj = new Date(Number(my), Number(mm) - 1, 1);
-                    const monthName = isNaN(dateObj.getTime()) ? tokenMonth : dateObj.toLocaleDateString("en-US", { month: "long", year: "numeric" });
-                    monthlyMap[tokenMonth] = {
-                        month: tokenMonth,
-                        month_name: monthName,
-                        total_tokens: 0,
-                        online_tokens: 0,
-                        walkin_tokens: 0,
-                        completed_tokens: 0,
-                        collection: 0,
-                        is_current: tokenMonth === thisMonthStr
-                    };
+                if (tokenMonth) {
+                    if (!monthlyMap[tokenMonth]) {
+                        const [my, mm] = tokenMonth.split("-");
+                        const dateObj = new Date(Number(my), Number(mm) - 1, 1);
+                        const monthName = isNaN(dateObj.getTime()) ? tokenMonth : dateObj.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+                        monthlyMap[tokenMonth] = {
+                            month: tokenMonth,
+                            month_name: monthName,
+                            total_tokens: 0,
+                            online_tokens: 0,
+                            walkin_tokens: 0,
+                            completed_tokens: 0,
+                            collection: 0,
+                            is_current: tokenMonth === thisMonthStr
+                        };
+                    }
+                    monthlyMap[tokenMonth].total_tokens++;
+                    monthlyMap[tokenMonth].collection += fee;
+                    if (isWalkin) monthlyMap[tokenMonth].walkin_tokens++;
+                    else monthlyMap[tokenMonth].online_tokens++;
+                    if (isCompleted) monthlyMap[tokenMonth].completed_tokens++;
                 }
-                monthlyMap[tokenMonth].total_tokens++;
-                monthlyMap[tokenMonth].collection += fee;
-                if (isWalkin) monthlyMap[tokenMonth].walkin_tokens++;
-                else monthlyMap[tokenMonth].online_tokens++;
-                if (isCompleted) monthlyMap[tokenMonth].completed_tokens++;
-            }
 
-            const cleanPatName = (t.patient_name && String(t.patient_name).trim()) ? String(t.patient_name).trim() : (isWalkin ? "Walk-in Patient" : "Patient");
-            detailedRecords.push({
-                id: t.id,
-                date: tokenDate,
-                date_display: tokenDate,
-                patient_name: cleanPatName,
-                patient_phone: t.patient_phone || '-',
-                token_number: t.token_number,
-                doctor: t.doctor || '-',
-                department: t.department || '-',
-                booking_type: isWalkin ? "Walk-in" : "Online",
-                payment_type: isWalkin ? "Walk-in (Counter)" : "Online (Paid)",
-                payment_status: t.payment_status || (isWalkin ? "Walk-in" : "Paid"),
-                amount: fee,
-                status: t.status,
-                is_today: tokenDate === todayStr,
-                is_this_month: tokenMonth === thisMonthStr
-            });
+                const cleanPatName = (t.patient_name && String(t.patient_name).trim()) ? String(t.patient_name).trim() : (isWalkin ? "Walk-in Patient" : "Patient");
+                detailedRecords.push({
+                    id: t.id,
+                    date: tokenDate,
+                    date_display: tokenDate,
+                    patient_name: cleanPatName,
+                    patient_phone: t.patient_phone || '-',
+                    token_number: t.token_number,
+                    doctor: t.doctor || '-',
+                    department: t.department || '-',
+                    booking_type: isWalkin ? "Walk-in" : "Online",
+                    payment_type: isWalkin ? (isPaid && fee > 0 ? "Walk-in (Paid)" : "Walk-in (Counter)") : (isPaid ? "Online (Paid)" : "Online"),
+                    payment_status: t.payment_status || (isWalkin ? "Walk-in" : "Paid"),
+                    amount: fee,
+                    status: t.status,
+                    is_today: tokenDate === todayStr,
+                    is_this_month: tokenMonth === thisMonthStr
+                });
+            }
         });
-
-        const todayEl = document.getElementById("todayRevenueDisplay");
-        if (todayEl) todayEl.textContent = `₹${todayRev.toLocaleString()}`;
-
-        const monthEl = document.getElementById("monthRevenueDisplay");
-        if (monthEl) monthEl.textContent = `₹${monthRev.toLocaleString()}`;
-
-        const kpiTodayColl = document.getElementById("kpiTodayCollection");
-        if (kpiTodayColl) kpiTodayColl.textContent = `₹${todayRev.toLocaleString()}`;
-
-        const kpiTodayTok = document.getElementById("kpiTodayTokens");
-        if (kpiTodayTok) kpiTodayTok.textContent = `${todayCount} Tokens Collected Today`;
-
-        const kpiMonthColl = document.getElementById("kpiMonthCollection");
-        if (kpiMonthColl) kpiMonthColl.textContent = `₹${monthRev.toLocaleString()}`;
-
-        const kpiMonthTok = document.getElementById("kpiMonthTokens");
-        if (kpiMonthTok) kpiMonthTok.textContent = `${monthCount} Tokens (This Month)`;
-
-        const kpiAllTimeColl = document.getElementById("kpiAllTimeCollection");
-        if (kpiAllTimeColl) kpiAllTimeColl.textContent = `₹${allRev.toLocaleString()}`;
-
-        const kpiAllTimeTok = document.getElementById("kpiAllTimeTokens");
-        if (kpiAllTimeTok) kpiAllTimeTok.textContent = `${allCount} Total Collections`;
 
         cachedCollectionSummary = {
             today: { date: todayStr, collection: todayRev, total_tokens: todayCount },
             this_month: { month: thisMonthStr, collection: monthRev, total_tokens: monthCount },
-            all_time: { total_collection: allRev, total_tokens: allCount },
+            all_time: { total_collection: allRev, total_tokens: allCount, completed_tokens: allCompleted },
             daily_history: Object.values(dailyMap).sort((a, b) => b.date.localeCompare(a.date)),
             monthly_history: Object.values(monthlyMap).sort((a, b) => b.month.localeCompare(a.month)),
             records_today: detailedRecords.filter(r => r.is_today),
@@ -5162,11 +5246,13 @@ async function saveHospitalSettings() {
             records: detailedRecords
         };
 
-        renderCollectionHistoryTable();
+        applyCollectionSummaryToUI(cachedCollectionSummary);
     }
 
     async function fetchHospitalCollectionSummary() {
-        computeCollectionFromTokens();
+        if (!hasApiCollectionSummary && !cachedCollectionSummary) {
+            computeCollectionFromTokens();
+        }
 
         const hospId = (storedHospital && storedHospital.id) || hospitalId || "";
         if (!hospId) return;
@@ -5179,45 +5265,17 @@ async function saveHospitalSettings() {
             if (res.ok) {
                 const data = await res.json();
                 cachedCollectionSummary = data;
-
-                // 1. Update Vital Signs Card & Top KPIs
-                const todayColl = data.today ? Number(data.today.collection || 0) : 0;
-                const todayTok = data.today ? Number(data.today.total_tokens || 0) : 0;
-                const monthColl = data.this_month ? Number(data.this_month.collection || 0) : 0;
-                const monthTok = data.this_month ? Number(data.this_month.total_tokens || 0) : 0;
-                const allTimeColl = data.all_time ? Number(data.all_time.total_collection || 0) : 0;
-                const allTimeTok = data.all_time ? Number(data.all_time.total_tokens || 0) : 0;
-
-                const todayEl = document.getElementById("todayRevenueDisplay");
-                if (todayEl) todayEl.textContent = `₹${todayColl.toLocaleString()}`;
-
-                const monthEl = document.getElementById("monthRevenueDisplay");
-                if (monthEl) monthEl.textContent = `₹${monthColl.toLocaleString()}`;
-
-                const kpiTodayColl = document.getElementById("kpiTodayCollection");
-                if (kpiTodayColl) kpiTodayColl.textContent = `₹${todayColl.toLocaleString()}`;
-
-                const kpiTodayTok = document.getElementById("kpiTodayTokens");
-                if (kpiTodayTok) kpiTodayTok.textContent = `${todayTok} Tokens Collected Today`;
-
-                const kpiMonthColl = document.getElementById("kpiMonthCollection");
-                if (kpiMonthColl) kpiMonthColl.textContent = `₹${monthColl.toLocaleString()}`;
-
-                const kpiMonthTok = document.getElementById("kpiMonthTokens");
-                if (kpiMonthTok) kpiMonthTok.textContent = `${monthTok} Tokens (${data.this_month?.month_name || 'This Month'})`;
-
-                const kpiAllTimeColl = document.getElementById("kpiAllTimeCollection");
-                if (kpiAllTimeColl) kpiAllTimeColl.textContent = `₹${allTimeColl.toLocaleString()}`;
-
-                const kpiAllTimeTok = document.getElementById("kpiAllTimeTokens");
-                if (kpiAllTimeTok) kpiAllTimeTok.textContent = `${allTimeTok} Total Collections`;
-
-                // Render Tables
-                renderCollectionHistoryTable();
+                hasApiCollectionSummary = true;
+                try {
+                    localStorage.setItem("cached_collection_summary_" + hospId, JSON.stringify(data));
+                } catch (_) {}
+                applyCollectionSummaryToUI(data);
             }
         } catch (e) {
             console.warn("Could not load hospital collection summary from API, using real-time computation:", e);
-            computeCollectionFromTokens();
+            if (!hasApiCollectionSummary) {
+                computeCollectionFromTokens();
+            }
         }
     }
 
@@ -5294,19 +5352,23 @@ async function saveHospitalSettings() {
         const tbody = document.getElementById("collectionTableBody");
         const modalTbody = document.getElementById("modalCollectionTableBody");
         const theadRow = document.getElementById("collectionTableHeaderRow");
+        const modalTheadRow = document.getElementById("modalCollectionTableHeaderRow");
+
+        function setHeaderColumns(html) {
+            if (theadRow) theadRow.innerHTML = html;
+            if (modalTheadRow) modalTheadRow.innerHTML = html;
+        }
 
         if (currentCollectionTab === "daily_summary") {
             // DAILY AGGREGATE SUMMARY VIEW
-            if (theadRow) {
-                theadRow.innerHTML = `
-                    <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Date (Day)</th>
-                    <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Total Tokens</th>
-                    <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Online Paid</th>
-                    <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Offline Walk-in</th>
-                    <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Completed</th>
-                    <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700; text-align: right;">Day Collection (₹)</th>
-                `;
-            }
+            setHeaderColumns(`
+                <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Date (Day)</th>
+                <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Total Tokens</th>
+                <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Online Paid</th>
+                <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Offline Walk-in</th>
+                <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Completed</th>
+                <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700; text-align: right;">Day Collection (₹)</th>
+            `);
 
             let list = cachedCollectionSummary.daily_history || [];
             if (filterText) {
@@ -5316,7 +5378,7 @@ async function saveHospitalSettings() {
             if (list.length === 0) {
                 const emptyRow = `<tr><td colspan="6" style="text-align: center; padding: 24px; color: var(--slate-400);">No daily collection summary found.</td></tr>`;
                 if (tbody) tbody.innerHTML = emptyRow;
-                if (modalTbody) modalTbody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 20px; color: var(--slate-400);">No daily collection summary found.</td></tr>`;
+                if (modalTbody) modalTbody.innerHTML = emptyRow;
                 return;
             }
 
@@ -5327,47 +5389,37 @@ async function saveHospitalSettings() {
                 const isToday = item.date === cachedCollectionSummary.today?.date;
                 const badge = isToday ? '<span style="background: #F3E8FF; color: #6B21A8; border: 1px solid #D8B4FE; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; margin-left: 6px;">Today</span>' : '';
 
-                rowsHtml += `
+                const rowHtml = `
                     <tr style="border-bottom: 1px solid #E2E8F0; ${isToday ? 'background: #FAF5FF;' : 'background: #FFFFFF;'}">
-                        <td style="padding: 12px 14px; font-weight: 700; color: #1F2937;">
+                        <td style="padding: 11px 14px; font-weight: 700; color: #1F2937;">
                             ${item.date_display || item.date} ${badge}
                         </td>
-                        <td style="padding: 12px 14px; font-weight: 700; color: #1D4ED8;">${item.total_tokens}</td>
-                        <td style="padding: 12px 14px; color: #6B21A8; font-weight: 600;">${item.online_tokens}</td>
-                        <td style="padding: 12px 14px; color: #166534; font-weight: 600;">${item.walkin_tokens}</td>
-                        <td style="padding: 12px 14px; color: #475569;">${item.completed_tokens}</td>
-                        <td style="padding: 12px 14px; text-align: right; font-weight: 800; color: #166534; font-size: 13.5px;">
+                        <td style="padding: 11px 14px; font-weight: 700; color: #1D4ED8;">${item.total_tokens}</td>
+                        <td style="padding: 11px 14px; color: #6B21A8; font-weight: 600;">${item.online_tokens}</td>
+                        <td style="padding: 11px 14px; color: #166534; font-weight: 600;">${item.walkin_tokens}</td>
+                        <td style="padding: 11px 14px; color: #475569; font-weight: 600;">${item.completed_tokens}</td>
+                        <td style="padding: 11px 14px; text-align: right; font-weight: 800; color: #166534; font-size: 13.5px;">
                             ₹${Number(item.collection || 0).toLocaleString()}
                         </td>
                     </tr>
                 `;
-
-                modalRowsHtml += `
-                    <tr style="border-bottom: 1px solid #E2E8F0; background: #FFFFFF;">
-                        <td style="padding: 10px 12px; font-weight: 700; color: #1F2937;">${item.date_display || item.date}</td>
-                        <td style="padding: 10px 12px; font-weight: 700; color: #1D4ED8;">${item.total_tokens}</td>
-                        <td style="padding: 10px 12px; color: #6B21A8; font-weight: 600;">${item.online_tokens}</td>
-                        <td style="padding: 10px 12px; color: #166534; font-weight: 600;">${item.walkin_tokens}</td>
-                        <td style="padding: 10px 12px; text-align: right; font-weight: 800; color: #166534;">₹${Number(item.collection || 0).toLocaleString()}</td>
-                    </tr>
-                `;
+                rowsHtml += rowHtml;
+                modalRowsHtml += rowHtml;
             });
 
             if (tbody) tbody.innerHTML = rowsHtml;
             if (modalTbody) modalTbody.innerHTML = modalRowsHtml;
         } else {
             // DETAILED TOKEN COLLECTION RECORDS VIEW (TODAY, THIS MONTH, OR ALL)
-            if (theadRow) {
-                theadRow.innerHTML = `
-                    <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Date</th>
-                    <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Patient Name</th>
-                    <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Token #</th>
-                    <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Doctor</th>
-                    <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Department</th>
-                    <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Payment Type</th>
-                    <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700; text-align: right;">Amount (₹)</th>
-                `;
-            }
+            setHeaderColumns(`
+                <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Date</th>
+                <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Patient Name</th>
+                <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Token #</th>
+                <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Doctor</th>
+                <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Department</th>
+                <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700;">Mode &amp; Status</th>
+                <th style="padding: 11px 14px; background: #F8FAFC; color: #475569; border-bottom: 1.5px solid #E2E8F0; font-weight: 700; text-align: right;">Amount (₹)</th>
+            `);
 
             let list = [];
             if (currentCollectionTab === "today") {
@@ -5379,10 +5431,11 @@ async function saveHospitalSettings() {
             }
 
             if (filterText) {
-                list = list.filter(item => 
+                list = list.filter(item =>
                     (item.patient_name || "").toLowerCase().includes(filterText) ||
                     (item.doctor || "").toLowerCase().includes(filterText) ||
                     (item.department || "").toLowerCase().includes(filterText) ||
+                    (item.status || "").toLowerCase().includes(filterText) ||
                     String(item.token_number || "").includes(filterText) ||
                     (item.date || "").includes(filterText) ||
                     (item.date_display || "").toLowerCase().includes(filterText)
@@ -5394,7 +5447,7 @@ async function saveHospitalSettings() {
             if (list.length === 0) {
                 const emptyRow = `<tr><td colspan="7" style="text-align: center; padding: 24px; color: var(--slate-400);">No token collection records found for ${periodName}.</td></tr>`;
                 if (tbody) tbody.innerHTML = emptyRow;
-                if (modalTbody) modalTbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: var(--slate-400);">No token collection records found for ${periodName}.</td></tr>`;
+                if (modalTbody) modalTbody.innerHTML = emptyRow;
                 return;
             }
 
@@ -5403,41 +5456,37 @@ async function saveHospitalSettings() {
 
             list.forEach(item => {
                 const isOnline = item.booking_type === "Online";
+                const payLabel = escapeHtml(item.payment_type || (isOnline ? "Online (Paid)" : "Walk-in (Counter)"));
                 const typeBadge = isOnline
-                    ? `<span style="background: #F3E8FF; color: #6B21A8; border: 1px solid #D8B4FE; padding: 2.5px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; white-space: nowrap;">Online (Paid)</span>`
-                    : `<span style="background: #DCFCE7; color: #166534; border: 1px solid #86EFAC; padding: 2.5px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; white-space: nowrap;">Walk-in (Counter)</span>`;
+                    ? `<span style="background: #F3E8FF; color: #6B21A8; border: 1px solid #D8B4FE; padding: 2px 7px; border-radius: 6px; font-size: 10.5px; font-weight: 700; white-space: nowrap;">${payLabel}</span>`
+                    : `<span style="background: #DCFCE7; color: #166534; border: 1px solid #86EFAC; padding: 2px 7px; border-radius: 6px; font-size: 10.5px; font-weight: 700; white-space: nowrap;">${payLabel}</span>`;
+
+                const statusLower = String(item.status || "").toLowerCase();
+                const statusBadge = statusLower === "completed"
+                    ? `<span style="background: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; padding: 2px 7px; border-radius: 6px; font-size: 10.5px; font-weight: 700; white-space: nowrap;">✓ Completed</span>`
+                    : (statusLower ? `<span style="background: #F1F5F9; color: #475569; border: 1px solid #CBD5E1; padding: 2px 7px; border-radius: 6px; font-size: 10.5px; font-weight: 700; text-transform: capitalize; white-space: nowrap;">${escapeHtml(statusLower)}</span>` : "");
 
                 const displayName = escapeHtml(item.patient_name || (isOnline ? "Patient" : "Walk-in Patient"));
 
-                rowsHtml += `
+                const detailRow = `
                     <tr style="border-bottom: 1px solid #E2E8F0; background: #FFFFFF;">
-                        <td style="padding: 11px 14px; color: #1F2937; font-weight: 600; white-space: nowrap;">${item.date_display || item.date}</td>
-                        <td style="padding: 11px 14px; color: #1F2937; font-weight: 700;">
+                        <td style="padding: 10px 14px; color: #1F2937; font-weight: 600; white-space: nowrap;">${item.date_display || item.date}</td>
+                        <td style="padding: 10px 14px; color: #1F2937; font-weight: 700;">
                             ${displayName}
                         </td>
-                        <td style="padding: 11px 14px;">
+                        <td style="padding: 10px 14px;">
                             <span style="background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; padding: 3px 9px; border-radius: 999px; font-weight: 800; font-size: 12px;">#${item.token_number}</span>
                         </td>
-                        <td style="padding: 11px 14px; color: #475569; font-weight: 600;">Dr. ${escapeHtml(item.doctor || '-')}</td>
-                        <td style="padding: 11px 14px; color: #475569;">${escapeHtml(item.department || '-')}</td>
-                        <td style="padding: 11px 14px;">${typeBadge}</td>
-                        <td style="padding: 11px 14px; text-align: right; font-weight: 800; color: ${item.amount > 0 ? '#166534' : '#64748B'}; font-size: 13.5px;">
-                            ${item.amount > 0 ? `₹${Number(item.amount).toLocaleString()}` : '₹0'}
+                        <td style="padding: 10px 14px; color: #475569; font-weight: 600;">Dr. ${escapeHtml(item.doctor || '-')}</td>
+                        <td style="padding: 10px 14px; color: #475569;">${escapeHtml(item.department || '-')}</td>
+                        <td style="padding: 10px 14px;"><div style="display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">${typeBadge}${statusBadge}</div></td>
+                        <td style="padding: 10px 14px; text-align: right; font-weight: 800; color: ${item.amount > 0 ? '#166534' : '#64748B'}; font-size: 13.5px;">
+                            ₹${Number(item.amount || 0).toLocaleString()}
                         </td>
                     </tr>
                 `;
-
-                modalRowsHtml += `
-                    <tr style="border-bottom: 1px solid #E2E8F0; background: #FFFFFF;">
-                        <td style="padding: 9px 12px; color: #1F2937; font-weight: 600;">${item.date_display || item.date}</td>
-                        <td style="padding: 9px 12px; color: #1F2937; font-weight: 700;">${displayName}</td>
-                        <td style="padding: 9px 12px; font-weight: 800; color: #1D4ED8;">#${item.token_number}</td>
-                        <td style="padding: 9px 12px; color: #475569; font-weight: 600;">Dr. ${escapeHtml(item.doctor || '-')}</td>
-                        <td style="padding: 9px 12px; color: #475569;">${escapeHtml(item.department || '-')}</td>
-                        <td style="padding: 9px 12px;">${typeBadge}</td>
-                        <td style="padding: 9px 12px; text-align: right; font-weight: 800; color: ${item.amount > 0 ? '#166534' : '#64748B'};">₹${Number(item.amount || 0).toLocaleString()}</td>
-                    </tr>
-                `;
+                rowsHtml += detailRow;
+                modalRowsHtml += detailRow;
             });
 
             if (tbody) tbody.innerHTML = rowsHtml;
@@ -5490,6 +5539,16 @@ async function saveHospitalSettings() {
         const modal = document.getElementById("collectionHistoryModal");
         if (modal) {
             modal.style.display = "flex";
+            if (!hasApiCollectionSummary && typeof fetchHospitalCollectionSummary === "function") {
+                fetchHospitalCollectionSummary();
+            }
+            if (cachedCollectionSummary) {
+                const todayList = cachedCollectionSummary.records_today || (cachedCollectionSummary.records || []).filter(r => r.is_today);
+                if (currentCollectionTab === "today" && todayList.length === 0 && (cachedCollectionSummary.records || []).length > 0) {
+                    switchCollectionTab("all");
+                    return;
+                }
+            }
             renderCollectionHistoryTable();
         }
     }
