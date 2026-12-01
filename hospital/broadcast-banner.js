@@ -21,21 +21,23 @@
         width: 100%;
         max-width: 1200px;
         margin: 12px auto 20px auto;
-        padding: 0 15px;
+        padding: 0;
         box-sizing: border-box;
         z-index: 9999;
     }
     .qarovia-broadcast-banner {
-        padding: 14px 20px;
+        padding: 14px 16px;
         border-radius: 12px;
         color: white;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 16px;
+        gap: 14px;
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
         animation: cpSlideDown 0.3s cubic-bezier(0.16, 1, 0.3, 1);
         position: relative;
+        min-width: 0;
+        max-width: 100%;
     }
     @keyframes cpSlideDown {
         from { transform: translateY(-12px); opacity: 0; }
@@ -62,6 +64,11 @@
         align-items: center;
         gap: 14px;
         flex: 1;
+        min-width: 0;
+    }
+    .cp-banner-content > div {
+        min-width: 0;
+        flex: 1;
     }
     .cp-banner-icon {
         font-size: 24px;
@@ -74,18 +81,22 @@
         margin-bottom: 3px;
         display: flex;
         align-items: center;
+        flex-wrap: wrap;
         gap: 8px;
+        overflow-wrap: break-word;
     }
     .cp-banner-text-msg {
         font-size: 13.5px;
         opacity: 0.95;
         line-height: 1.42;
+        overflow-wrap: break-word;
     }
     .cp-banner-actions {
         display: flex;
         align-items: center;
         gap: 12px;
         flex-shrink: 0;
+        flex-wrap: wrap;
     }
     .cp-action-btn {
         background: rgba(255, 255, 255, 0.22);
@@ -103,6 +114,9 @@
         background: rgba(255, 255, 255, 0.36);
     }
     .cp-close-btn {
+        width: auto;
+        margin: 0;
+        flex-shrink: 0;
         background: none;
         border: none;
         color: white;
