@@ -357,11 +357,11 @@ class PlatformContact(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     business_name = Column(String(255), default="Q-Arovia Healthcare Technologies")
-    support_email = Column(String(255), default="mangarajesh58@gmail.com")
+    support_email = Column(String(255), default="qaroviahealthcare@gmail.com")
     support_phone = Column(String(50), default="+91 98765 43210")
     operating_address = Column(Text, default="Bhubaneswar / Cuttack, Odisha, India - 751024")
     grievance_officer = Column(String(255), default="Rajesh Mangaraj")
-    grievance_email = Column(String(255), default="mangarajesh58@gmail.com")
+    grievance_email = Column(String(255), default="qaroviahealthcare@gmail.com")
     working_hours = Column(String(100), default="Mon - Sat: 9:00 AM - 7:00 PM IST")
     platform_fee = Column(Integer, default=10, nullable=False)
     gst_percentage = Column(Numeric(5, 2), default=18.00, nullable=False)

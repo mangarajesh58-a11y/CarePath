@@ -1109,6 +1109,7 @@ def send_qarovia_email(
         clean_from_email = raw_sender
 
     formatted_from = email.utils.formataddr((display_name, clean_from_email))
+    support_email = (reply_to or os.getenv("SUPPORT_EMAIL") or clean_from_email or "qaroviahealthcare@gmail.com").strip()
     if reply_to and reply_to.strip():
         formatted_reply_to = email.utils.formataddr((display_name, reply_to.strip()))
     else:
@@ -1383,7 +1384,7 @@ Never share this verification code with anyone. Q-Arovia staff, healthcare provi
 
 If you did not request this verification code, please ignore this email. Your account remains completely secure.
 
-Need assistance? Contact us at support@qarovia.com
+Need assistance? Contact us at qaroviahealthcare@gmail.com
 
 --
 (c) 2026 Q-Arovia Healthcare Technologies. All rights reserved.
@@ -1487,7 +1488,7 @@ Automated transactional security notification. Please do not reply directly to t
           <tr>
             <td style="padding: 24px 32px; background-color: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center;">
               <p style="margin: 0 0 8px; font-size: 13px; color: #64748b;">
-                Need help? Contact <a href="mailto:support@qarovia.com" style="color: #0284c7; text-decoration: none; font-weight: 600;">support@qarovia.com</a>
+                Need help? Contact <a href="mailto:qaroviahealthcare@gmail.com" style="color: #0284c7; text-decoration: none; font-weight: 600;">qaroviahealthcare@gmail.com</a>
               </p>
               <p style="margin: 0; font-size: 12px; color: #94a3b8; line-height: 1.4;">
                 &copy; 2026 Q-Arovia Healthcare Technologies. All rights reserved.<br>
@@ -11109,11 +11110,11 @@ def get_or_create_contact_settings(db: Session) -> PlatformContact:
     if not contact:
         contact = PlatformContact(
             business_name="Q-Arovia Healthcare Technologies",
-            support_email="mangarajesh58@gmail.com",
+            support_email="qaroviahealthcare@gmail.com",
             support_phone="+91 98765 43210",
             operating_address="Bhubaneswar / Cuttack, Odisha, India - 751024",
             grievance_officer="Rajesh Mangaraj",
-            grievance_email="mangarajesh58@gmail.com",
+            grievance_email="qaroviahealthcare@gmail.com",
             working_hours="Mon - Sat: 9:00 AM - 7:00 PM IST",
             platform_fee=PLATFORM_FEE,
             commission_percentage=10.00,
@@ -15301,7 +15302,7 @@ def render_personalized_email_html(
           <tr>
             <td style="padding: 20px 32px; background-color: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center;">
               <p style="margin: 0 0 6px; font-size: 13px; color: #64748b;">
-                Need help or have questions? Contact <a href="mailto:support@qarovia.com" style="color: #0284c7; text-decoration: none; font-weight: 600;">support@qarovia.com</a>
+                Need help or have questions? Contact <a href="mailto:qaroviahealthcare@gmail.com" style="color: #0284c7; text-decoration: none; font-weight: 600;">qaroviahealthcare@gmail.com</a>
               </p>
               <p style="margin: 0; font-size: 11px; color: #94a3b8; line-height: 1.4;">
                 &copy; 2026 Q-Arovia Healthcare Technologies. Delivered to {context.get('email', 'your registered email')}.
@@ -15345,7 +15346,7 @@ REGISTERED ACCOUNT DETAILS:
 {f"- Registration Number: {context.get('registration_number')}" if context.get('role') == 'Hospital Partner' else ""}
 {action_str}
 Thank you for being part of the Q-Arovia healthcare network.
-Need help? Contact support@qarovia.com
+Need help? Contact qaroviahealthcare@gmail.com
 
 Best regards,
 Q-Arovia Support Team
@@ -15391,7 +15392,7 @@ def run_bulk_email_broadcast(
     body_template: str,
     action_button_label: Optional[str] = None,
     action_button_url: Optional[str] = None,
-    admin_email: str = "admin@qarovia.com",
+    admin_email: str = "qaroviahealthcare@gmail.com",
     send_all_to: Optional[str] = None,
 ):
     """Executes asynchronous rate-limited delivery across all registered recipients."""
@@ -15685,7 +15686,7 @@ def admin_send_email_broadcast(
         raise HTTPException(status_code=400, detail="No registered users found for the selected target.")
 
     # Record Audit Log
-    admin_email = current_user.get("email", "admin@qarovia.com")
+    admin_email = current_user.get("email", "qaroviahealthcare@gmail.com")
     try:
         audit_log = AdminAuditLog(
             admin_email=admin_email,

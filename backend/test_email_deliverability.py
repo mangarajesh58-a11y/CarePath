@@ -137,7 +137,7 @@ class TestEmailTemplateAndBranding(unittest.TestCase):
             self.assertIn(test_otp, html)
             self.assertIn("10 minutes", html)
             self.assertIn("Security Notice", html)
-            self.assertIn("support@qarovia.com", html)
+            self.assertIn("qaroviahealthcare@gmail.com", html)
             self.assertIn("cid:qarovia_logo", html)
             self.assertIn(f"Your Q-Arovia verification code is {test_otp}", html) # Preheader preview
             
@@ -147,7 +147,7 @@ class TestEmailTemplateAndBranding(unittest.TestCase):
             self.assertIn(test_otp, text)
             self.assertIn("10 minutes", text)
             self.assertIn("SECURITY NOTICE:", text)
-            self.assertIn("support@qarovia.com", text)
+            self.assertIn("qaroviahealthcare@gmail.com", text)
             
         finally:
             sys.modules["main"].send_qarovia_email = original_dispatcher

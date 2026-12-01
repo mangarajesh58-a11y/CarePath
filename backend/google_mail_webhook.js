@@ -1,8 +1,8 @@
 /**
- * CarePath - 100% Free Production Email Webhook via Google Apps Script
+ * Q-Arovia - 100% Free Production Email Webhook via Google Apps Script
  * ====================================================================
  * This script sends emails to ANY email address in the world (any hospital, doctor, patient)
- * directly from your Gmail account (mangarajesh58@gmail.com).
+ * directly from your Gmail account (qaroviahealthcare@gmail.com).
  * 
  * - 0 Domain Verification Needed
  * - 0 Port Blocks (runs over standard HTTPS 443)
@@ -10,13 +10,13 @@
  * - 100 Free Emails / Day
  * 
  * HOW TO DEPLOY IN 60 SECONDS:
- * 1. Open https://script.google.com while logged into your Google account (mangarajesh58@gmail.com).
- * 2. Click "New project" (name it "CarePath Email Dispatcher").
+ * 1. Open https://script.google.com while logged into your Google account (qaroviahealthcare@gmail.com).
+ * 2. Click "New project" (name it "Q-Arovia Email Dispatcher").
  * 3. Replace all existing text with this exact code below.
  * 4. Click "Deploy" (blue button at top right) -> "New deployment".
  * 5. Click the gear icon next to "Select type" -> select "Web app".
- * 6. Set Description: "CarePath Email Dispatcher"
- * 7. Set "Execute as": "Me (mangarajesh58@gmail.com)"
+ * 6. Set Description: "Q-Arovia Email Dispatcher"
+ * 7. Set "Execute as": "Me (qaroviahealthcare@gmail.com)"
  * 8. Set "Who has access": "Anyone"  <-- IMPORTANT!
  * 9. Click "Deploy" -> "Authorize access" -> choose your account -> Advanced -> "Go to CarePath Email Dispatcher (unsafe)" -> Allow.
  * 10. Copy the Web app URL (looks like: https://script.google.com/macros/s/AKfycb.../exec).

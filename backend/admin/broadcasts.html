@@ -3,9 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Emergency Broadcasts & Platform Alerts - CarePath Admin</title>
+    <title>Emergency Broadcasts & Platform Alerts - Q-Arovia Admin</title>
     <link rel="stylesheet" href="style.css">
-    <link rel="icon" type="image/png" href="../hospital/carepath-ai-small.png">
+    <link rel="icon" type="image/png" href="../hospital/qarovia-ai-small.png">
     <style>
         .page-container {
             width: 100%;
@@ -268,6 +268,64 @@
             font-size: 12px;
         }
 
+        /* EMAIL BROADCAST STYLES */
+        .btn-tag {
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            color: #0369a1;
+            font-family: monospace;
+            font-size: 12px;
+            font-weight: 700;
+            padding: 4px 8px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .btn-tag:hover {
+            background: #e0f2fe;
+            border-color: #0284c7;
+            transform: translateY(-1px);
+        }
+        .btn-email-broadcast {
+            background: #0284c7;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 15px;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            transition: background 0.2s, transform 0.1s;
+        }
+        .btn-email-broadcast:hover {
+            background: #0369a1;
+        }
+        .btn-email-broadcast:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        .btn-test-preview {
+            background: #ffffff;
+            color: #0284c7;
+            border: 1.5px solid #0284c7;
+            padding: 10px 18px;
+            border-radius: 8px;
+            font-size: 13.5px;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+            white-space: nowrap;
+        }
+        .btn-test-preview:hover {
+            background: #f0f9ff;
+        }
+
         .badge-status-inactive {
             color: #94a3b8;
             font-weight: 600;
@@ -340,7 +398,7 @@
             border-color: #94a3b8;
         }
     </style>
-    <script src="carepath-instant-nav.js"></script>
+    <script src="qarovia-instant-nav.js"></script>
 </head>
 
 <body>
@@ -350,7 +408,7 @@
     <header class="app-header">
         <div class="header-brand">
             <a href="dashboard.html" style="text-decoration: none; font-size: 20px; color: #1e293b; margin-right: 4px; display: flex; align-items: center;">←</a>
-            <img src="carepath-ai-small.png" alt="CarePath AI Logo" class="app-logo">
+            <img src="qarovia-ai-small.png" alt="Q-Arovia AI Logo" class="app-logo">
             <div>
                 <h1>Broadcasts</h1>
                 <p>Emergency Banners & Alerts</p>
@@ -459,7 +517,7 @@
                         <input
                             type="url"
                             id="actionLink"
-                            placeholder="https://carepath.health/notice or /patient/my-tokens.html"
+                            placeholder="https://q-arovia.in/notice or /patient/my-tokens.html"
                             oninput="updateLivePreview()"
                         >
                     </div>
@@ -511,6 +569,167 @@
             </form>
         </div>
 
+        <!-- PERSONALIZED EMAIL BROADCAST CARD -->
+        <div class="broadcast-card" style="border-top: 4px solid #0284c7;">
+            <div class="card-header-row">
+                <h2>
+                    <span>📧</span>
+                    Personalized Email Broadcast to Registered Emails
+                </h2>
+                <span id="emailStatsBadge" style="font-size: 13px; font-weight: 700; background: #e0f2fe; color: #0369a1; padding: 4px 12px; border-radius: 20px;">
+                    Loading registered counts...
+                </span>
+            </div>
+
+            <p style="font-size: 14px; color: #475569; margin: -10px 0 16px; line-height: 1.5;">
+                Send an authenticated, branded transactional notification to all registered patients and hospitals.
+                Dynamic tags (such as <code>{{name}}</code>, <code>{{account_id}}</code>, <code>{{role}}</code>) are automatically replaced with each recipient's specific details.
+            </p>
+
+            <!-- PRIMARY INBOX DELIVERABILITY GUIDE -->
+            <div style="background: #f0fdf4; border: 1.5px solid #bbf7d0; border-radius: 10px; padding: 14px 18px; margin-bottom: 22px; font-size: 13.5px; color: #166534; line-height: 1.6;">
+                <div style="font-weight: 700; font-size: 14px; margin-bottom: 6px; display: flex; align-items: center; gap: 8px; color: #14532d;">
+                    <span>📬 100% Primary Inbox ("Index") Placement Tips:</span>
+                </div>
+                <ul style="margin: 0; padding-left: 20px; color: #166534;">
+                    <li><strong>Natural Subject Line:</strong> Avoid spam words like <em>"Advisory"</em>, <em>"Urgent"</em>, or <em>"Important"</em>. Use personalized transactional subjects like <code>Account and Consultation Details for {{name}}</code>.</li>
+                    <li><strong>Dynamic Tags:</strong> Addressing recipients by <code>{{name}}</code> signals to Google and Yahoo that this is a 1-to-1 authenticated transaction, not promotional bulk mail.</li>
+                    <li><strong>First-Time Gmail Recipients:</strong> If an external recipient finds the email in Spam or Promotions on their first delivery, asking them to click <strong>"Report not spam"</strong> or drag it to <strong>"Primary"</strong> once permanently whitelists your sender address.</li>
+                </ul>
+            </div>
+
+            <form id="emailBroadcastForm" onsubmit="handleSendBulkEmailBroadcast(event)">
+                <div class="form-grid">
+                    <!-- TARGET AUDIENCE -->
+                    <div class="form-field">
+                        <label for="emailTarget">Target Registered Recipients *</label>
+                        <select id="emailTarget" onchange="updateTargetRecipientLabel()">
+                            <option value="all" selected>🌐 All Registered Users (Patients + Hospitals)</option>
+                            <option value="patients">👤 Registered Patients Only</option>
+                            <option value="hospitals">🏥 Partner Hospitals Only</option>
+                        </select>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px; gap: 8px;">
+                            <span class="field-hint" id="targetRecipientHint" style="margin: 0;">Sends personalized email to all matching active accounts.</span>
+                            <button type="button" class="btn-tag" style="background: #e0f2fe; color: #0369a1; border-color: #7dd3fc; font-family: inherit; font-size: 12px; padding: 3px 8px; cursor: pointer; white-space: nowrap;" onclick="openRecipientModal()">
+                                👁️ View Recipients (<span id="recipientCountLabel">20</span>)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- HEADLINE BANNER -->
+                    <div class="form-field">
+                        <label for="emailHeadline">Announcement Headline / Banner *</label>
+                        <input
+                            type="text"
+                            id="emailHeadline"
+                            placeholder="e.g. Your Q-Arovia Account Details"
+                            required
+                            value="Your Q-Arovia Account Details"
+                        >
+                        <span class="field-hint">Top title rendered in the email body.</span>
+                    </div>
+
+                    <!-- SUBJECT LINE -->
+                    <div class="form-field full-width">
+                        <label for="emailSubject">Email Subject Line *</label>
+                        <input
+                            type="text"
+                            id="emailSubject"
+                            placeholder="e.g. Account and Consultation Details for {{name}} - Q-Arovia"
+                            required
+                            value="Account and Consultation Details for {{name}} - Q-Arovia"
+                        >
+                        <span class="field-hint">Supports dynamic placeholder tags (e.g., <code>{{name}}</code>, <code>{{role}}</code>).</span>
+                    </div>
+
+                    <!-- DYNAMIC TAG HELPER BAR -->
+                    <div class="form-field full-width" style="margin-top: -6px;">
+                        <label style="font-size: 12px; color: #64748b;">Click to insert recipient detail tag:</label>
+                        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                            <button type="button" class="btn-tag" onclick="insertEmailTag('name')">+ {{name}}</button>
+                            <button type="button" class="btn-tag" onclick="insertEmailTag('first_name')">+ {{first_name}}</button>
+                            <button type="button" class="btn-tag" onclick="insertEmailTag('role')">+ {{role}}</button>
+                            <button type="button" class="btn-tag" onclick="insertEmailTag('account_id')">+ {{account_id}}</button>
+                            <button type="button" class="btn-tag" onclick="insertEmailTag('email')">+ {{email}}</button>
+                            <button type="button" class="btn-tag" onclick="insertEmailTag('phone')">+ {{phone}}</button>
+                            <button type="button" class="btn-tag" onclick="insertEmailTag('city')">+ {{city}}</button>
+                            <button type="button" class="btn-tag" onclick="insertEmailTag('registration_number')">+ {{registration_number}}</button>
+                            <button type="button" class="btn-tag" onclick="insertEmailTag('portal_url')">+ {{portal_url}}</button>
+                        </div>
+                    </div>
+
+                    <!-- MESSAGE BODY -->
+                    <div class="form-field full-width">
+                        <label for="emailBody">Notification Message Body *</label>
+                        <textarea
+                            id="emailBody"
+                            rows="6"
+                            placeholder="Write your announcement here. Use {{name}} to address each recipient by their name..."
+                            required
+                        >Hello {{name}},
+
+Here are your registered account and consultation details on the Q-Arovia healthcare network.
+
+Please find your registered profile and consultation access information listed below. You can log in to your portal and track live OPD queues at any time.
+
+Thank you for choosing Q-Arovia Healthcare Technologies.</textarea>
+                        <span class="field-hint">Supports multiple paragraphs and dynamic personalization tags.</span>
+                    </div>
+
+                    <!-- ACTION BUTTON LABEL -->
+                    <div class="form-field">
+                        <label for="emailBtnLabel">Call-to-Action Button Label (Optional)</label>
+                        <input
+                            type="text"
+                            id="emailBtnLabel"
+                            placeholder="e.g. Open Portal, Check Live Queue"
+                            value="Open Q-Arovia Portal"
+                        >
+                    </div>
+
+                    <!-- ACTION BUTTON URL -->
+                    <div class="form-field">
+                        <label for="emailBtnUrl">Call-to-Action Button URL (Optional)</label>
+                        <input
+                            type="text"
+                            id="emailBtnUrl"
+                            placeholder="e.g. https://carepath-patient-mx5v.vercel.app"
+                            value="https://carepath-patient-mx5v.vercel.app"
+                        >
+                    </div>
+                </div>
+
+                <!-- ADMIN AUDIT OPTION -->
+                <div style="margin-top: 14px; background: #f0fdf4; border: 1.5px solid #bbf7d0; border-radius: 8px; padding: 12px 16px;">
+                    <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 13.5px; color: #166534; font-weight: 600; margin: 0;">
+                        <input type="checkbox" id="sendAllToAdmin" style="width: 18px; height: 18px; accent-color: #16a34a;">
+                        <span>🧪 <strong>Admin Test Mode:</strong> Send all generated emails directly to my email (<code style="color: #0369a1; font-weight: 700;">qaroviahealthcare@gmail.com</code>) so I can verify every recipient's personalized details in my own inbox.</span>
+                    </label>
+                </div>
+
+                <!-- TEST PREVIEW & BROADCAST ACTIONS ROW -->
+                <div style="margin-top: 24px; padding-top: 20px; border-top: 1px solid #f1f5f9; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px;">
+                    <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 280px;">
+                        <input
+                            type="email"
+                            id="testEmailInput"
+                            placeholder="Enter test email to preview..."
+                            style="flex: 1; padding: 10px 14px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 14px;"
+                        >
+                        <button type="button" id="btnTestEmail" class="btn-test-preview" onclick="handleSendTestEmail()">
+                            📨 Send Test Preview
+                        </button>
+                    </div>
+
+                    <div>
+                        <button type="submit" id="btnSendBulkEmail" class="btn-email-broadcast">
+                            🚀 Broadcast to All Registered Emails
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+
         <!-- PAST / ACTIVE BROADCASTS LIST -->
         <div class="broadcast-card">
             <div class="card-header-row">
@@ -539,6 +758,41 @@
                     </tbody>
                 </table>
             </div>
+        </div>
+    </div>
+</div>
+
+<!-- RECIPIENT LIST MODAL -->
+<div id="recipientModal" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(4px); z-index: 9999; align-items: center; justify-content: center; padding: 20px;">
+    <div style="background: white; border-radius: 14px; max-width: 820px; width: 100%; max-height: 85vh; display: flex; flex-direction: column; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25); animation: fadeIn 0.2s ease-out;">
+        <div style="padding: 18px 24px; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between;">
+            <h3 style="margin: 0; font-size: 17px; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 8px;">
+                <span>👥</span> Verified Recipient Roster (<span id="modalTargetLabel">ALL</span>)
+            </h3>
+            <button type="button" onclick="closeRecipientModal()" style="border: none; background: #f1f5f9; width: 32px; height: 32px; border-radius: 8px; font-size: 16px; cursor: pointer; color: #475569; display: flex; align-items: center; justify-content: center;">✕</button>
+        </div>
+        <div style="padding: 12px 24px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; font-size: 13px; color: #64748b;">
+            The following registered users will receive the personalized email broadcast with their individual account details:
+        </div>
+        <div style="overflow-y: auto; padding: 16px 24px; flex: 1;">
+            <table style="width: 100%; border-collapse: collapse; font-size: 13.5px;">
+                <thead>
+                    <tr style="border-bottom: 2px solid #e2e8f0; text-align: left; color: #475569; font-weight: 700;">
+                        <th style="padding: 10px 8px;">ID</th>
+                        <th style="padding: 10px 8px;">Name</th>
+                        <th style="padding: 10px 8px;">Role</th>
+                        <th style="padding: 10px 8px;">Email Address</th>
+                        <th style="padding: 10px 8px;">City</th>
+                    </tr>
+                </thead>
+                <tbody id="recipientModalTableBody">
+                    <tr><td colspan="5" style="text-align: center; padding: 20px; color: #94a3b8;">Loading recipients...</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div style="padding: 14px 24px; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; background: #f8fafc; border-radius: 0 0 14px 14px;">
+            <span id="modalSummaryCount" style="font-size: 13px; font-weight: 600; color: #0369a1;">Total: 20 Deliverable Recipients</span>
+            <button type="button" onclick="closeRecipientModal()" style="background: #0284c7; color: white; border: none; padding: 8px 18px; border-radius: 6px; font-weight: 700; cursor: pointer;">Close</button>
         </div>
     </div>
 </div>
@@ -762,10 +1016,208 @@
         }
     }
 
+    // ============================================================
+    // PERSONALIZED EMAIL BROADCAST LOGIC
+    // ============================================================
+    let registeredEmailStats = { patients: 0, hospitals: 0, total: 0 };
+
+    async function loadEmailStats() {
+        const badge = document.getElementById("emailStatsBadge");
+        try {
+            const res = await fetch(`${API}/admin/notifications/email-stats`, {
+                headers: getAdminAuthHeaders()
+            });
+            const data = await readResponse(res);
+            if (res.ok && data.success) {
+                registeredEmailStats = data;
+                badge.innerText = `👥 ${data.patients} Patients | 🏥 ${data.hospitals} Hospitals (${data.total} Total)`;
+                updateTargetRecipientLabel();
+            } else {
+                badge.innerText = "Emails Available";
+            }
+        } catch (err) {
+            console.warn("Could not load email stats:", err);
+            badge.innerText = "Emails Ready";
+        }
+    }
+
+    function updateTargetRecipientLabel() {
+        const target = document.getElementById("emailTarget").value;
+        const hint = document.getElementById("targetRecipientHint");
+        const countLabel = document.getElementById("recipientCountLabel");
+        const count = target === "patients" ? registeredEmailStats.patients : (target === "hospitals" ? registeredEmailStats.hospitals : registeredEmailStats.total);
+        if (countLabel) countLabel.innerText = count || "0";
+        if (target === "patients") {
+            hint.innerText = `Will be sent to ${registeredEmailStats.patients} registered patients with their specific name, ID, and phone.`;
+        } else if (target === "hospitals") {
+            hint.innerText = `Will be sent to ${registeredEmailStats.hospitals} partner hospitals with their hospital name, license, and city.`;
+        } else {
+            hint.innerText = `Will be sent to all ${registeredEmailStats.total} registered accounts with individualized profile details.`;
+        }
+    }
+
+    async function openRecipientModal() {
+        const modal = document.getElementById("recipientModal");
+        const target = document.getElementById("emailTarget").value;
+        const targetLabel = document.getElementById("modalTargetLabel");
+        const tbody = document.getElementById("recipientModalTableBody");
+        const summary = document.getElementById("modalSummaryCount");
+
+        targetLabel.innerText = target.toUpperCase();
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 24px; color: #64748b;">⏳ Fetching deliverable recipients...</td></tr>';
+        modal.style.display = "flex";
+
+        try {
+            const res = await fetch(`${API}/admin/notifications/email-recipients?target=${target}`, {
+                headers: getAdminAuthHeaders()
+            });
+            const data = await readResponse(res);
+            if (!res.ok) throw new Error(getErrorMessage(data, "Could not load recipients"));
+
+            summary.innerText = `Total: ${data.count} Deliverable Recipients`;
+
+            if (!data.recipients || data.recipients.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 24px; color: #94a3b8;">No registered recipients found for this target.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = data.recipients.map(r => `
+                <tr style="border-bottom: 1px solid #f1f5f9;">
+                    <td style="padding: 10px 8px; font-weight: 700; color: #0284c7; font-family: monospace;">${escapeHtml(r.account_id)}</td>
+                    <td style="padding: 10px 8px; font-weight: 600; color: #1e293b;">${escapeHtml(r.name)}</td>
+                    <td style="padding: 10px 8px;">
+                        <span class="${r.role === 'Patient' ? 'badge-info' : 'badge-success'}" style="padding: 2px 8px; border-radius: 4px; font-size: 11.5px; font-weight: 700;">
+                            ${escapeHtml(r.role)}
+                        </span>
+                    </td>
+                    <td style="padding: 10px 8px; color: #475569; font-family: monospace; font-size: 12.5px;">${escapeHtml(r.email)}</td>
+                    <td style="padding: 10px 8px; color: #64748b;">${escapeHtml(r.city || 'N/A')}</td>
+                </tr>
+            `).join("");
+        } catch (err) {
+            tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 20px; color: #ef4444;">❌ Failed to load recipients: ${escapeHtml(err.message)}</td></tr>`;
+        }
+    }
+
+    function closeRecipientModal() {
+        const modal = document.getElementById("recipientModal");
+        if (modal) modal.style.display = "none";
+    }
+
+    function insertEmailTag(tagName) {
+        const textarea = document.getElementById("emailBody");
+        const tag = `{{${tagName}}}`;
+        const start = textarea.selectionStart;
+        const end = textarea.selectionEnd;
+        const text = textarea.value;
+
+        textarea.value = text.substring(0, start) + tag + text.substring(end);
+        textarea.selectionStart = textarea.selectionEnd = start + tag.length;
+        textarea.focus();
+    }
+
+    async function handleSendTestEmail() {
+        const testEmail = document.getElementById("testEmailInput").value.trim();
+        if (!testEmail || !testEmail.includes("@")) {
+            alert("Please enter a valid email address to receive the test preview.");
+            document.getElementById("testEmailInput").focus();
+            return;
+        }
+
+        const btn = document.getElementById("btnTestEmail");
+        btn.disabled = true;
+        btn.innerHTML = "⏳ Sending Test...";
+
+        const payload = {
+            target: document.getElementById("emailTarget").value,
+            subject: document.getElementById("emailSubject").value.trim(),
+            headline: document.getElementById("emailHeadline").value.trim(),
+            message_body: document.getElementById("emailBody").value.trim(),
+            action_button_label: document.getElementById("emailBtnLabel").value.trim() || null,
+            action_button_url: document.getElementById("emailBtnUrl").value.trim() || null,
+            test_email: testEmail
+        };
+
+        try {
+            const res = await fetch(`${API}/admin/notifications/email-broadcast`, {
+                method: "POST",
+                headers: {
+                    ...getAdminAuthHeaders(),
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify(payload)
+            });
+
+            const data = await readResponse(res);
+            if (!res.ok) throw new Error(getErrorMessage(data, "Failed to send test preview email."));
+
+            alert(`✅ Test preview email sent successfully to ${testEmail}! Check your inbox to review the personalized branding.`);
+        } catch (err) {
+            console.error("Test email error:", err);
+            alert("❌ " + err.message);
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = "📨 Send Test Preview";
+        }
+    }
+
+    async function handleSendBulkEmailBroadcast(e) {
+        e.preventDefault();
+        const target = document.getElementById("emailTarget").value;
+        const targetCount = target === "patients"
+            ? registeredEmailStats.patients
+            : (target === "hospitals" ? registeredEmailStats.hospitals : registeredEmailStats.total);
+
+        const confirmMsg = `Are you sure you want to broadcast this personalized email notification to ${targetCount} registered recipients?\n\nTarget: ${target.toUpperCase()}\nSubject: ${document.getElementById("emailSubject").value.trim()}`;
+        if (!confirm(confirmMsg)) return;
+
+        const btn = document.getElementById("btnSendBulkEmail");
+        btn.disabled = true;
+        btn.innerHTML = "⏳ Dispatching to All Recipients...";
+
+        const sendAllTo = document.getElementById("sendAllToAdmin").checked ? "qaroviahealthcare@gmail.com" : null;
+        const payload = {
+            target: target,
+            subject: document.getElementById("emailSubject").value.trim(),
+            headline: document.getElementById("emailHeadline").value.trim(),
+            message_body: document.getElementById("emailBody").value.trim(),
+            action_button_label: document.getElementById("emailBtnLabel").value.trim() || null,
+            action_button_url: document.getElementById("emailBtnUrl").value.trim() || null,
+            send_all_to: sendAllTo
+        };
+
+        try {
+            const res = await fetch(`${API}/admin/notifications/email-broadcast`, {
+                method: "POST",
+                headers: {
+                    ...getAdminAuthHeaders(),
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify(payload)
+            });
+
+            const data = await readResponse(res);
+            if (!res.ok) throw new Error(getErrorMessage(data, "Failed to initiate email broadcast."));
+
+            alert(`✅ Email broadcast initiated successfully!\n\n${data.message}\nTotal Recipients: ${data.recipient_count}\nEstimated Time: ~${data.estimated_duration_seconds}s (running in background)`);
+        } catch (err) {
+            console.error("Bulk broadcast error:", err);
+            alert("❌ " + err.message);
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = "🚀 Broadcast to All Registered Emails";
+        }
+    }
+
     document.addEventListener("DOMContentLoaded", () => {
         requireAdminLogin();
         updateLivePreview();
         loadBroadcastsList();
+        loadEmailStats();
+        window.addEventListener("click", (e) => {
+            const modal = document.getElementById("recipientModal");
+            if (e.target === modal) closeRecipientModal();
+        });
     });
 </script>
 </body>

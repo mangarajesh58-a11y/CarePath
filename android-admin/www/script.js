@@ -416,6 +416,7 @@ async function handleGoogleLogin(response) {
 
         localStorage.setItem(
             "adminEmail",
+            data.admin?.email ||
             data.user?.email ||
             data.email ||
             "Google Admin"
