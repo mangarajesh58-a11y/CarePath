@@ -128,6 +128,18 @@ from models import (
     DiscountLedger,
     OfferApprovalHistory,
     OfferNotification,
+    FamilyMember,
+    PatientRewardAccount,
+    RewardTransaction,
+    ReferralCode,
+    ReferralTransaction,
+    MembershipPlan,
+    PatientMembership,
+    WalletTransaction,
+    SupportTicket,
+    SupportMessage,
+    NotificationPreference,
+    PatientNotification,
 )
 from fee_service import (
     calculate_dynamic_fees,
@@ -144,6 +156,10 @@ from offer_service import (
     TWOPLACES,
 )
 from offer_routes import build_offer_router
+from account_center_routes import (
+    build_account_center_router,
+    award_consultation_rewards_and_referral,
+)
 from fastapi.responses import FileResponse, Response, JSONResponse
 
 import mimetypes
@@ -4195,10 +4211,12 @@ class PatientMeUpdateRequest(BaseModel):
     full_name: Optional[str] = None
     phone: Optional[str] = None
     age: Optional[int] = None
+    date_of_birth: Optional[date] = None
     gender: Optional[str] = None
     blood_group: Optional[str] = None
     address: Optional[str] = None
     emergency_contact: Optional[str] = None
+    profile_photo_url: Optional[str] = None
 
 
 class HospitalRegister(BaseModel):
@@ -4325,6 +4343,7 @@ class TokenRequest(BaseModel):
     patient_email: Optional[str] = None
     patient_phone: Optional[str] = None
     booking_for: Optional[str] = "self"
+    family_member_id: Optional[int] = None
     patient_relation: Optional[str] = None
     patient_age: Optional[int] = None
     patient_gender: Optional[str] = None
@@ -4342,6 +4361,7 @@ class CreateOrderRequest(BaseModel):
     patient_email: Optional[str] = None
     patient_phone: Optional[str] = None
     booking_for: Optional[str] = "self"
+    family_member_id: Optional[int] = None
     patient_relation: Optional[str] = None
     patient_age: Optional[int] = None
     patient_gender: Optional[str] = None
@@ -5841,10 +5861,16 @@ def get_current_patient_profile(
             "email": patient.email,
             "phone": patient.phone or "",
             "age": getattr(patient, "age", None),
+            "date_of_birth": patient.date_of_birth.isoformat() if getattr(patient, "date_of_birth", None) else None,
             "gender": getattr(patient, "gender", None),
             "blood_group": getattr(patient, "blood_group", None),
             "address": getattr(patient, "address", None),
             "emergency_contact": getattr(patient, "emergency_contact", None),
+            "profile_photo_url": getattr(patient, "profile_photo_url", None),
+            "is_verified": bool(getattr(patient, "is_verified", False) or getattr(patient, "google_id", None)),
+            "verification_method": getattr(patient, "verification_method", None) or ("google" if getattr(patient, "google_id", None) else None),
+            "wallet_balance": float(getattr(patient, "wallet_balance", 0) or 0),
+            "promo_credit_balance": float(getattr(patient, "promo_credit_balance", 0) or 0),
             "created_at": patient.created_at.isoformat() if getattr(patient, "created_at", None) else None,
         }
     }
@@ -5887,6 +5913,9 @@ def update_current_patient_profile(
     if data.age is not None:
         patient.age = data.age
 
+    if getattr(data, "date_of_birth", None) is not None:
+        patient.date_of_birth = data.date_of_birth
+
     if data.gender is not None:
         patient.gender = data.gender.strip()
 
@@ -5898,6 +5927,9 @@ def update_current_patient_profile(
 
     if data.emergency_contact is not None:
         patient.emergency_contact = data.emergency_contact.strip()
+
+    if getattr(data, "profile_photo_url", None) is not None:
+        patient.profile_photo_url = data.profile_photo_url
 
     try:
         db.commit()
@@ -5918,10 +5950,13 @@ def update_current_patient_profile(
             "email": patient.email,
             "phone": patient.phone or "",
             "age": getattr(patient, "age", None),
+            "date_of_birth": patient.date_of_birth.isoformat() if getattr(patient, "date_of_birth", None) else None,
             "gender": getattr(patient, "gender", None),
             "blood_group": getattr(patient, "blood_group", None),
             "address": getattr(patient, "address", None),
             "emergency_contact": getattr(patient, "emergency_contact", None),
+            "profile_photo_url": getattr(patient, "profile_photo_url", None),
+            "is_verified": bool(getattr(patient, "is_verified", False) or getattr(patient, "google_id", None)),
         }
     }
 
@@ -8079,6 +8114,22 @@ def create_cashfree_order(
     raw_doc_fee = getattr(doctor, "token_fee", None)
     doctor_token_fee = int(raw_doc_fee) if (raw_doc_fee is not None and raw_doc_fee >= 0) else 0
     platform_fee = get_current_platform_fee(db)
+
+    # Genuine Membership Benefit Enforcement: waive platform fee if patient holds active Plus pass
+    active_mem = (
+        db.query(PatientMembership, MembershipPlan)
+        .join(MembershipPlan, MembershipPlan.id == PatientMembership.plan_id)
+        .filter(
+            PatientMembership.patient_id == patient.id,
+            PatientMembership.status == "ACTIVE",
+            or_(PatientMembership.expires_at == None, PatientMembership.expires_at > datetime.utcnow()),
+            MembershipPlan.free_platform_fee == True,
+        )
+        .first()
+    )
+    if active_mem:
+        platform_fee = 0
+
     base_total_amount = doctor_token_fee + platform_fee
 
     if base_total_amount <= 0:
@@ -9204,6 +9255,22 @@ def create_token(
     raw_doc_fee = getattr(doctor, "token_fee", None)
     orig_token_fee = int(round(float(raw_doc_fee))) if (raw_doc_fee is not None and raw_doc_fee >= 0) else 0
     platform_fee = int(round(float(get_current_platform_fee(db))))
+    if str(order_tags.get("platform_fee", "")).strip() == "0":
+        platform_fee = 0
+    else:
+        active_mem = (
+            db.query(PatientMembership, MembershipPlan)
+            .join(MembershipPlan, MembershipPlan.id == PatientMembership.plan_id)
+            .filter(
+                PatientMembership.patient_id == patient.id,
+                PatientMembership.status == "ACTIVE",
+                or_(PatientMembership.expires_at == None, PatientMembership.expires_at > datetime.utcnow()),
+                MembershipPlan.free_platform_fee == True,
+            )
+            .first()
+        )
+        if active_mem:
+            platform_fee = 0
     base_total_amount = orig_token_fee + platform_fee
 
     reserved_red = db.query(OfferRedemption).filter(OfferRedemption.cashfree_order_id == order_id).first()
@@ -9311,6 +9378,7 @@ def create_token(
         patient_email=recipient_email,
         patient_phone=patient_contact_phone,
         booking_for=booking_for,
+        family_member_id=getattr(data, "family_member_id", None),
         patient_age=patient_age,
         patient_gender=patient_gender,
         hospital=hospital.name,
@@ -9342,6 +9410,7 @@ def create_token(
         db.flush()
         if reserved_red:
             confirm_offer_redemption(db, order_id, token)
+        award_consultation_rewards_and_referral(db, token)
         db.commit()
         db.refresh(token)
     except IntegrityError:
@@ -18157,6 +18226,22 @@ app.include_router(
         get_current_platform_fee=get_current_platform_fee,
         get_current_commission_percentage=get_current_commission_percentage,
         log_admin_action=log_admin_action,
+        send_qarovia_email=send_qarovia_email,
+    )
+)
+
+app.include_router(
+    build_account_center_router(
+        get_db=get_db,
+        require_role=require_role,
+        hash_password=hash_password,
+        verify_password=verify_password,
+        validate_file_magic_bytes=validate_file_magic_bytes,
+        MEDICAL_DOCUMENTS_DIR=MEDICAL_DOCUMENTS_DIR,
+        ALLOWED_DOCUMENT_EXTENSIONS=ALLOWED_DOCUMENT_EXTENSIONS,
+        MAX_DOCUMENT_SIZE=MAX_DOCUMENT_SIZE,
+        allocate_token_number=allocate_token_number,
+        token_to_dict=token_to_dict,
         send_qarovia_email=send_qarovia_email,
     )
 )

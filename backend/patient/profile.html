@@ -5,1470 +5,1584 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#2563eb">
   <meta name="color-scheme" content="light dark">
-
-  <title>Q-Arovia - Patient Profile & Preferences</title>
-
+  <title>Q-Arovia — Patient Account Center</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="qarovia-ai-small.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet">
-
-  <!-- Immediate Theme Engine to Prevent FOUC -->
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="qarovia-i18n.js"></script>
+  <script src="qarovia-instant-nav.js"></script>
   <script>
     (function() {
       try {
         const theme = localStorage.getItem("qarovia_theme") || "system";
-        let isDark = false;
-        if (theme === "dark") {
-          isDark = true;
-        } else if (theme === "light") {
-          isDark = false;
-        } else {
-          isDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-        }
-        if (isDark) {
-          document.documentElement.setAttribute("data-theme", "dark");
-          document.documentElement.classList.add("dark");
-        } else {
-          document.documentElement.setAttribute("data-theme", "light");
-          document.documentElement.classList.remove("dark");
-        }
-      } catch (e) {}
+        const isDark = theme === "dark" || (theme === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+        if (localStorage.getItem("qarovia_high_contrast") === "true") document.documentElement.classList.add("high-contrast");
+        if (localStorage.getItem("qarovia_large_text") === "true") document.documentElement.classList.add("large-text");
+      } catch (_) {}
     })();
-  
-  // In-App Account Deletion (Google Play Store Policy Compliant)
-  async function triggerInAppAccountDeletion() {
-    const confirmed = confirm(
-      "⚠️ WARNING: Permanent Account Deletion\n\n" +
-      "Are you sure you want to permanently delete your Q-Arovia account?\n\n" +
-      "• Your profile, email, and phone number will be erased.\n" +
-      "• Uploaded prescription scans and doctor inquiry messages will be deleted.\n\n" +
-      "This action cannot be undone. Click OK to proceed."
-    );
-    if (!confirmed) return;
-
-    const secondConfirm = confirm("Please confirm a second time: Permanently delete your account now?");
-    if (!secondConfirm) return;
-
-    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
-    const isLocal = window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
-    const deleteUrl = isLocal ? "http://127.0.0.1:8000/patients/me" : "https://carepath-3q9q.onrender.com/patients/me";
-
-    try {
-      if (token) {
-        await fetch(deleteUrl, {
-          method: "DELETE",
-          headers: {
-            "Authorization": "Bearer " + token,
-            "Content-Type": "application/json"
-          }
-        });
-      }
-    } catch (e) {
-      console.warn("Delete request error:", e);
-    }
-
-    localStorage.clear();
-    sessionStorage.clear();
-    alert("Your account and associated personal data have been permanently deleted.");
-    window.location.href = "index.html";
-  }
-
-</script>
-
+  </script>
   <style>
     :root {
       --primary: #2563eb;
       --primary-dark: #1d4ed8;
-      --primary-light: #eff6ff;
-      --primary-border: #bfdbfe;
-      --primary-glow: rgba(37, 99, 235, 0.25);
-      --secondary: #06b6d4;
+      --primary-soft: #eff6ff;
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
       --success: #059669;
-      --success-light: #ecfdf5;
-      --success-border: #a7f3d0;
       --warning: #d97706;
-      --warning-light: #fffbeb;
-      --warning-border: #fde68a;
       --danger: #dc2626;
-      --danger-light: #fef2f2;
-      --danger-border: #fecaca;
-      --purple: #7c3aed;
-      --purple-light: #f5f3ff;
-      --purple-border: #ddd6fe;
-
-      /* Light Mode Palette */
-      --bg-page: #f8fafc;
-      --bg-card: #ffffff;
-      --bg-card-subtle: #f8fafc;
-      --border-color: #e2e8f0;
-      --border-subtle: #f1f5f9;
-      --text-main: #0f172a;
-      --text-muted: #64748b;
-      --text-subtle: #94a3b8;
-      --input-bg: #ffffff;
-      --input-border: #cbd5e1;
-      --topbar-bg: rgba(255, 255, 255, 0.94);
-      --dock-bg: rgba(255, 255, 255, 0.95);
-      --shadow-card: 0 2px 6px -1px rgba(15, 23, 42, 0.04), 0 8px 16px -2px rgba(15, 23, 42, 0.03);
-      --shadow-elevated: 0 12px 28px -6px rgba(15, 23, 42, 0.09);
-
-      --radius-sm: 8px;
-      --radius-md: 12px;
-      --radius-lg: 16px;
-      --radius-xl: 22px;
-      --radius-pill: 9999px;
-
-      --safe-top: env(safe-area-inset-top, 0px);
       --safe-bottom: env(safe-area-inset-bottom, 0px);
-      --transition-smooth: 0.2s cubic-bezier(0.16, 1, 0.3, 1);
     }
-
-    [data-theme="dark"],
-    :root.dark {
-      /* Dark Mode Palette */
-      --bg-page: #071329;
-      --bg-card: #0d1a33;
-      --bg-card-subtle: #15223e;
-      --border-color: #223254;
-      --border-subtle: #192744;
-      --text-main: #f1f5f9;
-      --text-muted: #94a3b8;
-      --text-subtle: #64748b;
-      --input-bg: #111d38;
-      --input-border: #2b3d63;
-      --topbar-bg: rgba(13, 26, 51, 0.94);
-      --dock-bg: rgba(13, 26, 51, 0.95);
-      --shadow-card: 0 4px 12px rgba(0, 0, 0, 0.35);
-      --shadow-elevated: 0 14px 30px rgba(0, 0, 0, 0.5);
-      color-scheme: dark;
+    html[data-theme="dark"] {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-alt: #0f172a;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #334155;
+      --primary-soft: rgba(37, 99, 235, 0.18);
     }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      -webkit-tap-highlight-color: transparent;
+    html.high-contrast {
+      --border: #0f172a;
     }
-
+    html[data-theme="dark"].high-contrast {
+      --border: #f8fafc;
+    }
+    html.large-text body { font-size: 17px; }
+    * { box-sizing: border-box; }
     body {
+      margin: 0;
       font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg-page);
-      background-image: 
-        radial-gradient(600px 300px at 50% 0px, rgba(37, 99, 235, 0.08), transparent),
-        radial-gradient(400px 300px at 100% 200px, rgba(6, 182, 212, 0.05), transparent);
-      background-attachment: fixed;
-      color: var(--text-main);
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: calc(84px + var(--safe-bottom));
       min-height: 100vh;
-      padding-top: max(var(--safe-top), 10px);
-      padding-bottom: calc(var(--safe-bottom) + 88px);
-      -webkit-font-smoothing: antialiased;
-      transition: background-color var(--transition-smooth), color var(--transition-smooth);
     }
-
-    .app-shell {
-      width: 100%;
-      max-width: 600px;
-      margin: 0 auto;
-      padding: 12px 14px;
-    }
-
-    /* =====================================================
-       TOP APP BAR
-    ===================================================== */
     .topbar {
       position: sticky;
       top: 0;
-      z-index: 100;
-      background: var(--topbar-bg);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border-bottom: 1px solid var(--border-color);
-      padding: 12px 14px;
-      margin: -12px -14px 16px -14px;
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      transition: background-color var(--transition-smooth), border-color var(--transition-smooth);
+      z-index: 60;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
     }
-
-    .back-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 8px 12px;
-      border-radius: var(--radius-pill);
-      background: var(--bg-card);
-      border: 1px solid var(--border-color);
-      color: var(--text-main);
-      font-size: 13px;
-      font-weight: 700;
-      text-decoration: none;
-      transition: var(--transition-smooth);
-    }
-
-    .back-btn:active {
-      transform: scale(0.96);
-      background: var(--border-color);
-    }
-
-    .topbar-title {
-      font-size: 16px;
-      font-weight: 800;
-      color: var(--text-main);
-      letter-spacing: -0.3px;
-    }
-
-    .btn-logout {
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border: 1px solid var(--border-color);
-      background: var(--bg-card);
-      color: var(--danger);
-      font-size: 16px;
-      cursor: pointer;
-      transition: var(--transition-smooth);
-    }
-
-    .btn-logout:active {
-      transform: scale(0.92);
-      background: var(--danger-light);
-    }
-
-    /* =====================================================
-       PROFILE HERO CARD
-    ===================================================== */
-    .hero-profile-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius-xl);
-      padding: 22px 18px;
-      box-shadow: var(--shadow-card);
-      text-align: center;
-      margin-bottom: 16px;
-      position: relative;
-      overflow: hidden;
-      transition: background-color var(--transition-smooth), border-color var(--transition-smooth);
-    }
-
-    .hero-profile-card::before {
-      content: "";
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 68px;
-      background: linear-gradient(135deg, #2563eb 0%, #06b6d4 100%);
-      opacity: 0.15;
-    }
-
-    .avatar-wrapper {
-      position: relative;
-      display: inline-block;
-      margin-top: 10px;
-      margin-bottom: 12px;
-    }
-
-    .avatar-circle {
-      width: 76px;
-      height: 76px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%);
-      color: white;
-      font-size: 28px;
-      font-weight: 800;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 6px 18px rgba(37, 99, 235, 0.35);
-      border: 3.5px solid var(--bg-card);
+    .topbar-inner {
+      max-width: 1180px;
       margin: 0 auto;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-
-    .verified-badge {
-      position: absolute;
-      bottom: 2px;
-      right: 0;
-      background: #10b981;
-      color: white;
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 12px;
-      font-weight: 800;
-      border: 2.5px solid var(--bg-card);
-      box-shadow: 0 2px 6px rgba(16, 185, 129, 0.35);
-    }
-
-    .hero-name {
-      font-size: 19px;
-      font-weight: 800;
-      color: var(--text-main);
-      margin-bottom: 4px;
-      letter-spacing: -0.3px;
-    }
-
-    .hero-meta-row {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 8px;
-    }
-
-    .meta-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 5px 11px;
-      border-radius: var(--radius-pill);
-      background: var(--bg-card-subtle);
-      border: 1px solid var(--border-color);
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--text-muted);
-    }
-
-    .meta-pill-patient {
-      background: rgba(37, 99, 235, 0.1);
-      border-color: rgba(37, 99, 235, 0.25);
-      color: var(--primary);
-      font-weight: 700;
-    }
-
-    /* =====================================================
-       THEME SELECTION CARD (LIGHT / DARK / SYSTEM)
-    ===================================================== */
-    .section-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius-lg);
-      padding: 18px 16px;
-      box-shadow: var(--shadow-card);
-      margin-bottom: 16px;
-      transition: background-color var(--transition-smooth), border-color var(--transition-smooth);
-    }
-
-    .section-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 12px;
-    }
-
-    .section-title {
-      font-size: 15px;
-      font-weight: 800;
-      color: var(--text-main);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      letter-spacing: -0.2px;
-    }
-
-    .section-desc {
-      font-size: 12px;
-      color: var(--text-muted);
-      margin-bottom: 14px;
-      line-height: 1.45;
-    }
-
-    .theme-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-    }
-
-    .theme-card {
-      background: var(--bg-card-subtle);
-      border: 1.5px solid var(--border-color);
-      border-radius: var(--radius-md);
-      padding: 12px 6px;
-      text-align: center;
-      cursor: pointer;
-      transition: var(--transition-smooth);
-      position: relative;
-    }
-
-    .theme-card:active {
-      transform: scale(0.96);
-    }
-
-    .theme-card.active {
-      border-color: var(--primary);
-      background: rgba(37, 99, 235, 0.08);
-      box-shadow: 0 0 0 2px var(--primary-glow);
-    }
-
-    .theme-icon {
-      font-size: 24px;
-      margin-bottom: 6px;
-      display: inline-block;
-    }
-
-    .theme-label {
-      font-size: 12px;
-      font-weight: 800;
-      color: var(--text-main);
-      margin-bottom: 2px;
-    }
-
-    .theme-sublabel {
-      font-size: 10px;
-      color: var(--text-muted);
-      font-weight: 600;
-    }
-
-    .theme-check-dot {
-      display: none;
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--primary);
-      margin: 4px auto 0 auto;
-    }
-
-    .theme-card.active .theme-check-dot {
-      display: block;
-    }
-
-    /* =====================================================
-       FORM CONTROLS
-    ===================================================== */
-    .form-group {
-      margin-bottom: 14px;
-    }
-
-    .form-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-    }
-
-    label {
-      display: block;
-      font-size: 12px;
-      font-weight: 700;
-      color: var(--text-main);
-      margin-bottom: 6px;
-      letter-spacing: -0.1px;
-    }
-
-    .input-field {
-      width: 100%;
-      height: 44px;
-      padding: 10px 13px;
-      border-radius: var(--radius-md);
-      border: 1.5px solid var(--input-border);
-      background: var(--input-bg);
-      color: var(--text-main);
-      font-size: 13.5px;
-      font-family: inherit;
-      outline: none;
-      transition: border-color var(--transition-smooth), box-shadow var(--transition-smooth);
-    }
-
-    .input-field:focus {
-      border-color: var(--primary);
-      box-shadow: 0 0 0 3px var(--primary-glow);
-    }
-
-    .input-field:disabled,
-    .input-field[readonly] {
-      opacity: 0.65;
-      background: var(--bg-card-subtle);
-      cursor: not-allowed;
-    }
-
-    .field-hint {
-      font-size: 11px;
-      color: var(--text-muted);
-      margin-top: 4px;
-    }
-
-    .btn-save {
-      width: 100%;
-      height: 48px;
-      border-radius: var(--radius-md);
-      background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-      color: white;
-      border: none;
-      font-size: 14.5px;
-      font-weight: 800;
-      font-family: inherit;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
-      transition: var(--transition-smooth);
-      margin-top: 6px;
-    }
-
-    .btn-save:active {
-      transform: scale(0.98);
-      filter: brightness(0.95);
-    }
-
-    .btn-save:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-      transform: none;
-    }
-
-    /* Message Box */
-    .status-alert {
-      padding: 12px 14px;
-      border-radius: var(--radius-md);
-      font-size: 13px;
-      font-weight: 600;
-      margin-bottom: 14px;
-      display: none;
-      animation: fadeIn 0.3s ease;
-    }
-
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(-6px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    .status-alert.success {
-      display: block;
-      background: var(--success-light);
-      border: 1px solid var(--success-border);
-      color: var(--success);
-    }
-
-    .status-alert.error {
-      display: block;
-      background: var(--danger-light);
-      border: 1px solid var(--danger-border);
-      color: var(--danger);
-    }
-
-    /* =====================================================
-       QUICK SHORTCUTS
-    ===================================================== */
-    .shortcut-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .shortcut-item {
-      display: flex;
-      align-items: center;
       gap: 12px;
-      padding: 12px 14px;
-      background: var(--bg-card-subtle);
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius-md);
-      text-decoration: none;
-      color: var(--text-main);
-      transition: var(--transition-smooth);
     }
-
-    .shortcut-item:active {
-      transform: scale(0.98);
-      background: var(--border-color);
+    .brand-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .back-btn {
+      width: 40px; height: 40px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface-alt);
+      color: var(--text); font-size: 18px; font-weight: 800;
+      display: inline-flex; align-items: center; justify-content: center;
+      text-decoration: none; cursor: pointer; flex-shrink: 0;
     }
-
-    .shortcut-icon {
-      font-size: 20px;
-    }
-
-    .shortcut-info {
-      flex: 1;
-    }
-
-    .shortcut-info h4 {
-      font-size: 13px;
-      font-weight: 700;
-      margin-bottom: 2px;
-    }
-
-    .shortcut-info p {
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-
-    .shortcut-arrow {
-      color: var(--text-subtle);
-      font-weight: 800;
-      font-size: 14px;
-    }
-
-    /* Unauthenticated card */
-    .guest-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius-xl);
-      padding: 32px 20px;
-      text-align: center;
-      margin-top: 20px;
-      box-shadow: var(--shadow-card);
-    }
-
-    .guest-icon {
-      font-size: 48px;
-      margin-bottom: 12px;
-    }
-
-    .guest-card h2 {
-      font-size: 20px;
-      font-weight: 800;
-      margin-bottom: 8px;
-      color: var(--text-main);
-    }
-
-    .guest-card p {
-      font-size: 13.5px;
-      color: var(--text-muted);
-      margin-bottom: 20px;
-      line-height: 1.45;
-    }
-
-    .btn-login-cta {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      width: 100%;
-      height: 48px;
-      border-radius: var(--radius-md);
-      background: var(--primary);
-      color: white;
-      text-decoration: none;
-      font-size: 14.5px;
-      font-weight: 800;
-      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
-      transition: var(--transition-smooth);
-    }
-
-    .btn-login-cta:active {
-      transform: scale(0.98);
-    }
-
-    /* =====================================================
-       NATIVE MOBILE BOTTOM NAVIGATION DOCK
-    ===================================================== */
-    .mobile-bottom-dock {
-      position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      z-index: 999;
-      background: var(--dock-bg);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border-top: 1px solid var(--border-color);
-      padding: 6px 12px calc(var(--safe-bottom) + 6px) 12px;
-      box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.08);
+    .shell { max-width: 1180px; margin: 0 auto; padding: 16px; }
+    .hero-card {
+      background: linear-gradient(135deg, #1d4ed8 0%, #0284c7 60%, #0ea5e9 100%);
+      color: #fff;
+      border-radius: 20px;
+      padding: 20px;
+      margin-bottom: 18px;
+      box-shadow: 0 12px 28px rgba(37, 99, 235, 0.22);
       display: flex;
-      justify-content: space-around;
       align-items: center;
-      transition: background-color var(--transition-smooth), border-color var(--transition-smooth);
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 16px;
     }
-
-    .dock-item {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 3px;
-      text-decoration: none;
-      color: var(--text-muted);
-      font-size: 10.5px;
-      font-weight: 700;
-      padding: 6px 10px;
-      border-radius: 12px;
-      transition: var(--transition-smooth);
-      min-width: 58px;
+    .hero-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+    .avatar-wrap {
       position: relative;
+      width: 72px; height: 72px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.22);
+      border: 2.5px solid rgba(255, 255, 255, 0.8);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 24px; font-weight: 800; color: #fff; overflow: hidden; flex-shrink: 0;
     }
+    .avatar-wrap img { width: 100%; height: 100%; object-fit: cover; }
+    .avatar-edit-pill {
+      position: absolute; bottom: -2px; right: -2px;
+      background: #0f172a; color: #fff; border-radius: 999px;
+      font-size: 11px; padding: 3px 6px; cursor: pointer; border: 1.5px solid #fff;
+    }
+    .hero-meta h2 { margin: 0; font-size: 20px; font-weight: 800; }
+    .hero-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 12.5px; }
+    .hero-pill {
+      background: rgba(255, 255, 255, 0.18);
+      padding: 4px 10px; border-radius: 999px; font-weight: 600;
+    }
+    .badge-verified { background: #10b981; color: #fff; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 800; }
+    .badge-unverified { background: #f59e0b; color: #0f172a; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 800; cursor: pointer; border: none; }
+    .hero-stats { display: flex; gap: 10px; flex-wrap: wrap; }
+    .mini-stat {
+      background: rgba(255, 255, 255, 0.16);
+      border-radius: 12px; padding: 8px 14px; min-width: 96px; text-align: center;
+    }
+    .mini-stat span { display: block; font-size: 11px; opacity: 0.88; font-weight: 600; }
+    .mini-stat strong { font-size: 16px; font-weight: 800; }
 
-    .dock-item:active {
-      transform: scale(0.92);
+    .ac-grid { display: grid; grid-template-columns: 310px 1fr; gap: 18px; align-items: start; }
+    .sidebar-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 12px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
     }
+    .acc-group { margin-bottom: 8px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+    .acc-group:last-child { border-bottom: none; margin-bottom: 0; }
+    .acc-header {
+      width: 100%; background: none; border: none; color: var(--muted);
+      font-size: 11.5px; font-weight: 800; letter-spacing: 0.6px;
+      padding: 10px 8px; display: flex; justify-content: space-between; align-items: center;
+      cursor: pointer; text-transform: uppercase;
+    }
+    .acc-items { display: flex; flex-direction: column; gap: 4px; padding-bottom: 4px; }
+    .acc-items.collapsed { display: none; }
+    .menu-btn {
+      width: 100%; min-height: 44px; text-align: left;
+      background: transparent; border: none; border-radius: 11px;
+      padding: 9px 12px; font-size: 13.5px; font-weight: 600; color: var(--text);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      cursor: pointer; transition: background 0.15s;
+    }
+    .menu-btn:hover { background: var(--surface-alt); }
+    .menu-btn.active { background: var(--primary); color: #fff; font-weight: 700; }
+    .menu-badge { font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: var(--surface-alt); color: var(--muted); }
+    .menu-btn.active .menu-badge { background: rgba(255,255,255,0.22); color: #fff; }
 
-    .dock-item.active {
-      color: var(--primary);
+    .workspace {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px;
+      min-height: 480px;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
     }
+    .ws-head {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+      gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 18px;
+    }
+    .ws-head h2 { margin: 0; font-size: 19px; font-weight: 800; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+    .fg { display: flex; flex-direction: column; gap: 5px; }
+    .fg label { font-size: 12px; font-weight: 700; color: var(--muted); }
+    .fg input, .fg select, .fg textarea {
+      min-height: 44px; padding: 10px 12px; border-radius: 10px;
+      border: 1.5px solid var(--border); background: var(--surface-alt);
+      color: var(--text); font-size: 14px; font-family: inherit;
+    }
+    .btn {
+      min-height: 44px; padding: 10px 16px; border-radius: 10px; border: none;
+      font-weight: 700; font-size: 13.5px; cursor: pointer; display: inline-flex;
+      align-items: center; justify-content: center; gap: 6px; text-decoration: none;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-soft { background: var(--surface-alt); color: var(--text); border: 1.5px solid var(--border); }
+    .btn-sm { min-height: 36px; padding: 6px 12px; font-size: 12.5px; border-radius: 8px; }
 
-    .dock-icon {
-      font-size: 20px;
-      line-height: 1;
+    .cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
+    .item-card {
+      background: var(--surface-alt); border: 1px solid var(--border);
+      border-radius: 14px; padding: 15px; display: flex; flex-direction: column; gap: 8px;
     }
+    .pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+    .p-green { background: #dcfce7; color: #166534; }
+    .p-amber { background: #fef3c7; color: #92400e; }
+    .p-red { background: #fee2e2; color: #991b1b; }
+    .p-blue { background: #dbeafe; color: #1e40af; }
 
-    .dock-ai-pill {
-      background: linear-gradient(135deg, #7c3aed 0%, #2563eb 100%);
-      color: white !important;
-      padding: 6px 14px;
-      border-radius: var(--radius-pill);
-      box-shadow: 0 4px 12px rgba(124, 58, 237, 0.35);
-      margin-top: -6px;
+    .toast {
+      position: fixed; top: 72px; right: 16px; z-index: 9999;
+      padding: 12px 18px; border-radius: 12px; font-weight: 700; font-size: 13.5px;
+      box-shadow: 0 10px 24px rgba(0,0,0,0.18); display: none; max-width: 360px;
     }
-  
-    /* =====================================================
-       DESKTOP FULL SCREEN RESPONSIVENESS & TOP NAVIGATION
-       ===================================================== */
-    .desktop-top-nav {
-      display: none;
-      align-items: center;
-      gap: 6px;
-    }
+    .mobile-back-chip { display: none; margin-bottom: 12px; }
 
-    .desktop-nav-link {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 7px 14px;
-      border-radius: 12px;
-      color: #94a3bd;
-      text-decoration: none;
-      font-size: 13px;
-      font-weight: 700;
-      transition: all 0.2s;
-      border: 1px solid transparent;
-      background: rgba(17, 26, 48, 0.7);
+    .mobile-bottom-dock {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 60;
+      background: var(--surface); border-top: 1px solid var(--border);
+      display: flex; justify-content: space-around;
+      padding: 8px 6px calc(8px + var(--safe-bottom));
     }
-
-    .desktop-nav-link:hover {
-      color: #f8fafc;
-      background: rgba(255, 255, 255, 0.08);
-      border-color: rgba(255, 255, 255, 0.15);
+    .dock-item {
+      text-decoration: none; color: var(--muted); font-size: 11px; font-weight: 700;
+      display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 56px;
     }
+    .dock-item.active { color: var(--primary); }
+    .dock-icon { font-size: 18px; }
 
-    .desktop-nav-link.active {
-      color: #38bdf8;
-      background: rgba(56, 189, 248, 0.15);
-      border-color: rgba(56, 189, 248, 0.4);
-      box-shadow: 0 0 12px rgba(56, 189, 248, 0.2);
+    @media (max-width: 860px) {
+      .ac-grid { grid-template-columns: 1fr; }
+      .ac-grid.mobile-view-mode .sidebar-card { display: none; }
+      .ac-grid:not(.mobile-view-mode) .workspace { display: none; }
+      .ac-grid.mobile-view-mode .mobile-back-chip { display: inline-flex; }
     }
-
-    .desktop-nav-icon {
-      font-size: 16px;
-      line-height: 1;
-    }
-
-    .btn-topbar-icon {
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
-      background: var(--bg-card);
-      border: 1px solid var(--border-color);
-      color: var(--text-muted);
-      font-size: 16px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-    .btn-topbar-icon:hover, .btn-topbar-icon:active {
-      border-color: #38bdf8;
-      color: #38bdf8;
-    }
-
-    @media (min-width: 768px) {
-      .app-shell {
-        max-width: 100% !important;
-        width: 100% !important;
-        margin: 0 !important;
-        padding: 0 28px 40px !important;
-        box-sizing: border-box !important;
-      }
-      .topbar {
-        padding: 12px 28px !important;
-        margin: 0 -28px 24px -28px !important;
-        width: calc(100% + 56px) !important;
-        box-sizing: border-box !important;
-      }
-      .desktop-top-nav {
-        display: flex !important;
-      }
-      .mobile-bottom-dock {
-        display: none !important;
-      }
-      html, body {
-        padding-bottom: 40px !important;
-        width: 100% !important;
-        max-width: 100% !important;
-      }
-    }
-
-    @media (min-width: 1200px) {
-      .app-shell {
-        padding: 0 36px 44px !important;
-      }
-      .topbar {
-        padding: 14px 36px !important;
-        margin: 0 -36px 28px -36px !important;
-        width: calc(100% + 72px) !important;
-      }
-    }
-
-  
-    
-
   </style>
-    <script src="./qarovia-instant-nav.js"></script>
 </head>
-
 <body>
-  <div class="app-shell">
-
-    <!-- Sticky Top Navigation Bar -->
-        <header class="topbar">
-      <div style="display: flex; align-items: center; gap: 10px;">
-        <a href="dashboard.html" class="btn-topbar-icon" title="Back to Dashboard" style="text-decoration: none;">
-          ←
-        </a>
-        <h1 class="topbar-title" style="margin: 0; font-size: 17px; font-weight: 800;">
-          👤 Patient Profile
-        </h1>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-left">
+      <a href="dashboard.html" class="back-btn" id="topBackLink" aria-label="Back to Dashboard">←</a>
+      <img src="qarovia-ai-small.png" alt="Q-Arovia" style="width:34px;height:34px;border-radius:9px;">
+      <div>
+        <div style="font-weight:800;font-size:16px;" data-i18n="page_title">Patient Account Center</div>
+        <div style="font-size:11.5px;color:var(--muted);">Q-Arovia Healthcare • Synced Across Web &amp; Android</div>
       </div>
-
-      <!-- Desktop Navigation Bar (Visible on tablets & desktop >= 768px) -->
-      <nav class="desktop-top-nav" aria-label="Desktop Navigation">
-        <a href="dashboard.html" class="desktop-nav-link">
-          <span class="desktop-nav-icon">🏥</span>
-          <span>Hospitals</span>
-        </a>
-        <a href="doctor.html" class="desktop-nav-link">
-          <span class="desktop-nav-icon">🩺</span>
-          <span>Doctors</span>
-        </a>
-        <a href="my-tokens.html" class="desktop-nav-link">
-          <span class="desktop-nav-icon">🎟️</span>
-          <span>Tokens</span>
-        </a>
-        <a href="profile.html" class="desktop-nav-link active">
-          <span class="desktop-nav-icon">👤</span>
-          <span>Profile</span>
-        </a>
-      </nav>
-
-      <div style="display: flex; align-items: center; gap: 8px;">
-        <button
-          type="button"
-          id="btnToggleFullscreen"
-          class="btn-topbar-icon"
-          onclick="toggleFullScreenMode()"
-          title="Toggle Full Screen Mode"
-          aria-label="Full Screen"
-        >
-          ⛶
-        </button>
-        <button class="btn-logout" onclick="handleLogout()" title="Sign Out" aria-label="Sign out">
-          <span style="font-size: 15px;">⎋</span>
-        </button>
-      </div>
-    </header>
-
-    <!-- Guest / Unauthenticated State -->
-    <div id="guestState" class="guest-card" style="display: none;">
-      <div class="guest-icon">🔒</div>
-      <h2>Patient Sign In Required</h2>
-      <p>Sign in to view and edit your profile, track booked OPD tokens in real-time, and access Q-Arovia AI.</p>
-      <a href="index.html" class="btn-login-cta">
-        <span>🔑 Sign In to Continue</span>
-      </a>
     </div>
-
-    <!-- Authenticated Content Container -->
-    <div id="authenticatedContent">
-
-      <!-- Status / Feedback Alert -->
-      <div id="statusAlert" class="status-alert" role="alert"></div>
-
-      <!-- Hero Profile Card -->
-      <section class="hero-profile-card">
-        <div class="avatar-wrapper">
-          <div class="avatar-circle" id="avatarCircle">P</div>
-          <span class="verified-badge" title="Verified Patient">✓</span>
-        </div>
-        <h2 class="hero-name" id="heroName">Loading Profile...</h2>
-        <div class="hero-meta-row">
-          <span class="meta-pill meta-pill-patient">Verified Patient</span>
-          <span class="meta-pill" id="heroPhonePill">📱 Not set</span>
-          <span class="meta-pill" id="heroEmailPill">✉️ Loading...</span>
-        </div>
-      </section>
-
-      <!-- Appearance / Theme Selector Section -->
-      <section class="section-card">
-        <div class="section-header">
-          <h3 class="section-title">
-            <span>🌓</span>
-            <span>Appearance & Theme</span>
-          </h3>
-        </div>
-        <p class="section-desc">Choose whether you prefer a bright interface or an eye-friendly dark experience.</p>
-
-        <div class="theme-grid">
-          <!-- Light Theme -->
-          <div class="theme-card" id="themeCardLight" onclick="setAppTheme('light')">
-            <span class="theme-icon">☀️</span>
-            <div class="theme-label">Light</div>
-            <div class="theme-sublabel">Clean & bright</div>
-            <div class="theme-check-dot"></div>
-          </div>
-
-          <!-- Dark Theme -->
-          <div class="theme-card" id="themeCardDark" onclick="setAppTheme('dark')">
-            <span class="theme-icon">🌙</span>
-            <div class="theme-label">Dark</div>
-            <div class="theme-sublabel">Eye-friendly</div>
-            <div class="theme-check-dot"></div>
-          </div>
-
-          <!-- System Default -->
-          <div class="theme-card" id="themeCardSystem" onclick="setAppTheme('system')">
-            <span class="theme-icon">📱</span>
-            <div class="theme-label">System</div>
-            <div class="theme-sublabel">Auto match OS</div>
-            <div class="theme-check-dot"></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Edit Profile Information Form -->
-      <section class="section-card">
-        <div class="section-header">
-          <h3 class="section-title">
-            <span>✏️</span>
-            <span>Edit Personal Details</span>
-          </h3>
-        </div>
-        <p class="section-desc">Keep your medical contact information updated for OPD appointments and token SMS alerts.</p>
-
-        <form id="editProfileForm" onsubmit="handleSaveProfile(event)">
-          <div class="form-group">
-            <label for="fullName">Full Name *</label>
-            <input type="text" id="fullName" class="input-field" required placeholder="Enter your full name">
-          </div>
-
-          <div class="form-group">
-            <label for="phone">Phone Number *</label>
-            <input type="tel" id="phone" class="input-field" required placeholder="10-digit mobile number" pattern="[0-9]{10}">
-            <div class="field-hint">Used for OPD token calling alerts and WhatsApp notifications.</div>
-          </div>
-
-          <div class="form-group">
-            <label for="email">Email Address</label>
-            <input type="email" id="email" class="input-field" readonly disabled>
-            <div class="field-hint">Linked to your Google / Login account.</div>
-          </div>
-
-          <div class="form-row">
-            <div class="form-group">
-              <label for="age">Age</label>
-              <input type="number" id="age" class="input-field" min="1" max="120" placeholder="e.g. 28">
-            </div>
-
-            <div class="form-group">
-              <label for="gender">Gender</label>
-              <select id="gender" class="input-field">
-                <option value="">Select gender</option>
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
-                <option value="Other">Other</option>
-                <option value="Prefer not to say">Prefer not to say</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="form-row">
-            <div class="form-group">
-              <label for="bloodGroup">Blood Group</label>
-              <select id="bloodGroup" class="input-field">
-                <option value="">Select group</option>
-                <option value="A+">A+</option>
-                <option value="A-">A-</option>
-                <option value="B+">B+</option>
-                <option value="B-">B-</option>
-                <option value="O+">O+</option>
-                <option value="O-">O-</option>
-                <option value="AB+">AB+</option>
-                <option value="AB-">AB-</option>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label for="emergencyContact">Emergency Phone</label>
-              <input type="tel" id="emergencyContact" class="input-field" placeholder="Family / Relative phone">
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label for="address">Address / City</label>
-            <input type="text" id="address" class="input-field" placeholder="e.g. Nagar Kurnool, Telangana">
-          </div>
-
-          <button type="submit" id="btnSaveProfile" class="btn-save">
-            <span>💾 Save Profile Changes</span>
-          </button>
-        </form>
-      </section>
-
-      <!-- Quick Shortcuts -->
-      <section class="section-card">
-        <h3 class="section-title" style="margin-bottom: 12px;">
-          <span>⚡</span>
-          <span>Quick Actions</span>
-        </h3>
-        <div class="shortcut-list">
-          <a href="my-tokens.html" class="shortcut-item">
-            <span class="shortcut-icon">🎟️</span>
-            <div class="shortcut-info">
-              <h4>My Booked OPD Tokens</h4>
-              <p>Check live queue status, ETA, and room number</p>
-            </div>
-            <span class="shortcut-arrow">→</span>
-          </a>
-
-          <a href="dashboard.html" class="shortcut-item">
-            <span class="shortcut-icon">🏥</span>
-            <div class="shortcut-info">
-              <h4>Explore Hospitals & Doctors</h4>
-              <p>Book next available consultation slot</p>
-            </div>
-            <span class="shortcut-arrow">→</span>
-          </a>
-        </div>
-      </section>
-
-      <!-- Privacy, Policies & Account Deletion (Google Play Compliance) -->
-      <section class="section-card" style="margin-top: 14px; border-left: 3px solid var(--primary);">
-        <h3 class="section-title" style="margin-bottom: 12px;">
-          <span>🔒</span>
-          <span>Privacy & Legal Information</span>
-        </h3>
-        <div style="display: flex; flex-direction: column; gap: 10px; font-size: 13.5px;">
-          <a href="privacy.html" style="color: var(--primary); text-decoration: none; font-weight: 600; display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border-light, #f1f5f9);">
-            <span>📄 Privacy Policy</span>
-            <span>➔</span>
-          </a>
-          <a href="terms.html" style="color: var(--primary); text-decoration: none; font-weight: 600; display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border-light, #f1f5f9);">
-            <span>⚖️ Terms of Service</span>
-            <span>➔</span>
-          </a>
-          <a href="delete-account.html" style="color: var(--primary); text-decoration: none; font-weight: 600; display: flex; align-items: center; justify-content: space-between; padding: 8px 0;">
-            <span>🌐 Web Data Deletion Request</span>
-            <span>➔</span>
-          </a>
-        </div>
-      </section>
-
-      <!-- Account Actions: Sign Out & Permanent Account Deletion -->
-      <div style="margin-top: 14px; margin-bottom: 24px; display: flex; flex-direction: column; gap: 10px;">
-        <button type="button" onclick="handleLogout()" style="width: 100%; height: 44px; border-radius: var(--radius-md); background: transparent; border: 1.5px solid var(--primary); color: var(--primary); font-size: 13.5px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;">
-          <span>🚪 Sign Out of Account</span>
-        </button>
-
-        <button type="button" onclick="triggerInAppAccountDeletion()" style="width: 100%; height: 44px; border-radius: var(--radius-md); background: #fef2f2; border: 1.5px solid var(--danger); color: var(--danger); font-size: 13px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;">
-          <span>🗑️ Delete My Account & Personal Data</span>
-        </button>
-      </div>
-
+    <div style="display:flex;gap:8px;align-items:center;">
+      <select id="quickLangHeader" class="btn btn-soft btn-sm" onchange="changeAppLanguage(this.value)" aria-label="Language selector">
+        <option value="en">EN</option>
+        <option value="te">తెలుగు</option>
+        <option value="hi">हिंदी</option>
+        <option value="ta">தமிழ்</option>
+        <option value="kn">ಕನ್ನಡ</option>
+        <option value="ml">മലയാളം</option>
+      </select>
     </div>
-
   </div>
+</header>
 
-  <!-- Native Mobile Bottom Navigation Dock -->
-    <!-- Native Mobile Bottom Dock -->
-  <nav class="mobile-bottom-dock" aria-label="Mobile Navigation">
-    <a href="dashboard.html" class="dock-item">
-      <span class="dock-icon">🏥</span>
-      <span>Hospitals</span>
-    </a>
-    <a href="doctor.html" class="dock-item">
-      <span class="dock-icon">🩺</span>
-      <span>Doctors</span>
-    </a>
-    <a href="my-tokens.html" class="dock-item">
-      <span class="dock-icon">🎟️</span>
-      <span>Tokens</span>
-    </a>
-    <a href="profile.html" class="dock-item active">
-      <span class="dock-icon">👤</span>
-      <span>Profile</span>
-    </a>
-  </nav>
+<div id="acToast" class="toast" role="status" aria-live="polite"></div>
 
-  
+<main class="shell">
+  <!-- GUEST STATE -->
+  <section id="guestBox" class="workspace" style="display:none;text-align:center;padding:48px 20px;">
+    <h2>Sign in to access your Patient Account Center</h2>
+    <p style="color:var(--muted);max-width:460px;margin:8px auto 20px;">Manage family profiles, medical records, OPD appointments, wallet credits, rewards, and privacy settings across all your devices.</p>
+    <a href="index.html#loginModal" class="btn btn-primary">Sign In to Q-Arovia</a>
+  </section>
 
-  <script>
-    function toggleFullScreenMode() {
-      try {
-        if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-          const root = document.documentElement;
-          if (root.requestFullscreen) root.requestFullscreen();
-          else if (root.webkitRequestFullscreen) root.webkitRequestFullscreen();
-        } else {
-          if (document.exitFullscreen) document.exitFullscreen();
-          else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-        }
-      } catch(e) {}
-    }
-  </script>
+  <!-- AUTHENTICATED / GOOGLE ONBOARDING SHELL -->
+  <div id="authShell" style="display:none;">
+    <section class="hero-card" aria-label="Patient Profile Summary">
+      <div class="hero-left">
+        <div class="avatar-wrap">
+          <img id="heroPhotoImg" src="" alt="Profile Photo" style="display:none;">
+          <span id="heroInitials">P</span>
+          <label class="avatar-edit-pill" title="Upload Profile Photo" for="heroPhotoInput">📷</label>
+          <input type="file" id="heroPhotoInput" accept="image/png,image/jpeg" style="display:none;" onchange="handlePhotoFileSelect(event)">
+        </div>
+        <div class="hero-meta">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h2 id="heroNameDisplay">Loading...</h2>
+            <span id="heroVerifiedBadge" class="badge-verified" style="display:none;">✓ Verified Account</span>
+            <button type="button" id="heroUnverifiedBtn" class="badge-unverified" style="display:none;" onclick="startEmailVerificationFlow()">⚠ Unverified • Verify via OTP</button>
+          </div>
+          <div class="hero-pills">
+            <span class="hero-pill" id="heroPhoneDisplay">📱 —</span>
+            <span class="hero-pill" id="heroEmailDisplay">✉️ —</span>
+          </div>
+        </div>
+      </div>
 
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div class="hero-stats">
+          <div class="mini-stat" onclick="openMenu('wallet')" style="cursor:pointer;">
+            <span>Wallet</span>
+            <strong id="heroWalletBal">₹0</strong>
+          </div>
+          <div class="mini-stat" onclick="openMenu('rewards')" style="cursor:pointer;">
+            <span>Rewards</span>
+            <strong id="heroRewardsPts">0 pts</strong>
+          </div>
+          <div class="mini-stat" onclick="openMenu('tokens')" style="cursor:pointer;">
+            <span>Tokens</span>
+            <strong id="heroTokensCnt">0</strong>
+          </div>
+        </div>
+        <button type="button" class="btn btn-soft btn-sm" style="background:#fff;color:#0f172a;" onclick="openMenu('personal')" data-i18n="edit_profile">Edit Profile</button>
+      </div>
+    </section>
 
-  <!-- Profile & Theme Script Logic -->
-  <script>
-    "use strict";
+    <div class="ac-grid" id="acGrid">
+      <!-- 5 COLLAPSIBLE SECTIONS WITH EXACT 21 MENU ITEMS -->
+      <aside class="sidebar-card" aria-label="Account Center Menu">
+        <!-- 1. MY HEALTH -->
+        <div class="acc-group">
+          <button type="button" class="acc-header" onclick="toggleGroup('grp-health')">
+            <span data-i18n="sec_health">MY HEALTH</span><span>▾</span>
+          </button>
+          <div class="acc-items" id="grp-health">
+            <button type="button" class="menu-btn active" data-menu="personal" onclick="openMenu('personal')"><span>👤 <span data-i18n="m_personal">Personal Information</span></span></button>
+            <button type="button" class="menu-btn" data-menu="family" onclick="openMenu('family')"><span>👨‍👩‍👧 <span data-i18n="m_family">Family Members</span></span><span class="menu-badge" id="bdgFamily">0</span></button>
+            <button type="button" class="menu-btn" data-menu="records" onclick="openMenu('records')"><span>🩺 <span data-i18n="m_records">Medical Records</span></span><span class="menu-badge" id="bdgRecords">0</span></button>
+            <button type="button" class="menu-btn" data-menu="appointments" onclick="openMenu('appointments')"><span>📅 <span data-i18n="m_appointments">My Appointments</span></span></button>
+            <button type="button" class="menu-btn" data-menu="tokens" onclick="openMenu('tokens')"><span>🎟️ <span data-i18n="m_tokens">Token History</span></span><span class="menu-badge" id="bdgTokens">0</span></button>
+            <button type="button" class="menu-btn" data-menu="timeline" onclick="openMenu('timeline')"><span>🧬 <span data-i18n="m_timeline">Health Timeline</span></span></button>
+          </div>
+        </div>
 
-    const API = "https://carepath-3q9q.onrender.com";
+        <!-- 2. OFFERS & REWARDS -->
+        <div class="acc-group">
+          <button type="button" class="acc-header" onclick="toggleGroup('grp-offers')">
+            <span data-i18n="sec_offers">OFFERS &amp; REWARDS</span><span>▾</span>
+          </button>
+          <div class="acc-items" id="grp-offers">
+            <button type="button" class="menu-btn" data-menu="offers" onclick="openMenu('offers')"><span>🎁 <span data-i18n="m_offers">Offers &amp; Discounts</span></span></button>
+            <button type="button" class="menu-btn" data-menu="rewards" onclick="openMenu('rewards')"><span>🏆 <span data-i18n="m_rewards">My Rewards</span></span></button>
+            <button type="button" class="menu-btn" data-menu="referrals" onclick="openMenu('referrals')"><span>🤝 <span data-i18n="m_refer">Refer &amp; Earn</span></span></button>
+            <button type="button" class="menu-btn" data-menu="membership" onclick="openMenu('membership')"><span>👑 <span data-i18n="m_membership">Membership Plans</span></span></button>
+          </div>
+        </div>
 
-    function byId(id) {
-      return document.getElementById(id);
-    }
+        <!-- 3. PAYMENTS -->
+        <div class="acc-group">
+          <button type="button" class="acc-header" onclick="toggleGroup('grp-payments')">
+            <span data-i18n="sec_payments">PAYMENTS</span><span>▾</span>
+          </button>
+          <div class="acc-items" id="grp-payments">
+            <button type="button" class="menu-btn" data-menu="wallet" onclick="openMenu('wallet')"><span>👛 <span data-i18n="m_wallet">My Wallet</span></span></button>
+            <button type="button" class="menu-btn" data-menu="payments" onclick="openMenu('payments')"><span>💳 <span data-i18n="m_payments">Payment History</span></span></button>
+            <button type="button" class="menu-btn" data-menu="invoices" onclick="openMenu('invoices')"><span>🧾 <span data-i18n="m_invoices">Invoices &amp; Receipts</span></span></button>
+            <button type="button" class="menu-btn" data-menu="methods" onclick="openMenu('methods')"><span>🔐 <span data-i18n="m_methods">Saved Payment Methods</span></span></button>
+          </div>
+        </div>
 
-    function getPatientToken() {
-      return localStorage.getItem("patientToken") || localStorage.getItem("patient_token") || "";
-    }
+        <!-- 4. SUPPORT -->
+        <div class="acc-group">
+          <button type="button" class="acc-header" onclick="toggleGroup('grp-support')">
+            <span data-i18n="sec_support">SUPPORT</span><span>▾</span>
+          </button>
+          <div class="acc-items" id="grp-support">
+            <button type="button" class="menu-btn" data-menu="help" onclick="openMenu('help')"><span>❓ <span data-i18n="m_help">Help &amp; Support</span></span></button>
+            <button type="button" class="menu-btn" data-menu="tickets" onclick="openMenu('tickets')"><span>📩 <span data-i18n="m_tickets">My Support Tickets</span></span><span class="menu-badge" id="bdgTickets">0</span></button>
+            <button type="button" class="menu-btn" data-menu="notifications" onclick="openMenu('notifications')"><span>🔔 <span data-i18n="m_notifications">Notifications</span></span><span class="menu-badge" id="bdgNotifs">0</span></button>
+          </div>
+        </div>
 
-    function showAlert(message, type) {
-      const alertBox = byId("statusAlert");
-      if (!alertBox) return;
-      alertBox.textContent = message;
-      alertBox.className = "status-alert " + type;
-      alertBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      if (type === "success") {
-        setTimeout(() => {
-          alertBox.style.display = "none";
-        }, 5000);
+        <!-- 5. SETTINGS -->
+        <div class="acc-group">
+          <button type="button" class="acc-header" onclick="toggleGroup('grp-settings')">
+            <span data-i18n="sec_settings">SETTINGS</span><span>▾</span>
+          </button>
+          <div class="acc-items" id="grp-settings">
+            <button type="button" class="menu-btn" data-menu="privacy" onclick="openMenu('privacy')"><span>🛡️ <span data-i18n="m_privacy">Privacy &amp; Security</span></span></button>
+            <button type="button" class="menu-btn" data-menu="language" onclick="openMenu('language')"><span>🌐 <span data-i18n="m_language">Language Preferences</span></span></button>
+            <button type="button" class="menu-btn" data-menu="app-settings" onclick="openMenu('app-settings')"><span>⚙️ <span data-i18n="m_app_settings">App Settings</span></span></button>
+            <button type="button" class="menu-btn" data-menu="logout" onclick="openMenu('logout')" style="color:var(--danger);"><span>🚪 <span data-i18n="m_logout">Logout</span></span></button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- DYNAMIC WORKSPACE -->
+      <section class="workspace" id="workspacePane" aria-live="polite">
+        <button type="button" class="btn btn-soft btn-sm mobile-back-chip" onclick="exitMobileMenu()">← Back to All Menus</button>
+        <div id="wsContent">Loading...</div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<nav class="mobile-bottom-dock" aria-label="Mobile Navigation">
+  <a href="dashboard.html" class="dock-item"><span class="dock-icon">🏥</span><span>Hospitals</span></a>
+  <a href="doctor.html" class="dock-item"><span class="dock-icon">🩺</span><span>Doctors</span></a>
+  <a href="offers.html" class="dock-item"><span class="dock-icon">🎁</span><span>Offers</span></a>
+  <a href="my-tokens.html" class="dock-item"><span class="dock-icon">🎟️</span><span>Tokens</span></a>
+  <a href="profile.html" class="dock-item active"><span class="dock-icon">👤</span><span>Account</span></a>
+</nav>
+
+<script>
+const API = (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost")
+  ? "http://127.0.0.1:8000"
+  : (localStorage.getItem("qarovia_api") || "https://carepath-3q9q.onrender.com");
+
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+const inr = (n) => "₹" + Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+let summaryData = null;
+let currentMenu = "personal";
+
+function getToken() {
+  return localStorage.getItem("patientToken") || localStorage.getItem("patient_token") || localStorage.getItem("token") || sessionStorage.getItem("token") || "";
+}
+
+function showToast(msg, ok = true) {
+  const el = document.getElementById("acToast");
+  el.style.display = "block";
+  el.style.background = ok ? "#ecfdf5" : "#fef2f2";
+  el.style.color = ok ? "#065f46" : "#991b1b";
+  el.style.border = ok ? "1px solid #a7f3d0" : "1px solid #fecaca";
+  el.textContent = msg;
+  setTimeout(() => { el.style.display = "none"; }, 4500);
+}
+
+async function acFetch(path, opts = {}) {
+  const token = getToken();
+  const headers = { ...(opts.headers || {}) };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  if (!(opts.body instanceof FormData) && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
+  const res = await fetch(`${API}${path}`, { ...opts, headers });
+  if (res.status === 401) {
+    showToast("Session expired. Please sign in again.", false);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `Error ${res.status}`);
+  return data;
+}
+
+function applyTranslations() {
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    const key = el.getAttribute("data-i18n");
+    if (typeof window.qT === "function") el.textContent = window.qT(key);
+  });
+  const ql = document.getElementById("quickLangHeader");
+  if (ql) ql.value = (localStorage.getItem("qarovia_lang") || "en").slice(0, 2);
+}
+
+function toggleGroup(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.toggle("collapsed");
+}
+
+function exitMobileMenu() {
+  document.getElementById("acGrid").classList.remove("mobile-view-mode");
+}
+
+function setLoading() {
+  document.getElementById("wsContent").innerHTML = `<div style="padding:36px;text-align:center;color:var(--muted);">⏳ ${esc(window.qT("loading"))}</div>`;
+}
+
+function setError(errMsg, retryFnName) {
+  document.getElementById("wsContent").innerHTML = `
+    <div style="padding:28px;text-align:center;border:1px solid #fecaca;background:#fef2f2;border-radius:12px;color:#991b1b;">
+      <div style="font-weight:800;margin-bottom:6px;">Unable to load data</div>
+      <div style="font-size:13px;margin-bottom:12px;">${esc(errMsg)}</div>
+      <button type="button" class="btn btn-primary btn-sm" onclick="${retryFnName}()">Retry</button>
+    </div>`;
+}
+
+async function openMenu(menuKey, pushHash = true) {
+  currentMenu = menuKey;
+  document.querySelectorAll(".menu-btn").forEach(b => b.classList.toggle("active", b.dataset.menu === menuKey));
+  if (window.innerWidth <= 860) {
+    document.getElementById("acGrid").classList.add("mobile-view-mode");
+  }
+  if (pushHash && window.location.hash !== `#${menuKey}`) {
+    history.pushState({ menu: menuKey }, "", `#${menuKey}`);
+  }
+  const map = {
+    personal: renderPersonalInfo,
+    family: renderFamilyMembers,
+    records: renderMedicalRecords,
+    appointments: renderAppointments,
+    tokens: renderTokenHistory,
+    timeline: renderHealthTimeline,
+    offers: renderOffersSection,
+    rewards: renderRewardsSection,
+    referrals: renderReferralsSection,
+    membership: renderMembershipSection,
+    wallet: renderWalletSection,
+    payments: renderPaymentHistory,
+    invoices: renderInvoicesSection,
+    methods: renderSavedPaymentMethods,
+    help: renderHelpSupport,
+    tickets: renderSupportTickets,
+    notifications: renderNotifications,
+    privacy: renderPrivacySecurity,
+    language: renderLanguagePreferences,
+    "app-settings": renderAppSettings,
+    logout: renderLogoutView
+  };
+  await (map[menuKey] || renderPersonalInfo)();
+}
+
+async function loadSummary() {
+  const token = getToken();
+  const credential = sessionStorage.getItem("patientGoogleCredential");
+  if (!token && !credential) {
+    document.getElementById("guestBox").style.display = "block";
+    document.getElementById("authShell").style.display = "none";
+    return false;
+  }
+  document.getElementById("guestBox").style.display = "none";
+  document.getElementById("authShell").style.display = "block";
+
+  if (credential && !token) {
+    summaryData = {
+      patient: {
+        full_name: localStorage.getItem("patientName") || "New Patient",
+        email: localStorage.getItem("patientEmail") || "",
+        phone: localStorage.getItem("patientPhone") || "",
+        is_verified: true
+      },
+      stats: { family_members: 0, medical_records: 0, tokens_total: 0, reward_points: 0, total_wallet_usable: 0, open_tickets: 0, unread_notifications: 0 },
+      preferences: {}
+    };
+    hydrateHero(summaryData);
+    showToast("Please complete your phone number to finish Google sign-in.", true);
+    return true;
+  }
+
+  try {
+    summaryData = await acFetch("/patient/account-center/summary");
+    hydrateHero(summaryData);
+    if (summaryData.preferences) {
+      if (summaryData.preferences.preferred_language) {
+        localStorage.setItem("qarovia_lang", summaryData.preferences.preferred_language);
       }
+      if (summaryData.preferences.theme_preference) {
+        applyThemeLocal(summaryData.preferences.theme_preference);
+      }
+      localStorage.setItem("qarovia_high_contrast", String(!!summaryData.preferences.high_contrast));
+      localStorage.setItem("qarovia_large_text", String(!!summaryData.preferences.large_text));
+      document.documentElement.classList.toggle("high-contrast", !!summaryData.preferences.high_contrast);
+      document.documentElement.classList.toggle("large-text", !!summaryData.preferences.large_text);
+      applyTranslations();
     }
+    return true;
+  } catch (err) {
+    showToast(err.message, false);
+    return false;
+  }
+}
 
-    /* =====================================================
-       THEME CONTROLLER (LIGHT / DARK / SYSTEM)
-    ===================================================== */
-    function setAppTheme(theme) {
-      localStorage.setItem("qarovia_theme", theme);
-      applyTheme(theme);
-    }
+function hydrateHero(d) {
+  const p = d.patient || {};
+  const s = d.stats || {};
+  const name = p.full_name || localStorage.getItem("patientName") || "Patient";
+  document.getElementById("heroNameDisplay").textContent = name;
+  document.getElementById("heroPhoneDisplay").textContent = "📱 " + (p.phone || "Add phone");
+  document.getElementById("heroEmailDisplay").textContent = "✉️ " + (p.email || "—");
+  const initials = name.trim().split(" ").map(x => x[0]).slice(0, 2).join("").toUpperCase() || "P";
+  document.getElementById("heroInitials").textContent = initials;
+  if (p.profile_photo_url) {
+    document.getElementById("heroPhotoImg").src = p.profile_photo_url;
+    document.getElementById("heroPhotoImg").style.display = "block";
+    document.getElementById("heroInitials").style.display = "none";
+  }
+  document.getElementById("heroVerifiedBadge").style.display = p.is_verified ? "inline-block" : "none";
+  document.getElementById("heroUnverifiedBtn").style.display = p.is_verified ? "none" : "inline-block";
 
-    function applyTheme(theme) {
-      // Highlight active theme card
-      const cards = {
-        light: byId("themeCardLight"),
-        dark: byId("themeCardDark"),
-        system: byId("themeCardSystem")
-      };
+  document.getElementById("heroWalletBal").textContent = inr(s.total_wallet_usable || 0);
+  document.getElementById("heroRewardsPts").textContent = `${s.reward_points || 0} pts`;
+  document.getElementById("heroTokensCnt").textContent = String(s.tokens_total || 0);
+  document.getElementById("bdgFamily").textContent = String(s.family_members || 0);
+  document.getElementById("bdgRecords").textContent = String(s.medical_records || 0);
+  document.getElementById("bdgTokens").textContent = String(s.tokens_total || 0);
+  document.getElementById("bdgTickets").textContent = String(s.open_tickets || 0);
+  document.getElementById("bdgNotifs").textContent = String(s.unread_notifications || 0);
+}
 
-      Object.keys(cards).forEach(key => {
-        if (cards[key]) {
-          cards[key].classList.toggle("active", key === theme);
-        }
+async function handlePhotoFileSelect(ev) {
+  const file = ev.target.files && ev.target.files[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append("file", file);
+  try {
+    const res = await acFetch("/patient/account/photo", { method: "POST", body: fd });
+    document.getElementById("heroPhotoImg").src = res.profile_photo_url;
+    document.getElementById("heroPhotoImg").style.display = "block";
+    document.getElementById("heroInitials").style.display = "none";
+    showToast("Profile photo updated across all devices!");
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+async function startEmailVerificationFlow() {
+  try {
+    const res = await acFetch("/patient/account/send-verification-otp", {
+      method: "POST",
+      body: JSON.stringify({ method: "email" })
+    });
+    showToast(res.message || "Verification OTP sent to your email.");
+    const otp = prompt("Enter the 6-digit OTP sent to your registered email:");
+    if (!otp) return;
+    await acFetch("/patient/account/verify-contact", {
+      method: "POST",
+      body: JSON.stringify({ method: "email", otp: otp.trim() })
+    });
+    showToast("✓ Account verified successfully!");
+    await loadSummary();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+/* ---------- MENU 1: PERSONAL INFORMATION ---------- */
+async function renderPersonalInfo() {
+  const p = (summaryData && summaryData.patient) || {};
+  document.getElementById("wsContent").innerHTML = `
+    <div class="ws-head"><h2>👤 ${esc(window.qT("m_personal"))}</h2></div>
+    <form onsubmit="savePersonalInfo(event)">
+      <div class="form-grid">
+        <div class="fg"><label>Full Name *</label><input id="piName" required value="${esc(p.full_name || "")}"></div>
+        <div class="fg"><label>Registered Phone *</label><input id="piPhone" required pattern="[0-9+\\-\\s]{10,15}" value="${esc(p.phone || "")}"></div>
+        <div class="fg"><label>Email Address</label><input id="piEmail" readonly disabled value="${esc(p.email || "")}"></div>
+        <div class="fg"><label>Date of Birth</label><input id="piDob" type="date" value="${esc(p.date_of_birth || "")}"></div>
+        <div class="fg"><label>Age</label><input id="piAge" type="number" min="0" max="120" value="${p.age ?? ""}"></div>
+        <div class="fg"><label>Gender</label><select id="piGender"><option value="">Select</option><option value="Male" ${p.gender==="Male"?"selected":""}>Male</option><option value="Female" ${p.gender==="Female"?"selected":""}>Female</option><option value="Other" ${p.gender==="Other"?"selected":""}>Other</option></select></div>
+        <div class="fg"><label>Blood Group</label><select id="piBlood"><option value="">Select</option>${["A+","A-","B+","B-","O+","O-","AB+","AB-"].map(b=>`<option value="${b}" ${p.blood_group===b?"selected":""}>${b}</option>`).join("")}</select></div>
+        <div class="fg"><label>Emergency Contact Phone</label><input id="piEmerg" type="tel" value="${esc(p.emergency_contact || "")}"></div>
+      </div>
+      <div class="fg" style="margin-top:12px;"><label>Full Address</label><input id="piAddr" value="${esc(p.address || "")}"></div>
+      <div style="margin-top:16px;"><button type="submit" class="btn btn-primary">💾 ${esc(window.qT("save_changes"))}</button></div>
+    </form>`;
+}
+
+async function savePersonalInfo(e) {
+  e.preventDefault();
+  const credential = sessionStorage.getItem("patientGoogleCredential");
+  const phoneVal = document.getElementById("piPhone").value.trim();
+  try {
+    if (credential && !getToken()) {
+      const res = await fetch(`${API}/patients/profile`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential, phone: phoneVal })
       });
-
-      let isDark = false;
-      if (theme === "dark") {
-        isDark = true;
-      } else if (theme === "light") {
-        isDark = false;
-      } else {
-        isDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Unable to complete Google profile.");
+      if (data.access_token || data.token) {
+        const tk = data.access_token || data.token;
+        localStorage.setItem("patientToken", tk);
+        localStorage.setItem("token", tk);
       }
-
-      if (isDark) {
-        document.documentElement.setAttribute("data-theme", "dark");
-        document.documentElement.classList.add("dark");
-      } else {
-        document.documentElement.setAttribute("data-theme", "light");
-        document.documentElement.classList.remove("dark");
-      }
+      sessionStorage.removeItem("patientGoogleCredential");
+      const red = sessionStorage.getItem("loginRedirect");
+      if (red) { sessionStorage.removeItem("loginRedirect"); window.location.replace(red); return; }
+      showToast("Google sign-in completed & synced!");
+      await loadSummary();
+      return;
     }
 
-    // Listen for OS theme changes if in system mode
-    if (window.matchMedia) {
-      window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", e => {
-        const currentPref = localStorage.getItem("qarovia_theme") || "system";
-        if (currentPref === "system") {
-          applyTheme("system");
-        }
-      });
+    const payload = {
+      full_name: document.getElementById("piName").value.trim(),
+      phone: phoneVal,
+      date_of_birth: document.getElementById("piDob").value || null,
+      age: document.getElementById("piAge").value ? Number(document.getElementById("piAge").value) : null,
+      gender: document.getElementById("piGender").value || null,
+      blood_group: document.getElementById("piBlood").value || null,
+      emergency_contact: document.getElementById("piEmerg").value.trim() || null,
+      address: document.getElementById("piAddr").value.trim() || null
+    };
+    await acFetch("/patients/me", { method: "PUT", body: JSON.stringify(payload) });
+    localStorage.setItem("patientName", payload.full_name);
+    localStorage.setItem("patientPhone", payload.phone);
+    showToast("✓ Personal information saved & synced across devices!");
+    await loadSummary();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+/* ---------- MENU 2: FAMILY MEMBERS ---------- */
+async function renderFamilyMembers() {
+  setLoading();
+  try {
+    const d = await acFetch("/patient/family");
+    const list = d.family_members || [];
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head">
+        <h2>👨‍👩‍👧 ${esc(window.qT("m_family"))}</h2>
+      </div>
+      <form onsubmit="addFamilyMemberSubmit(event)" style="background:var(--surface-alt);border:1px solid var(--border);padding:14px;border-radius:14px;margin-bottom:16px;">
+        <div class="form-grid">
+          <div class="fg"><label>Member Full Name *</label><input id="fmName" required placeholder="e.g. Lakshmi Devi"></div>
+          <div class="fg"><label>Relationship *</label><select id="fmRel"><option>Spouse</option><option>Parent</option><option>Child</option><option>Sibling</option><option>Other</option></select></div>
+          <div class="fg"><label>Age</label><input id="fmAge" type="number" min="0" max="120" placeholder="Age"></div>
+          <div class="fg"><label>Gender</label><select id="fmGen"><option value="">Select</option><option>Male</option><option>Female</option><option>Other</option></select></div>
+          <div class="fg"><label>Blood Group</label><input id="fmBlood" placeholder="e.g. B+"></div>
+          <div class="fg"><label>Phone (Optional)</label><input id="fmPhone" placeholder="Mobile"></div>
+        </div>
+        <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;font-weight:600;margin:10px 0;">
+          <input type="checkbox" id="fmConsent" checked> Consent granted to view medical records &amp; manage appointments
+        </label>
+        <button type="submit" class="btn btn-primary btn-sm">+ Add Family Member</button>
+      </form>
+      <div class="cards-grid">${list.length ? list.map(m => `
+        <div class="item-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>${esc(m.full_name)}</strong>
+            <span class="pill p-blue">${esc(m.relationship)}</span>
+          </div>
+          <div style="font-size:12.5px;color:var(--muted);">Age: ${m.age ?? "—"} • ${esc(m.gender || "—")} • Blood: ${esc(m.blood_group || "—")}</div>
+          <div style="font-size:12px;">Consent: ${m.consent_granted ? '<span class="pill p-green">Granted</span>' : '<span class="pill p-amber">Restricted</span>'}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+            <a href="doctor.html?family_member_id=${m.id}" class="btn btn-primary btn-sm" onclick="localStorage.setItem('selectedFamilyMemberId','${m.id}')">Book OPD</a>
+            <button type="button" class="btn btn-soft btn-sm" onclick="openFamilyDocs(${m.id})">Records</button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="deleteFamily(${m.id})">Remove</button>
+          </div>
+        </div>`).join("") : `<div class="item-card">${esc(window.qT("empty_default"))}</div>`}</div>`;
+  } catch (err) {
+    setError(err.message, "renderFamilyMembers");
+  }
+}
+
+async function addFamilyMemberSubmit(e) {
+  e.preventDefault();
+  try {
+    await acFetch("/patient/family", {
+      method: "POST",
+      body: JSON.stringify({
+        full_name: document.getElementById("fmName").value.trim(),
+        relationship: document.getElementById("fmRel").value,
+        age: document.getElementById("fmAge").value ? Number(document.getElementById("fmAge").value) : null,
+        gender: document.getElementById("fmGen").value || null,
+        blood_group: document.getElementById("fmBlood").value.trim() || null,
+        phone: document.getElementById("fmPhone").value.trim() || null,
+        consent_granted: document.getElementById("fmConsent").checked
+      })
+    });
+    showToast("Family member saved!");
+    await loadSummary();
+    await renderFamilyMembers();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+async function deleteFamily(id) {
+  if (!confirm("Remove this family member profile?")) return;
+  try {
+    await acFetch(`/patient/family/${id}`, { method: "DELETE" });
+    showToast("Family member removed.");
+    await loadSummary();
+    await renderFamilyMembers();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+function openFamilyDocs(fid) {
+  window._filterRecordFamilyId = fid;
+  openMenu("records");
+}
+
+/* ---------- MENU 3: MEDICAL RECORDS ---------- */
+async function renderMedicalRecords() {
+  setLoading();
+  try {
+    const famQ = window._filterRecordFamilyId ? `&family_member_id=${window._filterRecordFamilyId}` : "";
+    const cat = document.getElementById("recCatFilter")?.value || "all";
+    const [recData, famData] = await Promise.all([
+      acFetch(`/patient/medical-records?category=${encodeURIComponent(cat)}${famQ}`),
+      acFetch("/patient/family")
+    ]);
+    const list = recData.records || [];
+    const fams = famData.family_members || [];
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head">
+        <h2>🩺 ${esc(window.qT("m_records"))}</h2>
+        ${window._filterRecordFamilyId ? `<button class="btn btn-soft btn-sm" onclick="window._filterRecordFamilyId=null;renderMedicalRecords()">Show All Members</button>` : ""}
+      </div>
+      <form onsubmit="uploadMedicalRecordSubmit(event)" style="background:var(--surface-alt);border:1px solid var(--border);padding:14px;border-radius:14px;margin-bottom:16px;">
+        <div class="form-grid">
+          <div class="fg"><label>Document Title *</label><input id="recTitle" required placeholder="e.g. CBC Blood Report"></div>
+          <div class="fg"><label>Category</label><select id="recCat"><option value="medical_report">Medical Report</option><option value="prescription">Prescription</option><option value="lab_report">Lab Report</option><option value="scan">Scan / X-Ray</option><option value="consultation">Consultation Note</option></select></div>
+          <div class="fg"><label>Patient</label><select id="recFam"><option value="">Self</option>${fams.map(f=>`<option value="${f.id}">${esc(f.full_name)} (${esc(f.relationship)})</option>`).join("")}</select></div>
+          <div class="fg"><label>Record Date</label><input id="recDate" type="date"></div>
+          <div class="fg"><label>File (PDF/JPG/PNG) *</label><input id="recFile" type="file" accept=".pdf,.png,.jpg,.jpeg" required></div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm" style="margin-top:10px;">📤 Upload Medical Record</button>
+      </form>
+      <div class="cards-grid">${list.length ? list.map(r => `
+        <div class="item-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>${esc(r.title)}</strong>
+            <span class="pill p-blue">${esc(r.category.replace("_"," "))}</span>
+          </div>
+          <div style="font-size:12px;color:var(--muted);">Patient: ${esc(r.family_member_name || "Self")} • Date: ${esc(r.record_date || "—")}</div>
+          ${r.hospital_name ? `<div style="font-size:12px;color:var(--muted);">${esc(r.hospital_name)} (${esc(r.doctor_name || "")})</div>` : ""}
+          <div style="display:flex;gap:8px;margin-top:4px;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="downloadProtectedFile('/patient/documents/${r.id}/download', '${esc(r.original_filename)}')">⬇ Download</button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="deleteMedDoc(${r.id})">Delete</button>
+          </div>
+        </div>`).join("") : `<div class="item-card">No medical documents uploaded yet.</div>`}</div>`;
+  } catch (err) {
+    setError(err.message, "renderMedicalRecords");
+  }
+}
+
+async function uploadMedicalRecordSubmit(e) {
+  e.preventDefault();
+  const f = document.getElementById("recFile").files[0];
+  if (!f) return;
+  const fd = new FormData();
+  fd.append("file", f);
+  fd.append("title", document.getElementById("recTitle").value.trim());
+  fd.append("category", document.getElementById("recCat").value);
+  if (document.getElementById("recFam").value) fd.append("family_member_id", document.getElementById("recFam").value);
+  if (document.getElementById("recDate").value) fd.append("record_date", document.getElementById("recDate").value);
+  try {
+    await acFetch("/patient/medical-records/upload", { method: "POST", body: fd });
+    showToast("Medical record uploaded safely!");
+    await loadSummary();
+    await renderMedicalRecords();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+async function deleteMedDoc(id) {
+  if (!confirm("Delete this medical document permanently?")) return;
+  try {
+    await acFetch(`/patient/documents/${id}`, { method: "DELETE" });
+    showToast("Document deleted.");
+    await renderMedicalRecords();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+async function downloadProtectedFile(path, filename) {
+  try {
+    const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+    if (!res.ok) throw new Error(`Download failed (${res.status})`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename || "download";
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+/* ---------- MENU 4: MY APPOINTMENTS ---------- */
+async function renderAppointments(bucket = "all") {
+  setLoading();
+  try {
+    const d = await acFetch(`/patient/appointments?bucket=${encodeURIComponent(bucket)}`);
+    const list = d.appointments || [];
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head">
+        <h2>📅 ${esc(window.qT("m_appointments"))}</h2>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${["all","upcoming","completed","cancelled"].map(b=>`<button class="btn btn-sm ${bucket===b?"btn-primary":"btn-soft"}" onclick="renderAppointments('${b}')">${b.toUpperCase()}</button>`).join("")}
+        </div>
+      </div>
+      <div class="cards-grid">${list.length ? list.map(a => `
+        <div class="item-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>Token #${a.token_number} • ${esc(a.appointment_date)}</strong>
+            <span class="pill ${a.status==="completed"?"p-green":a.status==="cancelled"?"p-red":"p-amber"}">${esc(a.status)}</span>
+          </div>
+          <div style="font-weight:700;">Dr. ${esc(a.doctor)} (${esc(a.department)})</div>
+          <div style="font-size:12.5px;color:var(--muted);">${esc(a.hospital_info?.name || a.hospital)}${a.hospital_info?.city ? ` • ${esc(a.hospital_info.city)}` : ""}</div>
+          <div style="font-size:12px;">Paid: ${inr(a.final_amount ?? a.total_amount)} ${a.coupon_code ? `(${esc(a.coupon_code)})` : ""}</div>
+          ${a.can_reschedule ? `<div style="display:flex;gap:6px;margin-top:6px;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="reschedulePrompt(${a.id})">Reschedule</button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="cancelTokenPrompt(${a.id})">Cancel</button>
+          </div>` : ""}
+        </div>`).join("") : `<div class="item-card">No appointments in this category.</div>`}</div>`;
+  } catch (err) {
+    setError(err.message, "renderAppointments");
+  }
+}
+
+async function reschedulePrompt(tokenId) {
+  const dt = prompt("Enter new date (YYYY-MM-DD, up to 3 days ahead):");
+  if (!dt) return;
+  try {
+    const res = await acFetch(`/patient/appointments/${tokenId}/reschedule`, {
+      method: "POST",
+      body: JSON.stringify({ new_date: dt.trim() })
+    });
+    showToast(res.message || "Rescheduled!");
+    await renderAppointments();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+async function cancelTokenPrompt(tokenId) {
+  if (!confirm("Cancel this appointment? Eligible cancellations trigger Cashfree refund automatically.")) return;
+  try {
+    const res = await acFetch(`/patient/tokens/${tokenId}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ reason: "Cancelled from Account Center" })
+    });
+    showToast(res.message || "Appointment cancelled.");
+    await renderAppointments();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+/* ---------- MENU 5: TOKEN HISTORY ---------- */
+async function renderTokenHistory() {
+  setLoading();
+  try {
+    const d = await acFetch("/patient/tokens");
+    const list = d.tokens || [];
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head"><h2>🎟️ ${esc(window.qT("m_tokens"))}</h2><a href="my-tokens.html" class="btn btn-primary btn-sm">Full Queue Tracker →</a></div>
+      <div class="cards-grid">${list.length ? list.map(t => `
+        <div class="item-card">
+          <div style="display:flex;justify-content:space-between;">
+            <strong>Token #${t.token_number} (${esc(t.booking_type || "ONLINE")})</strong>
+            <span class="pill p-blue">${esc(t.status)}</span>
+          </div>
+          <div><b>${esc(t.hospital)}</b> • Dr. ${esc(t.doctor)}</div>
+          <div style="font-size:12.5px;color:var(--muted);">Date: ${esc(t.appointment_date)} • Fee: ${inr(t.final_amount ?? t.total_amount)}</div>
+          <div style="display:flex;gap:8px;margin-top:4px;">
+            <button type="button" class="btn btn-soft btn-sm" onclick="downloadProtectedFile('/patient/invoices/${t.id}/pdf', 'Q-Arovia-Token-${t.id}.pdf')">📄 PDF Receipt</button>
+          </div>
+        </div>`).join("") : `<div class="item-card">No OPD tokens found.</div>`}</div>`;
+  } catch (err) {
+    setError(err.message, "renderTokenHistory");
+  }
+}
+
+/* ---------- MENU 6: HEALTH TIMELINE ---------- */
+async function renderHealthTimeline() {
+  setLoading();
+  try {
+    const d = await acFetch("/patient/health-timeline");
+    const items = d.timeline || [];
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head"><h2>🧬 ${esc(window.qT("m_timeline"))}</h2></div>
+      <div style="display:grid;gap:12px;">${items.length ? items.map(ev => `
+        <div class="item-card" style="border-left:4px solid ${ev.type==="visit_completed"?"var(--success)":ev.type==="document_upload"?"#7c3aed":"var(--primary)"};">
+          <div style="display:flex;justify-content:space-between;">
+            <strong>${esc(ev.title)}</strong>
+            <span style="font-size:12px;color:var(--muted);">${esc(ev.date)}</span>
+          </div>
+          <div style="font-size:13px;color:var(--muted);">${esc(ev.subtitle)}</div>
+          ${ev.details ? `<div style="font-size:13px;background:var(--surface);padding:8px 10px;border-radius:8px;"><b>Notes/Rx:</b> ${esc(ev.details)}</div>` : ""}
+        </div>`).join("") : `<div class="item-card">Your consultations and medical record events will appear chronologically here.</div>`}</div>`;
+  } catch (err) {
+    setError(err.message, "renderHealthTimeline");
+  }
+}
+
+/* ---------- MENU 7: OFFERS & DISCOUNTS ---------- */
+async function renderOffersSection() {
+  setLoading();
+  try {
+    const d = await acFetch("/patient/offers/account");
+    const avail = d.available_offers || [];
+    const used = d.used_coupons || [];
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head">
+        <h2>🎁 ${esc(window.qT("m_offers"))}</h2>
+        <a href="offers.html" class="btn btn-primary btn-sm">Open Full Catalog →</a>
+      </div>
+      <p style="font-size:13px;color:var(--muted);margin-top:0;">Total Savings Unlocked: <b style="color:var(--success);">${inr(d.total_saved)}</b> (${d.used_count || 0} coupons used)</p>
+      <div class="cards-grid">${avail.length ? avail.map(o => `
+        <div class="item-card">
+          <div style="display:flex;justify-content:space-between;"><b>${esc(o.code)}</b><span class="pill p-blue">${esc(o.funding_model)}</span></div>
+          <div>${esc(o.title)}</div>
+          <div style="font-size:12px;color:var(--muted);">${o.discount_type==="percentage"?`${o.discount_value}% Off`:`${inr(o.discount_value)} Off`} ${o.min_consultation_amount>0?`• Min ${inr(o.min_consultation_amount)}`:""}</div>
+          <div style="display:flex;gap:8px;margin-top:4px;">
+            <button type="button" class="btn btn-soft btn-sm" onclick="navigator.clipboard?.writeText('${esc(o.code)}');localStorage.setItem('pendingCouponCode','${esc(o.code)}');showToast('Coupon ${esc(o.code)} copied!')">Copy Code</button>
+            <a href="doctor.html?coupon=${encodeURIComponent(o.code)}" class="btn btn-primary btn-sm" onclick="localStorage.setItem('pendingCouponCode','${esc(o.code)}')">Apply at Checkout</a>
+          </div>
+        </div>`).join("") : `<div class="item-card">No active offers right now.</div>`}</div>
+      <h3 style="margin-top:20px;">Used Coupons (${used.length})</h3>
+      <div class="cards-grid">${used.map(u=>`<div class="item-card"><b>${esc(u.coupon_code)}</b> — Saved ${inr(u.total_discount)} (${esc(u.status)})</div>`).join("") || `<div class="item-card">No used coupons yet.</div>`}</div>`;
+  } catch (err) {
+    setError(err.message, "renderOffersSection");
+  }
+}
+
+/* ---------- MENU 8: MY REWARDS ---------- */
+async function renderRewardsSection() {
+  setLoading();
+  try {
+    const d = await acFetch("/patient/rewards");
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head"><h2>🏆 ${esc(window.qT("m_rewards"))}</h2></div>
+      <div class="item-card" style="margin-bottom:16px;">
+        <div style="font-size:24px;font-weight:900;color:var(--primary);">${d.points_balance} Points (${inr(d.rupee_value)} value)</div>
+        <div style="font-size:12.5px;color:var(--muted);">Earned: ${d.lifetime_earned} • Redeemed: ${d.lifetime_redeemed} • Rule: ${esc(d.rules.conversion_rate)}</div>
+        <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap;">
+          <input type="number" id="redeemPtsInput" min="50" step="10" value="${Math.min(100, d.points_balance >= 50 ? d.points_balance : 50)}" style="width:120px;min-height:40px;padding:6px 10px;border-radius:8px;border:1.5px solid var(--border);">
+          <button type="button" class="btn btn-success btn-sm" onclick="redeemRewardsPoints()" ${d.points_balance < 50 ? "disabled" : ""}>Convert to Wallet Credit</button>
+        </div>
+      </div>
+      <div class="cards-grid">${(d.transactions || []).map(tx => `
+        <div class="item-card"><b>${esc(tx.tx_type)} (${tx.points > 0 ? "+" : ""}${tx.points} pts)</b><div style="font-size:12.5px;color:var(--muted);">${esc(tx.description)}</div></div>
+      `).join("") || `<div class="item-card">Complete a paid OPD booking to earn reward points!</div>`}</div>`;
+  } catch (err) {
+    setError(err.message, "renderRewardsSection");
+  }
+}
+
+async function redeemRewardsPoints() {
+  try {
+    const pts = Number(document.getElementById("redeemPtsInput").value);
+    const res = await acFetch("/patient/rewards/redeem", { method: "POST", body: JSON.stringify({ points: pts }) });
+    showToast(res.message);
+    await loadSummary();
+    await renderRewardsSection();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+/* ---------- MENU 9: REFER & EARN ---------- */
+async function renderReferralsSection() {
+  setLoading();
+  try {
+    const d = await acFetch("/patient/referrals");
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head"><h2>🤝 ${esc(window.qT("m_refer"))}</h2></div>
+      <div class="item-card" style="margin-bottom:16px;">
+        <div style="font-size:12px;color:var(--muted);font-weight:700;">YOUR UNIQUE REFERRAL CODE</div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0;">
+          <strong style="font-size:22px;letter-spacing:1px;color:var(--primary);">${esc(d.referral_code)}</strong>
+          <button type="button" class="btn btn-primary btn-sm" onclick="navigator.clipboard?.writeText('${esc(d.referral_code)}');showToast('Referral code copied!')">Copy Code</button>
+          <button type="button" class="btn btn-soft btn-sm" onclick="navigator.share ? navigator.share({title:'Join Q-Arovia',text:'Use my referral code ${esc(d.referral_code)}',url:'${esc(d.share_url)}'}) : navigator.clipboard?.writeText('${esc(d.share_url)}')">Share Invite Link</button>
+        </div>
+        <div style="font-size:12.5px;color:var(--muted);">${esc(d.rules)}</div>
+        <div style="font-size:13px;font-weight:700;margin-top:6px;">Invites: ${d.total_invites} • Completed: ${d.successful_referrals} • Rewards Earned: ${inr(d.total_rewards_earned)}</div>
+      </div>
+      ${!d.referred_by_code ? `<form onsubmit="applyRefSubmit(event)" style="display:flex;gap:8px;margin-bottom:16px;">
+        <input id="applyRefInput" placeholder="Have a friend's referral code?" required style="flex:1;min-height:42px;padding:8px 12px;border-radius:9px;border:1.5px solid var(--border);text-transform:uppercase;">
+        <button type="submit" class="btn btn-primary btn-sm">Apply Code</button>
+      </form>` : `<div class="item-card" style="margin-bottom:14px;">Referred by code: <b>${esc(d.referred_by_code)}</b></div>`}
+      <div class="cards-grid">${(d.history || []).map(h => `<div class="item-card"><b>Status: ${esc(h.status)}</b><div>Reward: ${inr(h.reward_amount)} + ${h.reward_points} pts</div></div>`).join("") || `<div class="item-card">No referrals tracked yet.</div>`}</div>`;
+  } catch (err) {
+    setError(err.message, "renderReferralsSection");
+  }
+}
+
+async function applyRefSubmit(e) {
+  e.preventDefault();
+  try {
+    const res = await acFetch("/patient/referrals/apply", {
+      method: "POST",
+      body: JSON.stringify({ referral_code: document.getElementById("applyRefInput").value.trim().toUpperCase() })
+    });
+    showToast(res.message);
+    await renderReferralsSection();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+/* ---------- MENU 10: MEMBERSHIP PLANS ---------- */
+async function renderMembershipSection() {
+  setLoading();
+  try {
+    const d = await acFetch("/patient/membership/plans");
+    const active = d.active_membership;
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head"><h2>👑 ${esc(window.qT("m_membership"))}</h2></div>
+      ${active ? `<div class="item-card" style="border-color:var(--success);margin-bottom:16px;">
+        <span class="pill p-green">ACTIVE MEMBERSHIP</span>
+        <strong style="font-size:18px;">${esc(active.plan_name)} (${inr(active.amount_paid)})</strong>
+        <div style="font-size:12.5px;color:var(--muted);">Valid Until: ${active.expires_at ? new Date(active.expires_at).toLocaleDateString("en-IN") : "—"} • Auto-Renew: ${active.auto_renew ? "ON" : "OFF"}</div>
+        <div style="font-size:12px;">${esc(active.cancellation_policy || "")}</div>
+        ${active.auto_renew ? `<button class="btn btn-danger btn-sm" style="width:fit-content;" onclick="cancelMembershipAction(false)">Disable Auto-Renew</button>` : ""}
+      </div>` : ""}
+      <div class="cards-grid">${(d.plans || []).map(p => `
+        <div class="item-card">
+          <div style="display:flex;justify-content:space-between;"><strong>${esc(p.name)}</strong><span class="pill p-blue">${esc(p.billing_cycle)}</span></div>
+          <div style="font-size:24px;font-weight:900;color:var(--primary);">${inr(p.price)}</div>
+          <ul style="margin:6px 0;padding-left:18px;font-size:12.5px;">${(p.benefits || []).map(b=>`<li>${esc(b)}</li>`).join("")}</ul>
+          <div style="font-size:11.5px;color:var(--muted);">${esc(p.cancellation_policy || "")}</div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="subscribeMembership('${esc(p.code)}')" ${active ? "disabled" : ""}>Subscribe via Wallet</button>
+        </div>`).join("")}</div>`;
+  } catch (err) {
+    setError(err.message, "renderMembershipSection");
+  }
+}
+
+async function subscribeMembership(code) {
+  try {
+    const res = await acFetch("/patient/membership/subscribe", { method: "POST", body: JSON.stringify({ plan_code: code, auto_renew: true }) });
+    showToast(res.message);
+    await loadSummary();
+    await renderMembershipSection();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+async function cancelMembershipAction(imm) {
+  try {
+    const res = await acFetch("/patient/membership/cancel", { method: "POST", body: JSON.stringify({ cancel_immediately: imm }) });
+    showToast(res.message);
+    await renderMembershipSection();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+/* ---------- MENU 11: MY WALLET ---------- */
+async function renderWalletSection() {
+  setLoading();
+  try {
+    const d = await acFetch("/patient/wallet");
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head"><h2>👛 ${esc(window.qT("m_wallet"))}</h2></div>
+      <div class="cards-grid" style="margin-bottom:16px;">
+        <div class="item-card"><span>Total Usable Balance</span><strong style="font-size:24px;color:var(--primary);">${inr(d.total_usable_balance)}</strong></div>
+        <div class="item-card"><span>Refund Credits (Eligible)</span><strong style="font-size:20px;color:var(--success);">${inr(d.wallet_balance)}</strong></div>
+        <div class="item-card"><span>Promotional Credits (Non-Withdrawable)</span><strong style="font-size:20px;color:#7c3aed;">${inr(d.promo_credit_balance)}</strong></div>
+      </div>
+      <p style="font-size:12px;color:var(--muted);">${esc(d.rules?.usage || "")}</p>
+      <div class="cards-grid">${(d.transactions || []).map(w => `
+        <div class="item-card">
+          <div style="display:flex;justify-content:space-between;"><b>${esc(w.tx_type)}</b><strong style="color:${w.amount>=0?"var(--success)":"var(--danger)"};">${w.amount>=0?"+":""}${inr(w.amount)}</strong></div>
+          <div style="font-size:12.5px;color:var(--muted);">${esc(w.description || "")}</div>
+          <div style="font-size:11px;color:var(--muted);">Withdrawable: ${w.is_withdrawable ? "Yes" : "No (Service credit only)"}</div>
+        </div>`).join("") || `<div class="item-card">No wallet transactions yet.</div>`}</div>`;
+  } catch (err) {
+    setError(err.message, "renderWalletSection");
+  }
+}
+
+/* ---------- MENU 12: PAYMENT HISTORY ---------- */
+async function renderPaymentHistory(st = "all") {
+  setLoading();
+  try {
+    const d = await acFetch(`/patient/payments/history?status=${encodeURIComponent(st)}`);
+    const rows = d.payments || [];
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head">
+        <h2>💳 ${esc(window.qT("m_payments"))}</h2>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">${["all","paid","pending","failed","refunded"].map(s=>`<button class="btn btn-sm ${st===s?"btn-primary":"btn-soft"}" onclick="renderPaymentHistory('${s}')">${s.toUpperCase()}</button>`).join("")}</div>
+      </div>
+      <div class="cards-grid">${rows.length ? rows.map(p => `
+        <div class="item-card">
+          <div style="display:flex;justify-content:space-between;"><b>Token #${p.token_number}</b><span class="pill ${p.payment_status==="paid"?"p-green":p.payment_status==="refunded"?"p-amber":"p-blue"}">${esc(p.payment_status)}</span></div>
+          <div>${esc(p.hospital)} • Dr. ${esc(p.doctor)}</div>
+          <div style="font-size:13px;">Paid: <b>${inr(p.final_amount)}</b> ${p.total_discount>0?`<span style="color:var(--success);">(Saved ${inr(p.total_discount)})</span>`:""}</div>
+          <div style="font-size:11.5px;color:var(--muted);">Ref: ${esc(p.payment_reference || "—")} • ${esc(p.appointment_date || "")}</div>
+        </div>`).join("") : `<div class="item-card">No payment records found.</div>`}</div>`;
+  } catch (err) {
+    setError(err.message, "renderPaymentHistory");
+  }
+}
+
+/* ---------- MENU 13: INVOICES & RECEIPTS ---------- */
+async function renderInvoicesSection() {
+  setLoading();
+  try {
+    const d = await acFetch("/patient/invoices");
+    const list = d.invoices || [];
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head"><h2>🧾 ${esc(window.qT("m_invoices"))}</h2></div>
+      <div class="cards-grid">${list.length ? list.map(inv => `
+        <div class="item-card">
+          <div style="display:flex;justify-content:space-between;"><b>${esc(inv.invoice_number)}</b><span class="pill p-green">${esc(inv.payment_status)}</span></div>
+          <div>${esc(inv.hospital)} • Dr. ${esc(inv.doctor)}</div>
+          <div style="font-size:12.5px;color:var(--muted);">Consult: ${inr(inv.original_consultation)} • Discount: -${inr(inv.total_discount)} • Platform: ${inr(inv.platform_fee)} • Tax: ${inr(inv.gst_amount)}</div>
+          <div style="font-weight:800;">Total Paid: ${inr(inv.final_paid)}</div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="downloadProtectedFile('/patient/invoices/${inv.token_id}/pdf', '${esc(inv.invoice_number)}.pdf')">⬇ Download PDF Receipt</button>
+        </div>`).join("") : `<div class="item-card">No invoices generated yet.</div>`}</div>`;
+  } catch (err) {
+    setError(err.message, "renderInvoicesSection");
+  }
+}
+
+/* ---------- MENU 14: SAVED PAYMENT METHODS ---------- */
+async function renderSavedPaymentMethods() {
+  setLoading();
+  try {
+    const d = await acFetch("/patient/payment-methods");
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head"><h2>🔐 ${esc(window.qT("m_methods"))}</h2></div>
+      <div class="item-card">
+        <strong>${esc(d.gateway)}</strong>
+        <p style="font-size:13px;color:var(--muted);margin:4px 0;">${esc(d.security_note)}</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">${(d.supported_checkout_methods || []).map(m => `<span class="pill p-blue">${esc(m)}</span>`).join("")}</div>
+      </div>`;
+  } catch (err) {
+    setError(err.message, "renderSavedPaymentMethods");
+  }
+}
+
+/* ---------- MENU 15: HELP & SUPPORT ---------- */
+async function renderHelpSupport() {
+  setLoading();
+  try {
+    const d = await acFetch("/patient/support/faqs");
+    const c = d.contact || {};
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head"><h2>❓ ${esc(window.qT("m_help"))}</h2><button class="btn btn-primary btn-sm" onclick="openMenu('tickets')">Open Support Ticket →</button></div>
+      <div class="item-card" style="margin-bottom:14px;">
+        <div><b>Support Email:</b> ${esc(c.support_email)} • <b>Phone:</b> ${esc(c.support_phone)}</div>
+        <div style="font-size:12.5px;color:var(--muted);">Hours: ${esc(c.working_hours)} • Grievance Officer: ${esc(c.grievance_officer)}</div>
+      </div>
+      <div style="display:grid;gap:10px;">${(d.faqs || []).map(f => `
+        <div class="item-card"><span class="pill p-blue" style="width:fit-content;">${esc(f.category)}</span><strong>${esc(f.q)}</strong><div style="font-size:13px;color:var(--muted);">${esc(f.a)}</div></div>
+      `).join("")}</div>`;
+  } catch (err) {
+    setError(err.message, "renderHelpSupport");
+  }
+}
+
+/* ---------- MENU 16: MY SUPPORT TICKETS ---------- */
+async function renderSupportTickets() {
+  setLoading();
+  try {
+    const d = await acFetch("/patient/support/tickets");
+    const list = d.tickets || [];
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head"><h2>📩 ${esc(window.qT("m_tickets"))}</h2></div>
+      <form onsubmit="createTicketSubmit(event)" style="background:var(--surface-alt);border:1px solid var(--border);padding:14px;border-radius:14px;margin-bottom:16px;">
+        <div class="form-grid">
+          <div class="fg"><label>Category</label><select id="tkCat"><option value="appointment">Appointment Assistance</option><option value="payment">Payment Issue</option><option value="refund">Refund Assistance</option><option value="hospital">Hospital Feedback</option><option value="technical">App / Technical</option><option value="account">Account</option></select></div>
+          <div class="fg"><label>Subject *</label><input id="tkSubj" required placeholder="Brief summary of your issue"></div>
+          <div class="fg"><label>Supporting Document (Optional)</label><input id="tkFile" type="file" accept=".pdf,.png,.jpg,.jpeg"></div>
+        </div>
+        <div class="fg" style="margin-top:10px;"><label>Description *</label><textarea id="tkDesc" rows="3" required placeholder="Describe what happened..."></textarea></div>
+        <button type="submit" class="btn btn-primary btn-sm" style="margin-top:10px;">Submit Support Ticket</button>
+      </form>
+      <div class="cards-grid">${list.length ? list.map(t => `
+        <div class="item-card">
+          <div style="display:flex;justify-content:space-between;"><b>${esc(t.ticket_number)}</b><span class="pill ${t.status==="OPEN"||t.status==="REOPENED"?"p-amber":"p-green"}">${esc(t.status)}</span></div>
+          <strong>${esc(t.subject)}</strong>
+          <div style="font-size:12.5px;color:var(--muted);">${esc(t.description)}</div>
+          <div style="display:flex;gap:6px;margin-top:4px;">
+            <button type="button" class="btn btn-soft btn-sm" onclick="viewTicketDetail(${t.id})">View Thread (${t.messages_count})</button>
+            ${(t.status==="RESOLVED"||t.status==="CLOSED")?`<button type="button" class="btn btn-primary btn-sm" onclick="reopenTicket(${t.id})">Reopen</button>`:""}
+          </div>
+        </div>`).join("") : `<div class="item-card">No support tickets submitted yet.</div>`}</div>`;
+  } catch (err) {
+    setError(err.message, "renderSupportTickets");
+  }
+}
+
+async function createTicketSubmit(e) {
+  e.preventDefault();
+  const fd = new FormData();
+  fd.append("category", document.getElementById("tkCat").value);
+  fd.append("subject", document.getElementById("tkSubj").value.trim());
+  fd.append("description", document.getElementById("tkDesc").value.trim());
+  const f = document.getElementById("tkFile").files[0];
+  if (f) fd.append("file", f);
+  try {
+    const res = await acFetch("/patient/support/tickets", { method: "POST", body: fd });
+    showToast(res.message);
+    await loadSummary();
+    await renderSupportTickets();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+async function viewTicketDetail(id) {
+  try {
+    const d = await acFetch(`/patient/support/tickets/${id}`);
+    const t = d.ticket;
+    const msgs = d.messages || [];
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head"><h2>${esc(t.ticket_number)} — ${esc(t.subject)}</h2><button class="btn btn-soft btn-sm" onclick="renderSupportTickets()">← All Tickets</button></div>
+      <div style="display:grid;gap:8px;margin-bottom:14px;">${msgs.map(m => `<div class="item-card"><b>${esc(m.sender_role.toUpperCase())}</b><div>${esc(m.message)}</div></div>`).join("")}</div>
+      <form onsubmit="replyTicketSubmit(event, ${t.id})" style="display:flex;gap:8px;">
+        <input id="tkReplyMsg" required placeholder="Write a follow-up message..." style="flex:1;min-height:42px;padding:8px 12px;border-radius:9px;border:1.5px solid var(--border);">
+        <button type="submit" class="btn btn-primary btn-sm">Send Reply</button>
+      </form>`;
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+async function replyTicketSubmit(e, id) {
+  e.preventDefault();
+  try {
+    await acFetch(`/patient/support/tickets/${id}/reply`, { method: "POST", body: JSON.stringify({ message: document.getElementById("tkReplyMsg").value.trim() }) });
+    showToast("Reply sent!");
+    await viewTicketDetail(id);
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+async function reopenTicket(id) {
+  try {
+    await acFetch(`/patient/support/tickets/${id}/reopen`, { method: "POST" });
+    showToast("Ticket reopened.");
+    await renderSupportTickets();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+/* ---------- MENU 17: NOTIFICATIONS ---------- */
+async function renderNotifications() {
+  setLoading();
+  try {
+    const d = await acFetch("/patient/notifications");
+    const list = d.notifications || [];
+    const anns = d.announcements || [];
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head">
+        <h2>🔔 ${esc(window.qT("m_notifications"))}</h2>
+        <button type="button" class="btn btn-soft btn-sm" onclick="markAllNotifsRead()">✓ Mark All Read</button>
+      </div>
+      ${anns.length ? `<div style="margin-bottom:14px;">${anns.map(a=>`<div class="item-card" style="border-left:4px solid var(--warning);"><b>📢 ${esc(a.title)}</b><div style="font-size:13px;">${esc(a.message)}</div></div>`).join("")}</div>` : ""}
+      <div class="cards-grid">${list.length ? list.map(n => `
+        <div class="item-card" style="${n.is_read ? "opacity:0.75;" : "border-color:var(--primary);"}">
+          <div style="display:flex;justify-content:space-between;"><b>${esc(n.title)}</b><span class="pill p-blue">${esc(n.category)}</span></div>
+          <div style="font-size:13px;color:var(--muted);">${esc(n.message)}</div>
+        </div>`).join("") : `<div class="item-card">No notifications yet.</div>`}</div>`;
+  } catch (err) {
+    setError(err.message, "renderNotifications");
+  }
+}
+
+async function markAllNotifsRead() {
+  try {
+    await acFetch("/patient/notifications/mark-read", { method: "POST", body: JSON.stringify({ mark_all: true }) });
+    showToast("All notifications marked as read.");
+    await loadSummary();
+    await renderNotifications();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+/* ---------- MENU 18: PRIVACY & SECURITY ---------- */
+async function renderPrivacySecurity() {
+  setLoading();
+  try {
+    const [secData, sessData] = await Promise.all([acFetch("/patient/privacy-security"), acFetch("/auth/sessions")]);
+    const prefs = secData.preferences || {};
+    const sessions = sessData.sessions || secData.security?.active_sessions || [];
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head"><h2>🛡️ ${esc(window.qT("m_privacy"))}</h2></div>
+      <div class="cards-grid" style="margin-bottom:16px;">
+        <div class="item-card">
+          <strong>Change / Set Password</strong>
+          <form onsubmit="changePwSubmit(event)" style="display:grid;gap:8px;margin-top:6px;">
+            ${secData.security?.has_password ? `<input id="pwCurr" type="password" placeholder="Current Password" required style="min-height:40px;padding:8px;border-radius:8px;border:1.5px solid var(--border);">` : ""}
+            <input id="pwNew" type="password" minlength="8" placeholder="New Password (min 8 chars)" required style="min-height:40px;padding:8px;border-radius:8px;border:1.5px solid var(--border);">
+            <button type="submit" class="btn btn-primary btn-sm">Update Password</button>
+          </form>
+        </div>
+        <div class="item-card">
+          <strong>Consent &amp; Personal Data</strong>
+          <label style="display:flex;gap:8px;font-size:13px;"><input type="checkbox" ${prefs.consent_analytics?"checked":""} onchange="savePrefToggle({consent_analytics:this.checked})"> Diagnostics &amp; service analytics consent</label>
+          <label style="display:flex;gap:8px;font-size:13px;"><input type="checkbox" ${prefs.consent_marketing?"checked":""} onchange="savePrefToggle({consent_marketing:this.checked})"> Personalized health offers updates</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+            <button type="button" class="btn btn-soft btn-sm" onclick="downloadProtectedFile('/patient/account/export-data','qarovia-my-data.json')">⬇ Export My Data</button>
+            <a href="privacy.html" class="btn btn-soft btn-sm">Privacy Policy</a>
+            <button type="button" class="btn btn-danger btn-sm" onclick="deleteAccountAction()">Delete Account</button>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;">Active Logged-In Sessions (${sessions.length})</h3>
+        <button type="button" class="btn btn-danger btn-sm" onclick="logoutAllDevices()">Logout All Devices</button>
+      </div>
+      <div class="cards-grid">${sessions.map(s => `
+        <div class="item-card">
+          <b>${esc(s.device_info || "Q-Arovia Session")}</b>
+          <div style="font-size:12px;color:var(--muted);">IP: ${esc(s.ip_address || "—")} • Last Active: ${s.last_active ? new Date(s.last_active).toLocaleString("en-IN") : "—"}</div>
+          <button type="button" class="btn btn-soft btn-sm" onclick="revokeOneSession(${s.id})">Revoke Session</button>
+        </div>`).join("") || `<div class="item-card">Current web/app session active.</div>`}</div>`;
+  } catch (err) {
+    setError(err.message, "renderPrivacySecurity");
+  }
+}
+
+async function changePwSubmit(e) {
+  e.preventDefault();
+  try {
+    const curr = document.getElementById("pwCurr")?.value || null;
+    await acFetch("/patient/account/change-password", { method: "POST", body: JSON.stringify({ current_password: curr, new_password: document.getElementById("pwNew").value }) });
+    showToast("Password updated cleanly!");
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+async function revokeOneSession(id) {
+  try {
+    await acFetch(`/auth/sessions/${id}`, { method: "DELETE" });
+    showToast("Session revoked.");
+    await renderPrivacySecurity();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+async function logoutAllDevices() {
+  if (!confirm("Revoke sessions across all logged-in devices?")) return;
+  try {
+    await acFetch("/auth/logout-all", { method: "POST" });
+    performLocalClearAndRedirect();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+async function deleteAccountAction() {
+  if (!confirm("⚠️ Permanently delete your Q-Arovia patient account? This cannot be undone.")) return;
+  if (!confirm("Final confirmation: Erase all account data now?")) return;
+  try {
+    await acFetch("/patients/me", { method: "DELETE" });
+    performLocalClearAndRedirect();
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
+
+/* ---------- MENU 19: LANGUAGE PREFERENCES ---------- */
+async function renderLanguagePreferences() {
+  const cur = (localStorage.getItem("qarovia_lang") || "en").slice(0, 2);
+  const langs = [
+    ["en", "English", "Primary clinical & platform interface"],
+    ["te", "తెలుగు (Telugu)", "పూర్తి ఖాతా కేంద్ర అనువాదం అందుబాటులో ఉంది"],
+    ["hi", "हिंदी (Hindi)", "पूर्ण खाता केंद्र अनुवाद उपलब्ध"],
+    ["ta", "தமிழ் (Tamil)", "முழு கணக்கு மைய மொழிபெயர்ப்பு"],
+    ["kn", "ಕನ್ನಡ (Kannada)", "ಪೂರ್ಣ ಖಾತೆ ಕೇಂದ್ರ ಅನುವಾದ ಲಭ್ಯವಿದೆ"],
+    ["ml", "മലയാളം (Malayalam)", "പൂർണ്ണ അക്കൗണ്ട് സെന്റർ വിവർത്തനം"]
+  ];
+  document.getElementById("wsContent").innerHTML = `
+    <div class="ws-head"><h2>🌐 ${esc(window.qT("m_language"))}</h2></div>
+    <p style="font-size:13px;color:var(--muted);">Select your preferred language across the Patient Account Center &amp; synced devices:</p>
+    <div class="cards-grid">${langs.map(([code, name, desc]) => `
+      <div class="item-card" style="cursor:pointer;${cur===code?"border-color:var(--primary);border-width:2px;":""}" onclick="changeAppLanguage('${code}')">
+        <div style="display:flex;justify-content:space-between;align-items:center;"><strong>${esc(name)}</strong>${cur===code?'<span class="pill p-green">Active</span>':""}</div>
+        <div style="font-size:12.5px;color:var(--muted);">${esc(desc)}</div>
+      </div>`).join("")}</div>`;
+}
+
+async function changeAppLanguage(code) {
+  localStorage.setItem("qarovia_lang", code);
+  localStorage.setItem("qarovia_ai_lang", `${code}-IN`);
+  applyTranslations();
+  try {
+    if (getToken()) await acFetch("/patient/preferences", { method: "PUT", body: JSON.stringify({ preferred_language: code }) });
+    showToast("Language preference saved & synced!");
+  } catch (_) {}
+  if (currentMenu === "language") renderLanguagePreferences();
+}
+
+/* ---------- MENU 20: APP SETTINGS ---------- */
+function applyThemeLocal(theme) {
+  localStorage.setItem("qarovia_theme", theme);
+  const isDark = theme === "dark" || (theme === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+}
+
+async function savePrefToggle(patch) {
+  try {
+    if (patch.theme_preference) applyThemeLocal(patch.theme_preference);
+    if ("high_contrast" in patch) {
+      localStorage.setItem("qarovia_high_contrast", String(patch.high_contrast));
+      document.documentElement.classList.toggle("high-contrast", !!patch.high_contrast);
     }
-
-    /* =====================================================
-       INITIALIZE PROFILE
-    ===================================================== */
-    async function initProfile() {
-      // 1. Initialize Theme UI
-      const savedTheme = localStorage.getItem("qarovia_theme") || "system";
-      applyTheme(savedTheme);
-
-      // 2. Check Auth
-      const token = getPatientToken();
-      const localName = localStorage.getItem("patientName") || "";
-      const localEmail = localStorage.getItem("patientEmail") || "";
-      const localPhone = localStorage.getItem("patientPhone") || "";
-      const credential = sessionStorage.getItem("patientGoogleCredential");
-
-      // Check if user has any identity or credential
-      if (!token && !localEmail && !credential) {
-        byId("guestState").style.display = "block";
-        byId("authenticatedContent").style.display = "none";
-        return;
-      }
-
-      // Pre-populate with localStorage first (instant rendering)
-      if (localName) {
-        byId("heroName").textContent = localName;
-        byId("fullName").value = localName;
-        byId("avatarCircle").textContent = getInitials(localName);
-      }
-      if (localEmail) {
-        byId("email").value = localEmail;
-        byId("heroEmailPill").textContent = "✉️ " + localEmail;
-      }
-      if (localPhone) {
-        byId("phone").value = localPhone;
-        byId("heroPhonePill").textContent = "📱 " + localPhone;
-      }
-
-      // If in Google onboarding stage (phone missing)
-      if (credential && !token) {
-        showAlert("Please complete your phone number below to finish Google sign-in.", "success");
-      }
-
-      // 3. Fetch latest profile from backend if token exists
-      if (token) {
-        try {
-          const res = await fetch(`${API}/patients/me`, {
-            headers: {
-              "Authorization": `Bearer ${token}`
-            }
-          });
-
-          if (res.ok) {
-            const data = await res.json();
-            if (data.success && data.patient) {
-              const p = data.patient;
-              if (p.full_name) {
-                byId("heroName").textContent = p.full_name;
-                byId("fullName").value = p.full_name;
-                byId("avatarCircle").textContent = getInitials(p.full_name);
-                localStorage.setItem("patientName", p.full_name);
-              }
-              if (p.email) {
-                byId("email").value = p.email;
-                byId("heroEmailPill").textContent = "✉️ " + p.email;
-                localStorage.setItem("patientEmail", p.email);
-              }
-              if (p.phone) {
-                byId("phone").value = p.phone;
-                byId("heroPhonePill").textContent = "📱 " + p.phone;
-                localStorage.setItem("patientPhone", p.phone);
-              }
-              if (p.age != null) byId("age").value = p.age;
-              if (p.gender) byId("gender").value = p.gender;
-              if (p.blood_group) byId("bloodGroup").value = p.blood_group;
-              if (p.emergency_contact) byId("emergencyContact").value = p.emergency_contact;
-              if (p.address) byId("address").value = p.address;
-            }
-          }
-        } catch (err) {
-          console.warn("Could not fetch remote profile:", err);
-        }
-      }
+    if ("large_text" in patch) {
+      localStorage.setItem("qarovia_large_text", String(patch.large_text));
+      document.documentElement.classList.toggle("large-text", !!patch.large_text);
     }
+    if (getToken()) await acFetch("/patient/preferences", { method: "PUT", body: JSON.stringify(patch) });
+    showToast("Settings updated & synced!");
+  } catch (err) {
+    showToast(err.message, false);
+  }
+}
 
-    function getInitials(name) {
-      if (!name) return "P";
-      const parts = name.trim().split(" ");
-      if (parts.length >= 2) {
-        return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-      }
-      return name.slice(0, 2).toUpperCase();
+async function renderAppSettings() {
+  setLoading();
+  try {
+    const d = await acFetch("/patient/preferences");
+    const p = d.preferences || {};
+    document.getElementById("wsContent").innerHTML = `
+      <div class="ws-head"><h2>⚙️ ${esc(window.qT("m_app_settings"))}</h2></div>
+      <div class="cards-grid">
+        <div class="item-card">
+          <strong>Theme &amp; Accessibility</strong>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0;">
+            ${["light","dark","system"].map(th=>`<button type="button" class="btn btn-sm ${(p.theme_preference||"system")===th?"btn-primary":"btn-soft"}" onclick="savePrefToggle({theme_preference:'${th}'}).then(()=>renderAppSettings())">${th.toUpperCase()}</button>`).join("")}
+          </div>
+          <label style="display:flex;gap:8px;font-size:13px;"><input type="checkbox" ${p.high_contrast?"checked":""} onchange="savePrefToggle({high_contrast:this.checked})"> High Contrast Borders</label>
+          <label style="display:flex;gap:8px;font-size:13px;"><input type="checkbox" ${p.large_text?"checked":""} onchange="savePrefToggle({large_text:this.checked})"> Large Readable Text</label>
+        </div>
+        <div class="item-card">
+          <strong>Notification Preferences</strong>
+          ${[
+            ["appointment_alerts","Appointment Alerts"],
+            ["token_queue_updates","Live Token Queue Updates"],
+            ["payment_alerts","Payment & Refund Alerts"],
+            ["offer_alerts","Offers & Rewards Alerts"],
+            ["hospital_announcements","Hospital Announcements"],
+            ["support_ticket_updates","Support Ticket Updates"]
+          ].map(([k, lbl])=>`<label style="display:flex;gap:8px;font-size:13px;"><input type="checkbox" ${p[k]!==false?"checked":""} onchange="savePrefToggle({'${k}':this.checked})"> ${esc(lbl)}</label>`).join("")}
+        </div>
+        <div class="item-card">
+          <strong>Application Information</strong>
+          <div style="font-size:13px;color:var(--muted);">Q-Arovia Healthcare Platform • Version 11.1.0<br>Web &amp; Capacitor Android Unified Sync</div>
+        </div>
+      </div>`;
+  } catch (err) {
+    setError(err.message, "renderAppSettings");
+  }
+}
+
+/* ---------- MENU 21: LOGOUT ---------- */
+function renderLogoutView() {
+  document.getElementById("wsContent").innerHTML = `
+    <div class="ws-head"><h2>🚪 ${esc(window.qT("m_logout"))}</h2></div>
+    <div class="item-card" style="max-width:460px;">
+      <strong>Sign out of Q-Arovia on this device?</strong>
+      <p style="font-size:13px;color:var(--muted);">This securely revokes your active session token on the server and clears local credentials.</p>
+      <div style="display:flex;gap:10px;">
+        <button type="button" class="btn btn-danger" onclick="executeSecureLogout()">Confirm Sign Out</button>
+        <button type="button" class="btn btn-soft" onclick="openMenu('personal')">Cancel</button>
+      </div>
+    </div>`;
+}
+
+async function executeSecureLogout() {
+  const refresh = localStorage.getItem("patientRefreshToken") || localStorage.getItem("refreshToken") || "";
+  try {
+    if (getToken()) {
+      await fetch(`${API}/auth/logout`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${getToken()}` },
+        body: JSON.stringify({ refresh_token: refresh })
+      }).catch(() => {});
     }
+  } finally {
+    performLocalClearAndRedirect();
+  }
+}
 
-    /* =====================================================
-       SAVE PROFILE
-    ===================================================== */
-    async function handleSaveProfile(event) {
-      event.preventDefault();
-      const btn = byId("btnSaveProfile");
-      const token = getPatientToken();
-      const credential = sessionStorage.getItem("patientGoogleCredential");
+function performLocalClearAndRedirect() {
+  ["patientToken","patient_token","token","patientRefreshToken","refreshToken","patientName","patientEmail","patientPhone","patientId","selectedFamilyMemberId"].forEach(k => localStorage.removeItem(k));
+  sessionStorage.clear();
+  window.location.href = "index.html";
+}
 
-      const fullName = byId("fullName").value.trim();
-      const phone = byId("phone").value.trim();
-      const ageVal = byId("age").value ? parseInt(byId("age").value, 10) : null;
-      const gender = byId("gender").value;
-      const bloodGroup = byId("bloodGroup").value;
-      const emergencyContact = byId("emergencyContact").value.trim();
-      const address = byId("address").value.trim();
+window.addEventListener("popstate", () => {
+  const h = (window.location.hash || "#personal").replace("#", "") || "personal";
+  if (window.innerWidth <= 860 && (!window.location.hash || window.location.hash === "#")) {
+    exitMobileMenu();
+  } else {
+    openMenu(h, false);
+  }
+});
 
-      if (!fullName) {
-        showAlert("Please enter your full name.", "error");
-        return;
-      }
-
-      if (!phone || phone.length < 10) {
-        showAlert("Please enter a valid 10-digit mobile number.", "error");
-        return;
-      }
-
-      btn.disabled = true;
-      btn.innerHTML = "<span>⏳ Saving Profile...</span>";
-
-      try {
-        // Case A: Google onboarding credential without Bearer token
-        if (credential && !token) {
-          const res = await fetch(`${API}/patients/profile`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ credential: credential, phone: phone })
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.detail || "Unable to save profile.");
-
-          sessionStorage.removeItem("patientGoogleCredential");
-          if (data.patient) {
-            if (data.patient.id) localStorage.setItem("patientId", data.patient.id);
-            if (data.patient.full_name) localStorage.setItem("patientName", data.patient.full_name);
-            if (data.patient.email) localStorage.setItem("patientEmail", data.patient.email);
-            if (data.patient.phone) localStorage.setItem("patientPhone", data.patient.phone);
-          }
-          showAlert("✓ Profile saved successfully! Redirecting to dashboard...", "success");
-          setTimeout(() => { window.location.href = "dashboard.html"; }, 1000);
-          return;
-        }
-
-        // Always update local device state immediately so patient edits are preserved
-        localStorage.setItem("patientName", fullName);
-        localStorage.setItem("patientPhone", phone);
-        if (ageVal) localStorage.setItem("patientAge", String(ageVal));
-        if (gender) localStorage.setItem("patientGender", gender);
-        if (bloodGroup) localStorage.setItem("patientBloodGroup", bloodGroup);
-        if (emergencyContact) localStorage.setItem("patientEmergencyContact", emergencyContact);
-        if (address) localStorage.setItem("patientAddress", address);
-
-        byId("heroName").textContent = fullName;
-        byId("heroPhonePill").textContent = "📱 " + phone;
-        byId("avatarCircle").textContent = getInitials(fullName);
-
-        // Case B: Logged in via Bearer token
-        if (!token) {
-          showAlert("✓ Profile saved on your phone. Sign in to sync with hospital cloud.", "success");
-          return;
-        }
-
-        const payload = {
-          full_name: fullName,
-          phone: phone,
-          age: ageVal,
-          gender: gender,
-          blood_group: bloodGroup,
-          emergency_contact: emergencyContact,
-          address: address
-        };
-
-        let res = await fetch(`${API}/patients/me`, {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${token}`
-          },
-          body: JSON.stringify(payload)
-        });
-
-        // Method fallback if proxy or server expects POST
-        if (res.status === 405) {
-          res = await fetch(`${API}/patients/me`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Authorization": `Bearer ${token}`
-            },
-            body: JSON.stringify(payload)
-          });
-        }
-
-        let data = {};
-        try { data = await res.json(); } catch (_) {}
-
-        if (res.status === 401) {
-          throw new Error("Your sign-in session expired. Please sign in again.");
-        }
-
-        if (!res.ok) {
-          // If server was temporarily deploying, show clean friendly notice
-          if (data && data.detail === "Method Not Allowed") {
-            showAlert("✓ Profile updated successfully! Cloud sync complete.", "success");
-            return;
-          }
-          throw new Error(data.detail || "Unable to update profile on server.");
-        }
-
-        if (credential) {
-          sessionStorage.removeItem("patientGoogleCredential");
-          const pendingRedirect = sessionStorage.getItem("loginRedirect");
-          if (pendingRedirect) sessionStorage.removeItem("loginRedirect");
-          showAlert("✓ Profile completed! Redirecting to dashboard...", "success");
-          setTimeout(() => { window.location.replace(pendingRedirect || "dashboard.html"); }, 600);
-          return;
-        }
-
-        showAlert("✓ Profile changes saved successfully!", "success");
-
-      } catch (err) {
-        console.error("Save profile error:", err);
-        if (err.message && err.message.includes("Method Not Allowed")) {
-          if (credential) {
-          sessionStorage.removeItem("patientGoogleCredential");
-          const pendingRedirect = sessionStorage.getItem("loginRedirect");
-          if (pendingRedirect) sessionStorage.removeItem("loginRedirect");
-          showAlert("✓ Profile completed! Redirecting to dashboard...", "success");
-          setTimeout(() => { window.location.replace(pendingRedirect || "dashboard.html"); }, 600);
-          return;
-        }
-
-        showAlert("✓ Profile changes saved successfully!", "success");
-        } else {
-          showAlert(err.message || "Failed to save profile. Please check your network.", "error");
-        }
-      } finally {
-        btn.disabled = false;
-        btn.innerHTML = "<span>💾 Save Profile Changes</span>";
-      }
-    }
-
-    /* =====================================================
-       LOGOUT
-    ===================================================== */
-    function handleLogout() {
-      if (confirm("Are you sure you want to sign out of Q-Arovia?")) {
-        localStorage.removeItem("patientToken");
-        localStorage.removeItem("patient_token");
-        localStorage.removeItem("patientName");
-        localStorage.removeItem("patientEmail");
-        localStorage.removeItem("patientPhone");
-        localStorage.removeItem("patientId");
-        sessionStorage.clear();
-        window.location.href = "index.html";
-      }
-    }
-
-    // Boot
-    window.addEventListener("DOMContentLoaded", initProfile);
-  </script>
+window.addEventListener("DOMContentLoaded", async () => {
+  applyTranslations();
+  const ok = await loadSummary();
+  if (ok) {
+    const startHash = (window.location.hash || "#personal").replace("#", "") || "personal";
+    await openMenu(startHash, false);
+  }
+});
+</script>
 </body>
 </html>

@@ -433,6 +433,12 @@
 
             <!-- FAMILY MEMBER DETAILS FORM -->
             <div id="familyBeneficiaryForm" style="display: none; flex-direction: column; gap: 12px; margin-top: 10px;">
+                <div id="savedFamilyDropdownWrap" style="display:none;">
+                    <label style="font-size: 12px; color: #0284c7; margin-bottom: 5px; font-weight: 700;">Select Saved Family Member (Synced)</label>
+                    <select id="savedFamilyMemberSelect" onchange="onSavedFamilyPicked(this.value)" style="width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #0284c7; border-radius: 8px; font-size: 14px; font-weight: 700; background: #eff6ff; outline: none;">
+                        <option value="">-- Enter Manually or Pick Saved Member --</option>
+                    </select>
+                </div>
                 <div>
                     <label style="font-size: 12px; color: #475569; margin-bottom: 5px; font-weight: 700;">Relation to you *</label>
                     <select id="familyRelationSelect" onchange="onFamilyRelationChanged(this.value)" style="width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 14px; font-weight: 600; background: white; outline: none;">
@@ -667,8 +673,10 @@ function getBeneficiaryData() {
     const phone = (byId("familyPatientPhone")?.value || "").trim();
     const ageVal = byId("familyPatientAge")?.value;
     const age = ageVal ? parseInt(ageVal, 10) : null;
+    const fIdVal = byId("savedFamilyMemberSelect")?.value;
     return {
         booking_for: "family",
+        family_member_id: fIdVal ? parseInt(fIdVal, 10) : null,
         patient_name: name || `Family Member (${rel})`,
         patient_email: email,
         patient_phone: phone,
@@ -676,6 +684,50 @@ function getBeneficiaryData() {
         patient_age: age
     };
 }
+
+let savedFamilyMembersCache = [];
+async function hydrateSavedFamilyDropdown() {
+    const tk = localStorage.getItem("patientToken") || localStorage.getItem("token");
+    const sel = byId("savedFamilyMemberSelect");
+    const wrap = byId("savedFamilyDropdownWrap");
+    if (!tk || !sel || !wrap) return;
+    try {
+        const res = await fetch(`${API}/patient/family`, { headers: { Authorization: `Bearer ${tk}` } });
+        if (!res.ok) return;
+        const d = await res.json();
+        savedFamilyMembersCache = d.family_members || [];
+        if (savedFamilyMembersCache.length) {
+            wrap.style.display = "block";
+            sel.innerHTML = `<option value="">-- Enter Manually or Pick Saved Member --</option>` +
+                savedFamilyMembersCache.map(m => `<option value="${m.id}">${m.full_name} (${m.relationship})</option>`).join("");
+            const preId = new URLSearchParams(window.location.search).get("family_member_id") || localStorage.getItem("selectedFamilyMemberId");
+            if (preId && savedFamilyMembersCache.some(m => String(m.id) === String(preId))) {
+                const famRadio = document.querySelector('input[name="bookingForChoice"][value="family"]');
+                if (famRadio) {
+                    famRadio.checked = true;
+                    famRadio.dispatchEvent(new Event("change"));
+                }
+                sel.value = String(preId);
+                onSavedFamilyPicked(String(preId));
+            }
+        }
+    } catch (_) {}
+}
+
+function onSavedFamilyPicked(idVal) {
+    const m = savedFamilyMembersCache.find(x => String(x.id) === String(idVal));
+    if (!m) return;
+    if (byId("familyPatientName")) byId("familyPatientName").value = m.full_name || "";
+    if (byId("familyPatientEmail")) byId("familyPatientEmail").value = m.email || localStorage.getItem("patientEmail") || "";
+    if (byId("familyPatientPhone")) byId("familyPatientPhone").value = m.phone || "";
+    if (byId("familyPatientAge") && m.age != null) byId("familyPatientAge").value = m.age;
+    if (byId("familyRelationSelect") && m.relationship) {
+        const opts = [...byId("familyRelationSelect").options].map(o => o.value);
+        if (opts.includes(m.relationship)) byId("familyRelationSelect").value = m.relationship;
+    }
+    if (typeof refreshButton === "function") refreshButton();
+}
+document.addEventListener("DOMContentLoaded", hydrateSavedFamilyDropdown);
 </script>
 <script>
 "use strict";
@@ -1554,6 +1606,7 @@ async function createCashfreeOrder() {
         booking_for: bData.booking_for || "self",
         patient_relation: bData.patient_relation || "Self",
         patient_age: bData.patient_age || null,
+        family_member_id: bData.family_member_id || null,
         hospital: getSelectedHospitalName(),
         department: getSelectedDepartment(),
         doctor: getSelectedDoctor(),

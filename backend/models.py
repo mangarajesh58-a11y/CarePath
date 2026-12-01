@@ -10,6 +10,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     UniqueConstraint,
+    ForeignKey,
     Numeric,
     Index,
 )
@@ -27,10 +28,17 @@ class Patient(Base):
     password = Column(String(255), nullable=False)
     google_id = Column(String(255), nullable=True)
     age = Column(Integer, nullable=True)
+    date_of_birth = Column(Date, nullable=True)
     gender = Column(String(50), nullable=True)
     blood_group = Column(String(20), nullable=True)
     address = Column(Text, nullable=True)
     emergency_contact = Column(String(50), nullable=True)
+    profile_photo_url = Column(Text, nullable=True)
+    is_verified = Column(Boolean, default=False, nullable=False)
+    verification_method = Column(String(40), nullable=True)
+    referred_by_code = Column(String(40), nullable=True, index=True)
+    wallet_balance = Column(Numeric(12, 2), default=0.00, nullable=False)
+    promo_credit_balance = Column(Numeric(12, 2), default=0.00, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -327,6 +335,7 @@ class Token(Base):
     bank_discount = Column(Numeric(10, 2), default=0.00, nullable=True)
     total_discount = Column(Numeric(10, 2), default=0.00, nullable=True)
     commission_basis = Column(String(64), nullable=True)
+    family_member_id = Column(Integer, nullable=True, index=True)
 
 
 class Admin(Base):
@@ -523,9 +532,13 @@ class MedicalDocument(Base):
     __tablename__ = "medical_documents"
 
     id = Column(Integer, primary_key=True, index=True)
-    token_id = Column(Integer, nullable=False, index=True)
+    token_id = Column(Integer, nullable=True, index=True)
     patient_id = Column(Integer, nullable=True, index=True)
+    family_member_id = Column(Integer, nullable=True, index=True)
     hospital_id = Column(Integer, nullable=True, index=True)
+    document_category = Column(String(40), default="consultation", nullable=True, index=True)  # medical_report, prescription, lab_report, scan, consultation
+    title = Column(String(255), nullable=True)
+    record_date = Column(Date, nullable=True, index=True)
     original_filename = Column(String(255), nullable=False)
     stored_filename = Column(String(255), nullable=False)
     file_type = Column(String(100), nullable=False)
@@ -856,6 +869,200 @@ class OfferNotification(Base):
     campaign_id = Column(Integer, nullable=True, index=True)
     is_read = Column(Boolean, default=False, nullable=False, index=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+# ============================================================
+# PATIENT PROFILE & ACCOUNT CENTER MODELS
+# ============================================================
+
+
+class FamilyMember(Base):
+    __tablename__ = "family_members"
+
+    id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(Integer, ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True)
+    full_name = Column(String(255), nullable=False)
+    relationship = Column(String(60), nullable=False)  # Spouse, Child, Parent, Sibling, Other
+    date_of_birth = Column(Date, nullable=True)
+    age = Column(Integer, nullable=True)
+    gender = Column(String(50), nullable=True)
+    blood_group = Column(String(20), nullable=True)
+    phone = Column(String(50), nullable=True)
+    email = Column(String(255), nullable=True)
+    consent_granted = Column(Boolean, default=True, nullable=False)
+    medical_notes = Column(Text, nullable=True)
+    is_active = Column(Boolean, default=True, nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class PatientRewardAccount(Base):
+    __tablename__ = "patient_rewards"
+
+    id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(Integer, ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    points_balance = Column(Integer, default=0, nullable=False)
+    lifetime_earned = Column(Integer, default=0, nullable=False)
+    lifetime_redeemed = Column(Integer, default=0, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class RewardTransaction(Base):
+    __tablename__ = "reward_transactions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(Integer, ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True)
+    tx_type = Column(String(30), nullable=False, index=True)  # EARN, REDEEM, EXPIRE, ADJUST
+    points = Column(Integer, nullable=False)
+    rupee_value = Column(Numeric(10, 2), default=0.00, nullable=False)
+    source_type = Column(String(60), nullable=False)  # booking_completed, referral, wallet_redemption, membership_bonus
+    reference_id = Column(String(120), nullable=True, index=True)
+    description = Column(Text, nullable=True)
+    expires_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class ReferralCode(Base):
+    __tablename__ = "referral_codes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(Integer, ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    code = Column(String(40), nullable=False, unique=True, index=True)
+    total_invites = Column(Integer, default=0, nullable=False)
+    successful_referrals = Column(Integer, default=0, nullable=False)
+    total_rewards_earned = Column(Numeric(10, 2), default=0.00, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class ReferralTransaction(Base):
+    __tablename__ = "referral_transactions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    referrer_patient_id = Column(Integer, ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True)
+    referred_patient_id = Column(Integer, ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    referral_code = Column(String(40), nullable=False, index=True)
+    status = Column(String(30), default="PENDING", nullable=False, index=True)  # PENDING, COMPLETED, REJECTED
+    reward_points = Column(Integer, default=50, nullable=False)
+    reward_amount = Column(Numeric(10, 2), default=25.00, nullable=False)
+    completed_token_id = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    completed_at = Column(DateTime, nullable=True)
+
+
+class MembershipPlan(Base):
+    __tablename__ = "membership_plans"
+
+    id = Column(Integer, primary_key=True, index=True)
+    code = Column(String(50), nullable=False, unique=True, index=True)
+    name = Column(String(120), nullable=False)
+    billing_cycle = Column(String(20), nullable=False)  # monthly, annual
+    price = Column(Numeric(10, 2), nullable=False)
+    benefits_json = Column(Text, nullable=False)
+    free_platform_fee = Column(Boolean, default=True, nullable=False)
+    discount_pct = Column(Numeric(5, 2), default=0.00, nullable=False)
+    duration_days = Column(Integer, nullable=False)
+    cancellation_policy = Column(Text, nullable=True)
+    is_active = Column(Boolean, default=True, nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class PatientMembership(Base):
+    __tablename__ = "patient_memberships"
+
+    id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(Integer, ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True)
+    plan_id = Column(Integer, ForeignKey("membership_plans.id"), nullable=False, index=True)
+    status = Column(String(30), default="ACTIVE", nullable=False, index=True)  # PENDING_PAYMENT, ACTIVE, CANCELLED, EXPIRED
+    amount_paid = Column(Numeric(10, 2), default=0.00, nullable=False)
+    cashfree_order_id = Column(String(255), nullable=True, index=True)
+    auto_renew = Column(Boolean, default=True, nullable=False)
+    starts_at = Column(DateTime, nullable=True)
+    expires_at = Column(DateTime, nullable=True, index=True)
+    cancelled_at = Column(DateTime, nullable=True)
+    cancellation_reason = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class WalletTransaction(Base):
+    __tablename__ = "wallet_transactions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(Integer, ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True)
+    tx_type = Column(String(30), nullable=False, index=True)  # CREDIT_REFUND, CREDIT_PROMO, CREDIT_REWARD, DEBIT_BOOKING, EXPIRE
+    funding_kind = Column(String(30), default="refund_credit", nullable=False)  # refund_credit, promotional_credit, reward_conversion
+    is_withdrawable = Column(Boolean, default=False, nullable=False)
+    amount = Column(Numeric(12, 2), nullable=False)
+    balance_after = Column(Numeric(12, 2), nullable=False)
+    reference_type = Column(String(40), nullable=True)
+    reference_id = Column(String(120), nullable=True, index=True)
+    description = Column(Text, nullable=True)
+    expires_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class SupportTicket(Base):
+    __tablename__ = "support_tickets"
+
+    id = Column(Integer, primary_key=True, index=True)
+    ticket_number = Column(String(40), nullable=False, unique=True, index=True)
+    patient_id = Column(Integer, ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True)
+    category = Column(String(40), nullable=False, index=True)  # appointment, payment, refund, hospital, technical, account
+    subject = Column(String(255), nullable=False)
+    description = Column(Text, nullable=False)
+    related_token_id = Column(Integer, nullable=True)
+    attachment_filename = Column(String(255), nullable=True)
+    attachment_stored_name = Column(String(255), nullable=True)
+    status = Column(String(30), default="OPEN", nullable=False, index=True)  # OPEN, IN_PROGRESS, RESOLVED, CLOSED, REOPENED
+    priority = Column(String(20), default="normal", nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    resolved_at = Column(DateTime, nullable=True)
+
+
+class SupportMessage(Base):
+    __tablename__ = "support_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    ticket_id = Column(Integer, ForeignKey("support_tickets.id", ondelete="CASCADE"), nullable=False, index=True)
+    sender_role = Column(String(20), nullable=False)  # patient, admin, system
+    sender_id = Column(Integer, nullable=True)
+    message = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class NotificationPreference(Base):
+    __tablename__ = "notification_preferences"
+
+    id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(Integer, ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    appointment_alerts = Column(Boolean, default=True, nullable=False)
+    token_queue_updates = Column(Boolean, default=True, nullable=False)
+    payment_alerts = Column(Boolean, default=True, nullable=False)
+    offer_alerts = Column(Boolean, default=True, nullable=False)
+    hospital_announcements = Column(Boolean, default=True, nullable=False)
+    support_ticket_updates = Column(Boolean, default=True, nullable=False)
+    preferred_language = Column(String(20), default="en", nullable=False)  # en, te, hi, ta, kn, ml
+    theme_preference = Column(String(20), default="system", nullable=False)  # system, light, dark
+    high_contrast = Column(Boolean, default=False, nullable=False)
+    large_text = Column(Boolean, default=False, nullable=False)
+    consent_analytics = Column(Boolean, default=True, nullable=False)
+    consent_marketing = Column(Boolean, default=False, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class PatientNotification(Base):
+    __tablename__ = "patient_notifications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(Integer, ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True)
+    category = Column(String(40), nullable=False, index=True)  # appointment, token, payment, offer, hospital, support
+    title = Column(String(255), nullable=False)
+    message = Column(Text, nullable=False)
+    action_url = Column(String(255), nullable=True)
+    is_read = Column(Boolean, default=False, nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
 
 
 
