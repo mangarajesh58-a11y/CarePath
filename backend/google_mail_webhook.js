@@ -29,9 +29,10 @@ function doPost(e) {
   try {
     var data = JSON.parse(e.postData.contents);
     var to = data.to;
-    var subject = data.subject || "CarePath Notification";
+    var subject = data.subject || "Q-Arovia Notification";
     var body = data.body || "";
     var html = data.html || "";
+    var fromName = data.from_name || "Q-Arovia Healthcare";
 
     if (!to) {
       return ContentService.createTextOutput(JSON.stringify({
@@ -43,7 +44,7 @@ function doPost(e) {
     // Send email using GmailApp
     GmailApp.sendEmail(to, subject, body, {
       htmlBody: html,
-      name: "CarePath Healthcare"
+      name: fromName
     });
 
     return ContentService.createTextOutput(JSON.stringify({
@@ -62,6 +63,6 @@ function doPost(e) {
 function doGet(e) {
   return ContentService.createTextOutput(JSON.stringify({
     status: "ok",
-    service: "CarePath Email Dispatcher Active"
+    service: "Q-Arovia Email Dispatcher Active"
   })).setMimeType(ContentService.MimeType.JSON);
 }
