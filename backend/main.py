@@ -5622,7 +5622,7 @@ def patient_google_login(
     patient = (
         db.query(Patient)
         .filter(
-            Patient.email == email
+            func.lower(Patient.email) == email
         )
         .first()
     )
@@ -6094,7 +6094,7 @@ def generic_google_login(
     if role == "patient":
         patient = (
             db.query(Patient)
-            .filter(Patient.email == email)
+            .filter(func.lower(Patient.email) == email)
             .first()
         )
 
@@ -6142,7 +6142,7 @@ def generic_google_login(
         hospital = (
             db.query(Hospital)
             .filter(
-                Hospital.email == email,
+                func.lower(Hospital.email) == email,
                 Hospital.approval_status == "APPROVED",
                 Hospital.is_published == True,
             )
@@ -6798,7 +6798,7 @@ def hospital_google_login(
     hospital = (
         db.query(Hospital)
         .filter(
-            Hospital.email ==
+            func.lower(Hospital.email) ==
             google_data["email"]
         )
         .first()

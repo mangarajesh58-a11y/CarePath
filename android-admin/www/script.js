@@ -313,6 +313,13 @@ async function adminLogin() {
             data.access_token
         );
 
+        if (data.refresh_token) {
+            localStorage.setItem(
+                "adminRefreshToken",
+                data.refresh_token
+            );
+        }
+
         showLoginMessage(
             "Login successful! Opening dashboard...",
             "success"
@@ -431,6 +438,13 @@ async function handleGoogleLogin(response) {
             "adminToken",
             data.access_token
         );
+
+        if (data.refresh_token) {
+            localStorage.setItem(
+                "adminRefreshToken",
+                data.refresh_token
+            );
+        }
 
         showLoginMessage(
             "Google login successful. Opening dashboard...",

@@ -24,10 +24,14 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewFeature;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
+import com.getcapacitor.BridgeWebViewClient;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public class MainActivity extends BridgeActivity {
@@ -107,31 +111,52 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void applyOAuthCompatibleWebSettings(WebView targetWebView, boolean enableGeolocation) {
+        WebSettings settings = targetWebView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(true);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        if (enableGeolocation) {
+            settings.setGeolocationEnabled(true);
+        }
+        settings.setSupportMultipleWindows(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(true);
+
+        String defaultUa = settings.getUserAgentString();
+        if (defaultUa != null) {
+            String cleanUa = defaultUa.replace("; wv", "").replaceAll("Version/[0-9.]+\\s*", "");
+            settings.setUserAgentString(cleanUa);
+        }
+
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, Collections.emptySet());
+        }
+
+        CookieManager cookieManager = CookieManager.getInstance();
+        cookieManager.setAcceptCookie(true);
+        cookieManager.setAcceptThirdPartyCookies(targetWebView, true);
+    }
+
+    private void dismissAuthPopup() {
+        CookieManager.getInstance().flush();
+        if (authPopupDialog != null && authPopupDialog.isShowing()) {
+            authPopupDialog.dismiss();
+        }
+        if (popupWebView != null) {
+            popupWebView.destroy();
+            popupWebView = null;
+        }
+    }
+
     private void configureWebView() {
         WebView webView = getBridge().getWebView();
         if (webView != null) {
-            WebSettings settings = webView.getSettings();
-            settings.setJavaScriptEnabled(true);
-            settings.setMediaPlaybackRequiresUserGesture(false);
-            settings.setAllowFileAccess(false);
-            settings.setAllowContentAccess(true);
-            settings.setAllowFileAccessFromFileURLs(false);
-            settings.setAllowUniversalAccessFromFileURLs(false);
-            settings.setDomStorageEnabled(true);
-            settings.setDatabaseEnabled(true);
-            settings.setGeolocationEnabled(true);
-            settings.setSupportMultipleWindows(true);
-            settings.setJavaScriptCanOpenWindowsAutomatically(true);
-
-            String defaultUa = settings.getUserAgentString();
-            if (defaultUa != null) {
-                String cleanUa = defaultUa.replace("; wv", "").replaceAll("Version/[0-9.]+\\s*", "");
-                settings.setUserAgentString(cleanUa);
-            }
-
-            CookieManager cookieManager = CookieManager.getInstance();
-            cookieManager.setAcceptCookie(true);
-            cookieManager.setAcceptThirdPartyCookies(webView, true);
+            applyOAuthCompatibleWebSettings(webView, true);
 
             // Handle file downloads (audit reports, CSV exports, KYC verification files)
             webView.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
@@ -166,6 +191,30 @@ public class MainActivity extends BridgeActivity {
             });
 
             webView.setWebChromeClient(new CustomChromeClient(getBridge()));
+            webView.setWebViewClient(new CustomBridgeWebViewClient(getBridge()));
+        }
+    }
+
+    private class CustomBridgeWebViewClient extends BridgeWebViewClient {
+        public CustomBridgeWebViewClient(Bridge bridge) {
+            super(bridge);
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            String url = request.getUrl().toString();
+            if (handleExternalSchemes(url)) {
+                return true;
+            }
+            return super.shouldOverrideUrlLoading(view, request);
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, String url) {
+            if (handleExternalSchemes(url)) {
+                return true;
+            }
+            return super.shouldOverrideUrlLoading(view, url);
         }
     }
 
@@ -176,34 +225,12 @@ public class MainActivity extends BridgeActivity {
 
         @Override
         public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
-            if (authPopupDialog != null && authPopupDialog.isShowing()) {
-                authPopupDialog.dismiss();
-            }
-            if (popupWebView != null) {
-                popupWebView.destroy();
-                popupWebView = null;
-            }
+            dismissAuthPopup();
 
             popupWebView = new WebView(MainActivity.this);
-            WebSettings popupSettings = popupWebView.getSettings();
-            popupSettings.setJavaScriptEnabled(true);
-            popupSettings.setAllowFileAccess(false);
-            popupSettings.setAllowContentAccess(true);
-            popupSettings.setAllowFileAccessFromFileURLs(false);
-            popupSettings.setAllowUniversalAccessFromFileURLs(false);
-            popupSettings.setDomStorageEnabled(true);
-            popupSettings.setDatabaseEnabled(true);
-            popupSettings.setSupportMultipleWindows(true);
-            popupSettings.setJavaScriptCanOpenWindowsAutomatically(true);
+            applyOAuthCompatibleWebSettings(popupWebView, false);
 
-            String defaultUa = popupSettings.getUserAgentString();
-            if (defaultUa != null) {
-                String cleanUa = defaultUa.replace("; wv", "").replaceAll("Version/[0-9.]+\\s*", "");
-                popupSettings.setUserAgentString(cleanUa);
-            }
-
-            CookieManager.getInstance().setAcceptCookie(true);
-            CookieManager.getInstance().setAcceptThirdPartyCookies(popupWebView, true);
+            final boolean[] hasLoadedRealUrl = { false };
 
             authPopupDialog = new Dialog(MainActivity.this, android.R.style.Theme_DeviceDefault_Light_NoActionBar_Fullscreen);
             authPopupDialog.setContentView(popupWebView, new ViewGroup.LayoutParams(
@@ -211,23 +238,22 @@ public class MainActivity extends BridgeActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT
             ));
             authPopupDialog.setCancelable(true);
-            authPopupDialog.setOnCancelListener(d -> {
-                if (popupWebView != null) {
-                    popupWebView.destroy();
-                    popupWebView = null;
-                }
-            });
+            authPopupDialog.setOnCancelListener(d -> dismissAuthPopup());
 
             popupWebView.setWebChromeClient(new WebChromeClient() {
                 @Override
                 public void onCloseWindow(WebView window) {
-                    if (authPopupDialog != null && authPopupDialog.isShowing()) {
-                        authPopupDialog.dismiss();
+                    dismissAuthPopup();
+                }
+
+                @Override
+                public boolean onCreateWindow(WebView v, boolean isDlg, boolean isGesture, Message childMsg) {
+                    if (childMsg != null && childMsg.obj instanceof WebView.WebViewTransport) {
+                        ((WebView.WebViewTransport) childMsg.obj).setWebView(popupWebView);
+                        childMsg.sendToTarget();
+                        return true;
                     }
-                    if (popupWebView != null) {
-                        popupWebView.destroy();
-                        popupWebView = null;
-                    }
+                    return false;
                 }
             });
 
@@ -244,10 +270,11 @@ public class MainActivity extends BridgeActivity {
                 @Override
                 public void onPageFinished(WebView view, String url) {
                     super.onPageFinished(view, url);
-                    if (url != null && (url.contains("blank") || url.contains("close") || url.contains("oauth2/close"))) {
-                        if (authPopupDialog != null && authPopupDialog.isShowing()) {
-                            authPopupDialog.dismiss();
-                        }
+                    if (url != null && !"about:blank".equalsIgnoreCase(url)) {
+                        hasLoadedRealUrl[0] = true;
+                    }
+                    if (url != null && (url.contains("oauth2/close") || url.contains("gsi/close") || (hasLoadedRealUrl[0] && "about:blank".equalsIgnoreCase(url)))) {
+                        dismissAuthPopup();
                     }
                 }
             });
@@ -262,13 +289,7 @@ public class MainActivity extends BridgeActivity {
 
         @Override
         public void onCloseWindow(WebView window) {
-            if (authPopupDialog != null && authPopupDialog.isShowing()) {
-                authPopupDialog.dismiss();
-            }
-            if (popupWebView != null) {
-                popupWebView.destroy();
-                popupWebView = null;
-            }
+            dismissAuthPopup();
             super.onCloseWindow(window);
         }
     }
@@ -302,13 +323,15 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onPause() {
+        CookieManager.getInstance().flush();
+        super.onPause();
+    }
+
+    @Override
     public void onBackPressed() {
         if (authPopupDialog != null && authPopupDialog.isShowing()) {
-            authPopupDialog.dismiss();
-            if (popupWebView != null) {
-                popupWebView.destroy();
-                popupWebView = null;
-            }
+            dismissAuthPopup();
             return;
         }
         WebView webView = getBridge().getWebView();

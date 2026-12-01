@@ -224,6 +224,7 @@
 
     <script
         src="https://accounts.google.com/gsi/client"
+        onload="window.initHospitalGoogleSignIn && window.initHospitalGoogleSignIn()"
         async
         defer>
     </script>
@@ -710,46 +711,48 @@
            INITIALIZE GOOGLE SIGN-IN
         ================================= */
 
-        window.addEventListener(
-            "load",
-            function () {
+        let hospitalGsiInitialized = false;
 
-                if (
-                    window.google &&
-                    google.accounts &&
-                    google.accounts.id
-                ) {
+        function initHospitalGoogleSignIn(attempt = 0) {
+            if (hospitalGsiInitialized) return;
 
-                    google.accounts.id.initialize({
-                        client_id:
-                            GOOGLE_CLIENT_ID,
+            const buttonHost = document.getElementById("googleButton");
+            if (!buttonHost) return;
 
-                        callback:
-                            handleGoogleLogin
-                    });
+            if (
+                window.google &&
+                google.accounts &&
+                google.accounts.id
+            ) {
+                hospitalGsiInitialized = true;
+                google.accounts.id.initialize({
+                    client_id: GOOGLE_CLIENT_ID,
+                    callback: handleGoogleLogin
+                });
 
-
-                    google.accounts.id.renderButton(
-                        document.getElementById(
-                            "googleButton"
-                        ),
-                        {
-                            theme: "outline",
-                            size: "large",
-                            text: "signin_with",
-                            shape: "rectangular",
-                            width: 320
-                        }
-                    );
-
-                } else {
-
-                    console.warn(
-                        "Google Identity Services was not loaded."
-                    );
-                }
+                const maxBtnWidth = Math.min(320, Math.max(220, (buttonHost.parentElement ? buttonHost.parentElement.clientWidth - 4 : 320)));
+                google.accounts.id.renderButton(
+                    buttonHost,
+                    {
+                        theme: "outline",
+                        size: "large",
+                        text: "signin_with",
+                        shape: "rectangular",
+                        width: maxBtnWidth
+                    }
+                );
+            } else if (attempt < 15) {
+                setTimeout(function () {
+                    initHospitalGoogleSignIn(attempt + 1);
+                }, 250);
+            } else {
+                console.warn("Google Identity Services was not loaded.");
             }
-        );
+        }
+
+        window.initHospitalGoogleSignIn = initHospitalGoogleSignIn;
+        window.addEventListener("DOMContentLoaded", function () { initHospitalGoogleSignIn(0); });
+        window.addEventListener("load", function () { initHospitalGoogleSignIn(0); });
 
     </script>
 

@@ -844,10 +844,10 @@ select:focus-visible {
 }
 
 /* ============================================================
-   CAREPATH AI FLOATING BUTTON (PERFECT CIRCLE & CINEMATIC MOTION)
+   Q-AROVIA AI FLOATING BUTTON (PERFECT CIRCLE & CINEMATIC MOTION)
 ============================================================ */
-.carepath-ai-floating-btn,
-#carepathAIButton {
+.qarovia-ai-floating-btn,
+#qaroviaAIButton {
   position: fixed !important;
   bottom: calc(env(safe-area-inset-bottom, 0px) + 88px) !important;
   right: 16px !important;
@@ -882,22 +882,22 @@ select:focus-visible {
   box-sizing: border-box !important;
 }
 
-.carepath-ai-floating-btn:hover,
-#carepathAIButton:hover {
+.qarovia-ai-floating-btn:hover,
+#qaroviaAIButton:hover {
   transform: translateY(-2px) scale(1.04) !important;
   box-shadow: 0 10px 28px rgba(124, 58, 237, 0.7), 0 0 24px rgba(56, 189, 248, 0.55) !important;
   color: #ffffff !important;
 }
 
-.carepath-ai-floating-btn:active,
-#carepathAIButton:active {
+.qarovia-ai-floating-btn:active,
+#qaroviaAIButton:active {
   transform: scale(0.95) !important;
 }
 
 /* Perfect circular logo */
-.carepath-ai-floating-btn .ai-btn-img,
-#carepathAIButton img,
-#carepathAIButton .ai-btn-img {
+.qarovia-ai-floating-btn .ai-btn-img,
+#qaroviaAIButton img,
+#qaroviaAIButton .ai-btn-img {
   width: 32px !important;
   height: 32px !important;
   min-width: 32px !important;
@@ -915,9 +915,9 @@ select:focus-visible {
 }
 
 /* Typography with cinematic sliding/collapsing animation */
-.carepath-ai-floating-btn .ai-btn-label,
-#carepathAIButton .ai-btn-label,
-#carepathAIButton span:not(.ai-badge) {
+.qarovia-ai-floating-btn .ai-btn-label,
+#qaroviaAIButton .ai-btn-label,
+#qaroviaAIButton span:not(.ai-badge) {
   color: #ffffff !important;
   font-weight: 800 !important;
   font-size: 13px !important;
@@ -937,8 +937,8 @@ select:focus-visible {
 }
 
 /* Collapsed Circular Emblem State (When scrolling down: slowly remove name, show only logo) */
-.carepath-ai-floating-btn.ai-btn-collapsed,
-#carepathAIButton.ai-btn-collapsed {
+.qarovia-ai-floating-btn.ai-btn-collapsed,
+#qaroviaAIButton.ai-btn-collapsed {
   padding: 6px !important;
   width: 46px !important;
   height: 46px !important;
@@ -950,9 +950,9 @@ select:focus-visible {
               box-shadow 0.3s ease !important;
 }
 
-.carepath-ai-floating-btn.ai-btn-collapsed .ai-btn-label,
-#carepathAIButton.ai-btn-collapsed .ai-btn-label,
-#carepathAIButton.ai-btn-collapsed span:not(.ai-badge) {
+.qarovia-ai-floating-btn.ai-btn-collapsed .ai-btn-label,
+#qaroviaAIButton.ai-btn-collapsed .ai-btn-label,
+#qaroviaAIButton.ai-btn-collapsed span:not(.ai-badge) {
   max-width: 0 !important;
   opacity: 0 !important;
   transform: translateX(12px) !important;
@@ -965,15 +965,15 @@ select:focus-visible {
 }
 
 /* Hovering over collapsed button expands full name smoothly */
-.carepath-ai-floating-btn.ai-btn-collapsed:hover,
-#carepathAIButton.ai-btn-collapsed:hover {
+.qarovia-ai-floating-btn.ai-btn-collapsed:hover,
+#qaroviaAIButton.ai-btn-collapsed:hover {
   padding: 6px 16px 6px 6px !important;
   width: auto !important;
   border-radius: 999px !important;
 }
-.carepath-ai-floating-btn.ai-btn-collapsed:hover .ai-btn-label,
-#carepathAIButton.ai-btn-collapsed:hover .ai-btn-label,
-#carepathAIButton.ai-btn-collapsed:hover span:not(.ai-badge) {
+.qarovia-ai-floating-btn.ai-btn-collapsed:hover .ai-btn-label,
+#qaroviaAIButton.ai-btn-collapsed:hover .ai-btn-label,
+#qaroviaAIButton.ai-btn-collapsed:hover span:not(.ai-badge) {
   max-width: 140px !important;
   opacity: 1 !important;
   transform: translateX(0) !important;
@@ -981,24 +981,24 @@ select:focus-visible {
 }
 
 @media (min-width: 768px) {
-  .carepath-ai-floating-btn,
-  #carepathAIButton {
+  .qarovia-ai-floating-btn,
+  #qaroviaAIButton {
     bottom: 24px !important;
     right: 28px !important;
     height: 48px !important;
     padding: 7px 18px 7px 7px !important;
     font-size: 13.5px !important;
   }
-  .carepath-ai-floating-btn .ai-btn-img,
-  #carepathAIButton img,
-  #carepathAIButton .ai-btn-img {
+  .qarovia-ai-floating-btn .ai-btn-img,
+  #qaroviaAIButton img,
+  #qaroviaAIButton .ai-btn-img {
     width: 32px !important;
     height: 32px !important;
     min-width: 32px !important;
     min-height: 32px !important;
   }
-  .carepath-ai-floating-btn.ai-btn-collapsed,
-  #carepathAIButton.ai-btn-collapsed {
+  .qarovia-ai-floating-btn.ai-btn-collapsed,
+  #qaroviaAIButton.ai-btn-collapsed {
     width: 48px !important;
     height: 48px !important;
     padding: 7px !important;
@@ -1007,9 +1007,9 @@ select:focus-visible {
 
 
 
-/* CarePath AI chat window */
+/* Q-Arovia AI chat window */
 
-.carepath-ai-chat {
+.qarovia-ai-chat {
   position: fixed;
   right: 24px;
   bottom: 100px;
@@ -1028,7 +1028,7 @@ select:focus-visible {
   flex-direction: column;
 }
 
-.carepath-ai-header {
+.qarovia-ai-header {
   background: #0b5ed7;
   color: white;
   padding: 15px 16px;
@@ -1038,19 +1038,19 @@ select:focus-visible {
   align-items: center;
 }
 
-.carepath-ai-header strong {
+.qarovia-ai-header strong {
   display: block;
   font-size: 16px;
 }
 
-.carepath-ai-header span {
+.qarovia-ai-header span {
   display: block;
   margin-top: 3px;
   font-size: 11px;
   opacity: 0.85;
 }
 
-#carepathAIClose {
+#qaroviaAIClose {
   border: none;
   background: transparent;
   color: white;
@@ -1058,14 +1058,14 @@ select:focus-visible {
   cursor: pointer;
 }
 
-.carepath-ai-messages {
+.qarovia-ai-messages {
   flex: 1;
   padding: 16px;
   overflow-y: auto;
   background: #f5f8fc;
 }
 
-.carepath-ai-message {
+.qarovia-ai-message {
   max-width: 85%;
   padding: 11px 13px;
 
@@ -1080,7 +1080,7 @@ select:focus-visible {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
-.carepath-ai-input-area {
+.qarovia-ai-input-area {
   display: flex;
   gap: 8px;
 
@@ -1090,7 +1090,7 @@ select:focus-visible {
   border-top: 1px solid #e3e8ef;
 }
 
-#carepathAIInput {
+#qaroviaAIInput {
   flex: 1;
   min-width: 0;
 
@@ -1104,11 +1104,11 @@ select:focus-visible {
   font-size: 13px;
 }
 
-#carepathAIInput:focus {
+#qaroviaAIInput:focus {
   border-color: #0b5ed7;
 }
 
-#carepathAISend {
+#qaroviaAISend {
   width: 40px;
   height: 40px;
 
@@ -1124,7 +1124,7 @@ select:focus-visible {
   font-size: 17px;
 }
 
-#carepathAISend:hover {
+#qaroviaAISend:hover {
   background: #084db2;
 }
 
@@ -1133,9 +1133,9 @@ select:focus-visible {
 
 @media (max-width: 480px) {
 
-  /* carepathAIButton handled universally above */
+  /* qaroviaAIButton handled universally above */
 
-  .carepath-ai-chat {
+  .qarovia-ai-chat {
     right: 12px;
     left: 12px;
     bottom: 88px;
@@ -1330,7 +1330,7 @@ select:focus-visible {
 
 
 
-/* CarePath AI Voice Animations & Speaker Styles */
+/* Q-Arovia AI Voice Animations & Speaker Styles */
 @keyframes cpVoicePulse {
   0% { transform: scale(0.96); box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.7); }
   70% { transform: scale(1.06); box-shadow: 0 0 0 16px rgba(56, 189, 248, 0); }

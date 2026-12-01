@@ -1,5 +1,5 @@
 /* ======================================================
-   CarePath- GLOBAL RESET
+   Q-AROVIA - GLOBAL RESET
 ====================================================== */
 
 * {
@@ -1556,7 +1556,7 @@ table button {
 }
 
 /* ======================================================
-   UNIVERSAL MOBILE BOTTOM NAVIGATION DOCK (CAREPATH PWA)
+   UNIVERSAL MOBILE BOTTOM NAVIGATION DOCK (Q-AROVIA PWA)
 ====================================================== */
 .mobile-bottom-dock {
     position: fixed;

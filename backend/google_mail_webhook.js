@@ -18,7 +18,7 @@
  * 6. Set Description: "Q-Arovia Email Dispatcher"
  * 7. Set "Execute as": "Me (qaroviahealthcare@gmail.com)"
  * 8. Set "Who has access": "Anyone"  <-- IMPORTANT!
- * 9. Click "Deploy" -> "Authorize access" -> choose your account -> Advanced -> "Go to CarePath Email Dispatcher (unsafe)" -> Allow.
+ * 9. Click "Deploy" -> "Authorize access" -> choose your account -> Advanced -> "Go to Q-Arovia Email Dispatcher (unsafe)" -> Allow.
  * 10. Copy the Web app URL (looks like: https://script.google.com/macros/s/AKfycb.../exec).
  * 11. Add it to Render Environment Variables as:
  *     Key: GMAIL_WEBHOOK_URL
