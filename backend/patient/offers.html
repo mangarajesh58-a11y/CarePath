@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#0284c7">
+    <title>Offers, Coupons &amp; Savings - Q-Arovia</title>
+    <link rel="icon" type="image/png" href="qarovia-ai-small.png">
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #f8fafc;
+            color: #0f172a;
+            margin: 0;
+            padding-bottom: 84px;
+        }
+        .p-header {
+            position: sticky;
+            top: 0;
+            z-index: 40;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid #e2e8f0;
+            padding: 12px 16px;
+        }
+        .p-header-inner {
+            max-width: 960px;
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .container {
+            max-width: 960px;
+            margin: 0 auto;
+            padding: 16px;
+        }
+        .hero-savings {
+            background: linear-gradient(135deg, #0284c7 0%, #7c3aed 100%);
+            color: #fff;
+            border-radius: 18px;
+            padding: 20px;
+            margin-bottom: 18px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            box-shadow: 0 10px 24px rgba(2, 132, 199, 0.22);
+        }
+        .tabs {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 16px;
+        }
+        .tab-btn {
+            padding: 9px 15px;
+            border-radius: 999px;
+            border: 1.5px solid #cbd5e1;
+            background: #fff;
+            color: #475569;
+            font-weight: 700;
+            font-size: 13px;
+            cursor: pointer;
+        }
+        .tab-btn.active {
+            background: #0284c7;
+            color: #fff;
+            border-color: #0284c7;
+        }
+        .offer-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+            gap: 14px;
+        }
+        .offer-card {
+            background: #fff;
+            border: 1.5px solid #e2e8f0;
+            border-radius: 16px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+        }
+        .coupon-code-box {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: #eff6ff;
+            border: 1.5px dashed #0284c7;
+            color: #0369a1;
+            font-weight: 800;
+            font-size: 14px;
+            padding: 6px 12px;
+            border-radius: 9px;
+            letter-spacing: 0.6px;
+        }
+        .btn-apply {
+            background: #0284c7;
+            color: #fff;
+            border: none;
+            padding: 9px 14px;
+            border-radius: 9px;
+            font-weight: 700;
+            cursor: pointer;
+            font-size: 13px;
+            text-decoration: none;
+            display: inline-block;
+            text-align: center;
+        }
+        .btn-copy {
+            background: #f1f5f9;
+            color: #0f172a;
+            border: 1px solid #cbd5e1;
+            padding: 8px 12px;
+            border-radius: 9px;
+            font-weight: 700;
+            cursor: pointer;
+            font-size: 12.5px;
+        }
+        .pill {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 800;
+        }
+        .mobile-bottom-dock {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: rgba(255,255,255,0.96);
+            backdrop-filter: blur(12px);
+            border-top: 1px solid #e2e8f0;
+            display: flex;
+            justify-content: space-around;
+            padding: 8px 6px calc(8px + env(safe-area-inset-bottom, 0px));
+            z-index: 50;
+        }
+        .dock-item {
+            text-decoration: none;
+            color: #64748b;
+            font-size: 11px;
+            font-weight: 700;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+        }
+        .dock-item.active { color: #0284c7; }
+        .dock-icon { font-size: 18px; }
+    </style>
+</head>
+
+<body>
+<header class="p-header">
+    <div class="p-header-inner">
+        <div style="display:flex; align-items:center; gap:10px;">
+            <a href="dashboard.html" style="text-decoration:none; font-size:20px; color:#0f172a; font-weight:800;">←</a>
+            <img src="qarovia-ai-small.png" alt="Q-Arovia" style="width:32px; height:32px; border-radius:8px;">
+            <div>
+                <div style="font-weight:800; font-size:16px;">Q-Arovia Offers &amp; Coupons</div>
+                <div style="font-size:11.5px; color:#64748b;">Exclusive OPD Consultation Discounts</div>
+            </div>
+        </div>
+        <a href="doctor.html" class="btn-apply" style="font-size:12px; padding:8px 12px;">Book OPD</a>
+    </div>
+</header>
+
+<div class="container">
+    <div id="patToast" style="display:none; padding:10px 14px; border-radius:10px; margin-bottom:12px; font-weight:700; font-size:13px;"></div>
+
+    <div class="hero-savings">
+        <div>
+            <div style="font-size:12px; text-transform:uppercase; font-weight:700; opacity:0.85;">Total OPD Savings Unlocked</div>
+            <div style="font-size:30px; font-weight:900; margin-top:4px;" id="patTotalSaved">₹0.00</div>
+            <div style="font-size:12.5px; opacity:0.9; margin-top:2px;" id="patUsedCount">0 coupons redeemed on Q-Arovia</div>
+        </div>
+        <a href="doctor.html" style="background:#fff; color:#0284c7; padding:10px 16px; border-radius:10px; font-weight:800; font-size:13px; text-decoration:none;">Browse Doctors →</a>
+    </div>
+
+    <div class="tabs">
+        <button type="button" class="tab-btn active" data-tab="available" onclick="switchPatTab('available')">🎁 Available Offers</button>
+        <button type="button" class="tab-btn" data-tab="used" onclick="switchPatTab('used')">✓ Used Coupons</button>
+        <button type="button" class="tab-btn" data-tab="expired" onclick="switchPatTab('expired')">⌛ Expired Offers</button>
+        <button type="button" class="tab-btn" data-tab="savings" onclick="switchPatTab('savings')">🔔 Savings History</button>
+    </div>
+
+    <div id="tabContent">Loading live offers...</div>
+</div>
+
+<nav class="mobile-bottom-dock" aria-label="Mobile Navigation">
+    <a href="dashboard.html" class="dock-item"><span class="dock-icon">🏥</span><span>Hospitals</span></a>
+    <a href="doctor.html" class="dock-item"><span class="dock-icon">🩺</span><span>Doctors</span></a>
+    <a href="offers.html" class="dock-item active"><span class="dock-icon">🎁</span><span>Offers</span></a>
+    <a href="my-tokens.html" class="dock-item"><span class="dock-icon">🎟️</span><span>Tokens</span></a>
+    <a href="profile.html" class="dock-item"><span class="dock-icon">👤</span><span>Profile</span></a>
+</nav>
+
+<script>
+const API = localStorage.getItem('qarovia_api') || 'https://carepath-3q9q.onrender.com';
+const escP = (v) => String(v ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+const inrP = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+let accountData = null;
+let publicOffers = [];
+let activeTab = 'available';
+
+function patToken() {
+    return localStorage.getItem('patientToken') || localStorage.getItem('token') || '';
+}
+
+function showPatToast(msg) {
+    const el = document.getElementById('patToast');
+    el.style.display = 'block';
+    el.style.background = '#dcfce7';
+    el.style.color = '#166534';
+    el.textContent = msg;
+    setTimeout(() => { el.style.display = 'none'; }, 3500);
+}
+
+function copyCoupon(code) {
+    localStorage.setItem('pendingCouponCode', code);
+    if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
+    showPatToast(`Coupon ${code} copied & saved for checkout!`);
+}
+
+function useOfferToBook(code, hospitalId, doctorId) {
+    localStorage.setItem('pendingCouponCode', code);
+    let target = `doctor.html?coupon=${encodeURIComponent(code)}`;
+    if (hospitalId) target += `&hospital_id=${encodeURIComponent(hospitalId)}`;
+    if (doctorId) target = `token.html?doctor_id=${encodeURIComponent(doctorId)}&hospital_id=${encodeURIComponent(hospitalId || '')}&coupon=${encodeURIComponent(code)}`;
+    window.location.href = target;
+}
+
+function switchPatTab(t) {
+    activeTab = t;
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+    renderTab();
+}
+
+function renderTab() {
+    const wrap = document.getElementById('tabContent');
+    if (activeTab === 'available') {
+        const list = (accountData && accountData.available_offers) ? accountData.available_offers : publicOffers;
+        if (!list || !list.length) {
+            wrap.innerHTML = '<div style="text-align:center; padding:32px; background:#fff; border-radius:14px; border:1px solid #e2e8f0; color:#64748b;">No active promotional offers right now. Check back soon!</div>';
+            return;
+        }
+        wrap.innerHTML = `<div class="offer-grid">${list.map(o => `
+            <div class="offer-card">
+                <div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:8px;">
+                        <span class="coupon-code-box">${escP(o.code)}</span>
+                        <span class="pill" style="background:${o.funding_model==='hospital'?'#fef3c7':o.funding_model==='bank'?'#dcfce7':'#f3e8ff'}; color:#1e293b;">${escP(o.funding_model === 'platform' ? 'Q-AROVIA OFFER' : o.funding_model === 'bank' ? 'BANK OFFER' : o.funding_model.toUpperCase())}</span>
+                    </div>
+                    <h3 style="margin:4px 0 6px; font-size:16px;">${escP(o.title)}</h3>
+                    <p style="font-size:12.5px; color:#475569; margin:0 0 10px;">${escP(o.description || '')}</p>
+                    <div style="font-size:12px; color:#334155; display:grid; gap:3px; margin-bottom:12px;">
+                        <div><b>Savings:</b> ${o.discount_type === 'percentage' ? `${o.discount_value}% Off${o.max_discount_amount ? ` (up to ₹${o.max_discount_amount})` : ''}` : `Flat ₹${o.discount_value} Off`}</div>
+                        <div><b>Scope:</b> ${o.target_hospital_name ? escP(o.target_hospital_name) : 'All Partner Hospitals'}${o.target_doctor_name ? ` • Dr. ${escP(o.target_doctor_name)}` : ''}</div>
+                        ${o.min_consultation_amount > 0 ? `<div><b>Min Fee:</b> ${inrP(o.min_consultation_amount)}</div>` : ''}
+                        ${o.ends_at ? `<div><b>Valid Till:</b> ${new Date(o.ends_at).toLocaleDateString('en-IN')}</div>` : ''}
+                    </div>
+                </div>
+                <div style="display:flex; gap:8px;">
+                    <button type="button" class="btn-copy" onclick="copyCoupon('${escP(o.code)}')">Copy</button>
+                    <button type="button" class="btn-apply" style="flex:1;" onclick="useOfferToBook('${escP(o.code)}', ${o.target_hospital_id || 'null'}, ${o.target_doctor_id || 'null'})">Use at Checkout →</button>
+                </div>
+            </div>
+        `).join('')}</div>`;
+    } else if (activeTab === 'used') {
+        const list = accountData ? (accountData.used_coupons || []) : [];
+        if (!patToken()) { wrap.innerHTML = '<div class="offer-card">Sign in on <a href="index.html">Home</a> to view your coupon redemption history.</div>'; return; }
+        wrap.innerHTML = list.length ? `<div class="offer-grid">${list.map(r => `
+            <div class="offer-card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                    <b>${escP(r.coupon_code)}</b>
+                    <span class="pill" style="background:${r.status==='CONFIRMED'?'#dcfce7':r.status==='REFUNDED'?'#fee2e2':'#fef3c7'};">${escP(r.status)}</span>
+                </div>
+                <div style="font-size:12.5px; color:#475569;">${escP(r.hospital_name)}</div>
+                <div style="margin-top:8px; font-size:13px;">Orig Fee: ${inrP(r.original_consultation)} • <b style="color:#16a34a;">Saved: ${inrP(r.total_discount)}</b></div>
+                <div style="font-size:12px; color:#64748b;">Paid: ${inrP(r.final_payable)}</div>
+            </div>
+        `).join('')}</div>` : '<div class="offer-card">You have not redeemed any coupon yet.</div>';
+    } else if (activeTab === 'expired') {
+        const list = accountData ? (accountData.expired_offers || []) : [];
+        wrap.innerHTML = list.length ? `<div class="offer-grid">${list.map(o => `
+            <div class="offer-card" style="opacity:0.7;">
+                <div><b>${escP(o.code)}</b> — ${escP(o.title)}</div>
+                <div style="font-size:12px; color:#64748b; margin-top:6px;">Status: ${escP(o.status)}</div>
+            </div>
+        `).join('')}</div>` : '<div class="offer-card">No expired offers to display.</div>';
+    } else if (activeTab === 'savings') {
+        const notifs = accountData ? (accountData.notifications || []) : [];
+        wrap.innerHTML = notifs.length ? notifs.map(n => `
+            <div class="offer-card" style="margin-bottom:10px;">
+                <strong>${escP(n.title)}</strong>
+                <div style="font-size:12.5px; color:#475569; margin-top:4px;">${escP(n.message)}</div>
+            </div>
+        `).join('') : '<div class="offer-card">Your savings alerts will appear here after redeeming offers.</div>';
+    }
+}
+
+async function initOffersPage() {
+    const tok = patToken();
+    try {
+        if (tok) {
+            const res = await fetch(`${API}/patient/offers/account`, { headers: { Authorization: `Bearer ${tok}` } });
+            if (res.ok) {
+                accountData = await res.json();
+                document.getElementById('patTotalSaved').textContent = inrP(accountData.total_saved);
+                document.getElementById('patUsedCount').textContent = `${accountData.used_count || 0} coupons redeemed on Q-Arovia`;
+            }
+        }
+        const pubRes = await fetch(`${API}/offers/available`);
+        if (pubRes.ok) {
+            const d = await pubRes.json();
+            publicOffers = d.offers || [];
+        }
+    } catch (_) {}
+    renderTab();
+}
+
+document.addEventListener('DOMContentLoaded', initOffersPage);
+</script>
+</body>
+</html>

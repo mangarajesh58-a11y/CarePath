@@ -119,6 +119,15 @@ from models import (
     MedicalDocument,
     UserSession,
     DistributedWSEvent,
+    Offer,
+    OfferCampaign,
+    OfferFunding,
+    SponsorshipRecord,
+    OfferUsageLimit,
+    OfferRedemption,
+    DiscountLedger,
+    OfferApprovalHistory,
+    OfferNotification,
 )
 from fee_service import (
     calculate_dynamic_fees,
@@ -126,6 +135,15 @@ from fee_service import (
     to_decimal,
     FeeCalculationResult,
 )
+from offer_service import (
+    reserve_offer_redemption,
+    confirm_offer_redemption,
+    release_offer_redemption,
+    refund_offer_redemption,
+    q_dec,
+    TWOPLACES,
+)
+from offer_routes import build_offer_router
 from fastapi.responses import FileResponse, Response, JSONResponse
 
 import mimetypes
@@ -4331,6 +4349,8 @@ class CreateOrderRequest(BaseModel):
     department: str
     doctor: str
     appointment_date: Optional[date] = None
+    coupon_code: Optional[str] = None
+    idempotency_key: Optional[str] = None
 
 
 class PaymentAccountRequest(BaseModel):
@@ -4847,6 +4867,15 @@ def token_to_dict(token):
         "commission_percentage": float(token.commission_percentage) if getattr(token, "commission_percentage", None) is not None else 0.0,
         "commission_amount": float(token.commission_amount) if getattr(token, "commission_amount", None) is not None else 0.0,
         "hospital_amount": float(token.hospital_amount) if getattr(token, "hospital_amount", None) is not None else float(getattr(token, "token_fee", 0) or 0),
+        "offer_id": getattr(token, "offer_id", None),
+        "coupon_code": getattr(token, "coupon_code", None),
+        "original_consultation_fee": float(token.original_consultation_fee) if getattr(token, "original_consultation_fee", None) is not None else float(getattr(token, "token_fee", 0) or 0),
+        "hospital_discount": float(token.hospital_discount) if getattr(token, "hospital_discount", None) is not None else 0.0,
+        "platform_discount": float(token.platform_discount) if getattr(token, "platform_discount", None) is not None else 0.0,
+        "bank_discount": float(token.bank_discount) if getattr(token, "bank_discount", None) is not None else 0.0,
+        "total_discount": float(token.total_discount) if getattr(token, "total_discount", None) is not None else 0.0,
+        "commission_basis": getattr(token, "commission_basis", None) or "consultation_fee",
+        "final_amount": float(token.final_amount) if getattr(token, "final_amount", None) is not None else float(getattr(token, "total_amount", 0) or 0),
     }
 
 
@@ -8050,20 +8079,142 @@ def create_cashfree_order(
     raw_doc_fee = getattr(doctor, "token_fee", None)
     doctor_token_fee = int(raw_doc_fee) if (raw_doc_fee is not None and raw_doc_fee >= 0) else 0
     platform_fee = get_current_platform_fee(db)
-    total_amount = doctor_token_fee + platform_fee
+    base_total_amount = doctor_token_fee + platform_fee
 
-    if total_amount <= 0:
+    if base_total_amount <= 0:
         raise HTTPException(status_code=400, detail="Invalid payment amount")
 
     order_id = f"qarovia_{hospital.id}_{secrets.token_hex(8)}"
+
+    reserved_red = None
+    offer_fin = None
+    total_amount_dec = Decimal(str(base_total_amount)).quantize(TWOPLACES)
+    coupon_input = (getattr(data, "coupon_code", None) or "").strip().upper()
+    if coupon_input:
+        comm_pct = Decimal(str(get_current_commission_percentage(db)))
+        try:
+            reserved_red, offer_fin = reserve_offer_redemption(
+                db=db,
+                coupon_code=coupon_input,
+                patient_id=patient.id,
+                hospital_id=hospital.id,
+                doctor_id=doctor.id,
+                original_consultation=Decimal(str(doctor_token_fee)),
+                platform_fee=Decimal(str(platform_fee)),
+                commission_percentage=comm_pct,
+                cashfree_order_id=order_id,
+                idempotency_key=getattr(data, "idempotency_key", None),
+            )
+            db.commit()
+            total_amount_dec = offer_fin["final_payable_amount"]
+            if reserved_red.cashfree_order_id:
+                order_id = reserved_red.cashfree_order_id
+        except ValueError as err:
+            db.rollback()
+            raise HTTPException(status_code=400, detail=str(err))
+
+    # Zero-rupee checkout bypass when a 100%-discount offer reduces total payable to ₹0.00
+    if total_amount_dec <= Decimal("0.00") and reserved_red is not None:
+        existing_zero = db.query(Token).filter(Token.cashfree_order_id == order_id).first()
+        if existing_zero:
+            return {
+                "success": True,
+                "zero_payment": True,
+                "order_id": order_id,
+                "amount": 0,
+                "currency": "INR",
+                "total_amount": 0.0,
+                "token": token_to_dict(existing_zero),
+            }
+        next_tok_num = allocate_token_number(
+            db=db,
+            hospital_id=hospital.id,
+            department=doctor.department,
+            doctor=doctor.name,
+            appointment_date=target_appt_date,
+            doctor_id=doctor.id,
+        )
+        zero_tok = Token(
+            patient_id=patient.id,
+            patient_name=(getattr(data, "patient_name", None) or patient.full_name or "Patient").strip(),
+            patient_email=(getattr(data, "patient_email", None) or patient.email),
+            patient_phone=(getattr(data, "patient_phone", None) or getattr(patient, "phone", None)),
+            booking_for=(getattr(data, "booking_for", None) or "self").strip().lower(),
+            patient_age=getattr(data, "patient_age", None),
+            patient_gender=(getattr(data, "patient_gender", None) or "").strip() or None,
+            hospital=hospital.name,
+            hospital_id=hospital.id,
+            doctor_id=doctor.id,
+            department=doctor.department,
+            doctor=doctor.name,
+            room_number=doctor.room_number,
+            token_number=next_tok_num,
+            appointment_date=target_appt_date,
+            platform=PLATFORM_NAME,
+            booking_type="ONLINE",
+            token_fee=0,
+            platform_fee=int(platform_fee),
+            total_amount=0,
+            hospital_token_fee=Decimal("0.00"),
+            final_amount=Decimal("0.00"),
+            payment_status="paid",
+            cashfree_order_id=order_id,
+            cashfree_payment_id=f"zero_{order_id}",
+            status="waiting",
+        )
+        db.add(zero_tok)
+        db.flush()
+        confirm_offer_redemption(db, order_id, zero_tok)
+        db.commit()
+        db.refresh(zero_tok)
+        return {
+            "success": True,
+            "zero_payment": True,
+            "order_id": order_id,
+            "amount": 0,
+            "currency": "INR",
+            "token_fee": 0,
+            "platform_fee": platform_fee,
+            "total_amount": 0.0,
+            "original_consultation_fee": float(doctor_token_fee),
+            "coupon_code": reserved_red.coupon_code,
+            "hospital_discount": float(reserved_red.hospital_discount or 0),
+            "platform_discount": float(reserved_red.platform_discount or 0),
+            "bank_discount": float(reserved_red.bank_discount or 0),
+            "total_discount": float(reserved_red.total_discount or 0),
+            "redemption_id": reserved_red.id,
+            "token": token_to_dict(zero_tok),
+        }
+
+    total_amount = float(total_amount_dec)
 
     # Format customer phone (needs 10 valid digits for Cashfree production)
     raw_phone = "".join([c for c in str(getattr(patient, "phone", "") or "9999999999") if c.isdigit()])
     clean_cust_phone = raw_phone[-10:] if len(raw_phone) >= 10 else "9999999999"
 
+    order_tags_dict = {
+        "hospital_id": str(hospital.id),
+        "doctor_id": str(doctor.id),
+        "token_fee": str(doctor_token_fee),
+        "platform_fee": str(platform_fee),
+        "total_amount": str(total_amount_dec),
+    }
+    if reserved_red and offer_fin:
+        order_tags_dict.update({
+            "offer_id": str(reserved_red.offer_id),
+            "redemption_id": str(reserved_red.id),
+            "coupon_code": reserved_red.coupon_code,
+            "original_consultation_fee": str(offer_fin["original_consultation_amount"]),
+            "hospital_discount": str(offer_fin["hospital_discount"]),
+            "platform_discount": str(offer_fin["platform_discount"]),
+            "bank_discount": str(offer_fin["bank_discount"]),
+            "total_discount": str(offer_fin["total_discount"]),
+            "payable_consultation_amount": str(offer_fin["payable_consultation_amount"]),
+        })
+
     payload = {
         "order_id": order_id,
-        "order_amount": float(total_amount),
+        "order_amount": total_amount,
         "order_currency": "INR",
         "customer_details": {
             "customer_id": str(patient.id),
@@ -8078,27 +8229,26 @@ def create_cashfree_order(
             )
         },
         "order_note": f"Q-Arovia Token - {hospital.name[:35]} (Dr. {doctor.name[:25]})",
-        "order_tags": {
-            "hospital_id": str(hospital.id),
-            "doctor_id": str(doctor.id),
-            "token_fee": str(doctor_token_fee),
-            "platform_fee": str(platform_fee),
-            "total_amount": str(total_amount),
-        }
+        "order_tags": order_tags_dict,
     }
 
     # ------------------------------------------------------------
     # AUTOMATIC PAYMENT SPLIT (Cashfree Easy Split)
-    # - Hospital Share: Token Fee (e.g. ₹200) -> Transferred to Hospital's vendor bank/UPI account
-    # - App Developer Share: Platform Convenience Fee (e.g. ₹10) -> Retained in Primary Merchant account
+    # - Hospital Share respects net payable & commission basis; never exceeds order_amount - platform_fee
     # ------------------------------------------------------------
     if hospital.cashfree_vendor_id and doctor_token_fee > 0:
-        payload["order_splits"] = [
-            {
-                "vendor_id": hospital.cashfree_vendor_id,
-                "amount": float(doctor_token_fee),
-            }
-        ]
+        max_split_available = max(Decimal("0.00"), total_amount_dec - Decimal(str(platform_fee)))
+        if reserved_red and offer_fin:
+            split_amt = min(offer_fin["payable_consultation_amount"], max_split_available)
+        else:
+            split_amt = Decimal(str(doctor_token_fee))
+        if split_amt > Decimal("0.00"):
+            payload["order_splits"] = [
+                {
+                    "vendor_id": hospital.cashfree_vendor_id,
+                    "amount": float(split_amt),
+                }
+            ]
 
     headers = {
         "Content-Type": "application/json",
@@ -8107,6 +8257,14 @@ def create_cashfree_order(
         "x-api-version": CASHFREE_API_VERSION,
         "x-idempotency-key": str(uuid.uuid4()),
     }
+
+    def _release_reserved_on_gateway_failure(reason_msg: str):
+        if reserved_red:
+            try:
+                release_offer_redemption(db, redemption_id=reserved_red.id, reason=reason_msg)
+                db.commit()
+            except Exception:
+                db.rollback()
 
     try:
         response = requests.post(
@@ -8132,6 +8290,7 @@ def create_cashfree_order(
 
         if response.status_code not in (200, 201):
             logging.error("Cashfree order error: %s %s", response.status_code, response.text)
+            _release_reserved_on_gateway_failure(f"Cashfree error {response.status_code}")
             err_msg = "Cashfree could not create the payment order."
             try:
                 err_data = response.json()
@@ -8150,11 +8309,18 @@ def create_cashfree_order(
             "success": True,
             "order_id": order.get("order_id", order_id),
             "payment_session_id": order.get("payment_session_id"),
-            "amount": int(total_amount * 100),
+            "amount": int(round(total_amount * 100)),
             "currency": "INR",
-            "token_fee": doctor_token_fee,
+            "token_fee": float(offer_fin["payable_consultation_amount"]) if offer_fin else doctor_token_fee,
+            "original_consultation_fee": float(doctor_token_fee),
             "platform_fee": platform_fee,
             "total_amount": total_amount,
+            "coupon_code": reserved_red.coupon_code if reserved_red else None,
+            "redemption_id": reserved_red.id if reserved_red else None,
+            "hospital_discount": float(offer_fin["hospital_discount"]) if offer_fin else 0.0,
+            "platform_discount": float(offer_fin["platform_discount"]) if offer_fin else 0.0,
+            "bank_discount": float(offer_fin["bank_discount"]) if offer_fin else 0.0,
+            "total_discount": float(offer_fin["total_discount"]) if offer_fin else 0.0,
             "hospital_id": hospital.id,
             "cashfree_mode": CASHFREE_ENV,
             "is_split": bool(payload.get("order_splits")),
@@ -8164,18 +8330,21 @@ def create_cashfree_order(
         raise
     except requests.exceptions.Timeout:
         logging.error("Cashfree order request timed out.")
+        _release_reserved_on_gateway_failure("Cashfree order timeout")
         raise HTTPException(
             status_code=504,
             detail="Cashfree Payment Gateway: Request timed out. Please try again.",
         )
     except requests.exceptions.RequestException as req_err:
         logging.error("Cashfree network connection error: %s", str(req_err))
+        _release_reserved_on_gateway_failure("Cashfree connection error")
         raise HTTPException(
             status_code=502,
             detail="Unable to connect to Cashfree payment gateway. Please check your network or try again.",
         )
     except Exception as error:
         logging.error("Cashfree order error: %s", str(error), exc_info=True)
+        _release_reserved_on_gateway_failure("Cashfree unexpected error")
         raise HTTPException(
             status_code=502,
             detail="Unable to connect to Cashfree payment gateway.",
@@ -8202,6 +8371,12 @@ def execute_cashfree_refund(db: Session, token: Token, reason: str) -> dict:
     if not token.cashfree_order_id or (token.total_amount or 0) <= 0:
         token.payment_status = "refunded"
         token.notes = (token.notes or "") + f" [Refund recorded: Free/Counter consultation, Reason: {reason}]"
+        refund_offer_redemption(
+            db,
+            token,
+            q_dec(token.final_amount if token.final_amount is not None else token.total_amount or 0),
+            reason,
+        )
         db.commit()
         return {"success": True, "status": "refunded", "mode": "counter_free"}
 
@@ -8213,7 +8388,7 @@ def execute_cashfree_refund(db: Session, token: Token, reason: str) -> dict:
         return {"success": False, "error": "Gateway credentials missing"}
 
     refund_id = f"ref_{token.id}_{secrets.token_hex(4)}"
-    refund_amount = float(token.total_amount or 0)
+    refund_amount = float(token.final_amount if getattr(token, "final_amount", None) is not None else (token.total_amount or 0))
 
     headers = {
         "x-client-id": CASHFREE_CLIENT_ID,
@@ -8245,6 +8420,12 @@ def execute_cashfree_refund(db: Session, token: Token, reason: str) -> dict:
                 token.payment_status = "refund_pending"
                 
             token.notes = (token.notes or "") + f" [Cashfree Refund: {cf_refund_status}, ID: {cf_refund_id}, Reason: {reason}]"
+            refund_offer_redemption(
+                db,
+                token,
+                q_dec(refund_amount),
+                f"Cashfree Refund ({cf_refund_status}): {reason}",
+            )
             db.commit()
             return {"success": True, "status": token.payment_status, "cf_refund_id": cf_refund_id, "data": data}
         else:
@@ -8356,6 +8537,12 @@ async def cashfree_payment_webhook(
             if token:
                 if refund_status == "SUCCESS":
                     token.payment_status = "refunded"
+                    refund_offer_redemption(
+                        db,
+                        token,
+                        q_dec(refund_data.get("refund_amount") or token.final_amount or token.total_amount or 0),
+                        f"Cashfree webhook refund {cf_refund_id or ''}",
+                    )
                 elif refund_status == "FAILED":
                     token.payment_status = "refund_failed"
                 token.notes = (token.notes or "") + f" [Webhook Refund: {refund_status}, ID: {cf_refund_id or 'N/A'}]"
@@ -8419,21 +8606,30 @@ async def cashfree_payment_webhook(
         return {"status": "resolution_failed", "order_id": order_id}
 
     target_date = get_ist_today()
-    token_fee = int(round(float(order_tags.get("token_fee", 0) or 0)))
+    reserved_red = db.query(OfferRedemption).filter(OfferRedemption.cashfree_order_id == order_id).first()
+
+    raw_doc_fee = int(round(float(order_tags.get("original_consultation_fee") or order_tags.get("token_fee", 0) or 0)))
     platform_fee = int(round(float(order_tags.get("platform_fee", 10) or 10)))
-    total_amount = int(round(float(order_tags.get("total_amount", token_fee + platform_fee) or (token_fee + platform_fee))))
+
+    if reserved_red:
+        token_fee = int(round(float(reserved_red.payable_consultation_amount or 0)))
+        total_amount = int(round(float(reserved_red.final_payable_amount or 0)))
+        comm_pct = float(reserved_red.commission_percentage or 0)
+        comm_amount = float(reserved_red.commission_amount or 0)
+        hosp_amount = float(reserved_red.hospital_settlement_amount or 0)
+    else:
+        token_fee = raw_doc_fee
+        total_amount = int(round(float(order_tags.get("total_amount", token_fee + platform_fee) or (token_fee + platform_fee))))
+        comm_pct = get_current_commission_percentage(db)
+        comm_split = calculate_commission(
+            eligible_booking_amount=token_fee,
+            commission_percentage=comm_pct,
+            is_eligible=True,
+        )
+        comm_amount = comm_split["commission_amount"]
+        hosp_amount = comm_split["hospital_amount"]
 
     allocated_num = allocate_token_number(db, hospital.id, doctor.department, doctor.name, target_date, doctor.id)
-
-    comm_pct = get_current_commission_percentage(db)
-    comm_split = calculate_commission(
-        eligible_booking_amount=token_fee,
-        commission_percentage=comm_pct,
-        is_eligible=True,
-    )
-    comm_amount = comm_split["commission_amount"]
-    hosp_amount = comm_split["hospital_amount"]
-
     cf_payment_id = payment_data.get("cf_payment_id") or f"cf_wh_{secrets.token_hex(6)}"
 
     new_token = Token(
@@ -8455,6 +8651,8 @@ async def cashfree_payment_webhook(
         token_fee=token_fee,
         platform_fee=platform_fee,
         total_amount=total_amount,
+        hospital_token_fee=reserved_red.payable_consultation_amount if reserved_red else Decimal(str(token_fee)),
+        final_amount=reserved_red.final_payable_amount if reserved_red else Decimal(str(total_amount)),
         payment_status="paid",
         commission_percentage=comm_pct,
         commission_amount=comm_amount,
@@ -8466,6 +8664,9 @@ async def cashfree_payment_webhook(
     )
     try:
         db.add(new_token)
+        db.flush()
+        if reserved_red:
+            confirm_offer_redemption(db, order_id, new_token)
         db.commit()
         db.refresh(new_token)
     except IntegrityError:
@@ -8849,6 +9050,13 @@ def create_token(
         order = order_response.json()
 
         if order.get("order_status") != "PAID":
+            cf_stat = str(order.get("order_status") or "").upper()
+            if cf_stat in ("EXPIRED", "TERMINATED", "CANCELLED"):
+                try:
+                    release_offer_redemption(db, cashfree_order_id=order_id, reason=f"Cashfree order {cf_stat}")
+                    db.commit()
+                except Exception:
+                    db.rollback()
             raise HTTPException(status_code=400, detail="Payment is not confirmed as paid.")
 
         customer_details = order.get("customer_details") or {}
@@ -8994,23 +9202,33 @@ def create_token(
     canonical_dept = doctor.department
 
     raw_doc_fee = getattr(doctor, "token_fee", None)
-    token_fee = int(round(float(raw_doc_fee))) if (raw_doc_fee is not None and raw_doc_fee >= 0) else 0
+    orig_token_fee = int(round(float(raw_doc_fee))) if (raw_doc_fee is not None and raw_doc_fee >= 0) else 0
     platform_fee = int(round(float(get_current_platform_fee(db))))
-    total_amount = token_fee + platform_fee
+    base_total_amount = orig_token_fee + platform_fee
+
+    reserved_red = db.query(OfferRedemption).filter(OfferRedemption.cashfree_order_id == order_id).first()
+    if reserved_red:
+        expected_payable = float(reserved_red.final_payable_amount or 0)
+        token_fee = int(round(float(reserved_red.payable_consultation_amount or 0)))
+        total_amount = int(round(expected_payable))
+    else:
+        expected_payable = float(base_total_amount)
+        token_fee = orig_token_fee
+        total_amount = base_total_amount
 
     try:
         order_amount = float(order.get("order_amount", 0))
         payment_amount = float(payment.get("payment_amount", 0))
 
         if (
-            abs(order_amount - float(total_amount)) > 0.01
-            or abs(payment_amount - float(total_amount)) > 0.01
+            abs(order_amount - expected_payable) > 0.01
+            or abs(payment_amount - expected_payable) > 0.01
             or order.get("order_currency") != "INR"
             or payment.get("payment_currency") != "INR"
         ):
             raise HTTPException(
                 status_code=400,
-                detail=f"Payment amount mismatch. Expected ₹{total_amount}, got order ₹{order_amount} and payment ₹{payment_amount}.",
+                detail=f"Payment amount mismatch. Expected ₹{expected_payable}, got order ₹{order_amount} and payment ₹{payment_amount}.",
             )
     except HTTPException:
         raise
@@ -9072,15 +9290,20 @@ def create_token(
         recipient_email = patient.email
         patient_contact_phone = getattr(patient, "phone", None)
 
-    active_commission_pct = get_current_commission_percentage(db)
-    comm_split = calculate_commission(
-        eligible_booking_amount=token_fee,
-        commission_percentage=active_commission_pct,
-        is_eligible=True,
-    )
-    token_commission_pct = comm_split["commission_percentage"]
-    token_commission_amt = comm_split["commission_amount"]
-    token_hospital_amt = comm_split["hospital_amount"]
+    if reserved_red:
+        token_commission_pct = float(reserved_red.commission_percentage or 0)
+        token_commission_amt = float(reserved_red.commission_amount or 0)
+        token_hospital_amt = float(reserved_red.hospital_settlement_amount or 0)
+    else:
+        active_commission_pct = get_current_commission_percentage(db)
+        comm_split = calculate_commission(
+            eligible_booking_amount=token_fee,
+            commission_percentage=active_commission_pct,
+            is_eligible=True,
+        )
+        token_commission_pct = comm_split["commission_percentage"]
+        token_commission_amt = comm_split["commission_amount"]
+        token_hospital_amt = comm_split["hospital_amount"]
 
     token = Token(
         patient_id=patient.id,
@@ -9103,6 +9326,8 @@ def create_token(
         token_fee=int(token_fee),
         platform_fee=int(platform_fee),
         total_amount=int(total_amount),
+        hospital_token_fee=reserved_red.payable_consultation_amount if reserved_red else Decimal(str(token_fee)),
+        final_amount=reserved_red.final_payable_amount if reserved_red else Decimal(str(total_amount)),
         payment_status="paid",
         commission_percentage=token_commission_pct,
         commission_amount=token_commission_amt,
@@ -9114,6 +9339,9 @@ def create_token(
 
     try:
         db.add(token)
+        db.flush()
+        if reserved_red:
+            confirm_offer_redemption(db, order_id, token)
         db.commit()
         db.refresh(token)
     except IntegrityError:
@@ -17918,6 +18146,20 @@ def reject_admin_ad(
         details=f"Admin rejected ad '{ad.title}' for hospital ID {ad.hospital_id}"
     )
     return {"success": True, "message": f"Advertisement '{ad.title}' has been rejected."}
+
+
+app.include_router(
+    build_offer_router(
+        get_db=get_db,
+        require_role=require_role,
+        optional_security=optional_security,
+        decode_access_token=decode_access_token,
+        get_current_platform_fee=get_current_platform_fee,
+        get_current_commission_percentage=get_current_commission_percentage,
+        log_admin_action=log_admin_action,
+        send_qarovia_email=send_qarovia_email,
+    )
+)
 
 
 # ============================================================

@@ -490,10 +490,28 @@
             </div>
         </div>
 
+        <div class="card" id="couponCheckoutCard" style="background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+                <span style="font-size:12px; font-weight:800; color:#0f172a; text-transform:uppercase; letter-spacing:0.4px;">🎁 Apply Promotional Coupon</span>
+                <a href="offers.html" style="font-size:11.5px; font-weight:700; color:#0284c7; text-decoration:none;">Browse All Offers →</a>
+            </div>
+            <div id="eligibleOffersChips" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;"></div>
+            <div style="display:flex; gap:8px; align-items:center;">
+                <input type="text" id="couponCodeInput" placeholder="Enter coupon code (e.g. QARO50)" style="flex:1; min-width:0; padding:9px 11px; border:1.5px solid #cbd5e1; border-radius:8px; font-size:13.5px; text-transform:uppercase; font-weight:700;">
+                <button type="button" id="applyCouponBtn" onclick="applyCheckoutCoupon()" style="padding:9px 14px; background:#0284c7; color:#fff; border:none; border-radius:8px; font-weight:700; font-size:13px; cursor:pointer;">Apply</button>
+                <button type="button" id="removeCouponBtn" onclick="removeCheckoutCoupon()" style="display:none; padding:9px 12px; background:#fee2e2; color:#991b1b; border:none; border-radius:8px; font-weight:700; font-size:13px; cursor:pointer;">Remove</button>
+            </div>
+            <div id="couponStatusMsg" style="font-size:12px; margin-top:6px; font-weight:600; display:none;"></div>
+        </div>
+
         <div class="card fees" id="feesBreakdownCard">
             <div class="row" id="tokenFeeRow">
                 <span class="label" id="tokenFeeLabel">Doctor Token Fee</span>
                 <span class="value" id="doctorTokenFee">₹0.00</span>
+            </div>
+            <div class="row" id="couponDiscountRow" style="display:none; color:#16a34a; font-weight:700;">
+                <span class="label" id="couponDiscountLabel">Coupon Discount</span>
+                <span class="value" id="couponDiscountAmount">-₹0.00</span>
             </div>
             <div class="row" id="platformFeeRow">
                 <span class="label">Q-AROVIA Platform Fee</span>
@@ -557,6 +575,7 @@
             <div class="row"><span class="label">Cashfree Order ID</span><span class="value" id="receiptOrderId">—</span></div>
             <div class="row"><span class="label">Receipt Delivered To</span><span class="value" id="receiptEmailDisplay" style="color: #0284c7; font-weight: 700;">—</span></div>
             <div class="row" id="receiptFeeRow"><span class="label">Doctor Token Fee</span><span class="value" id="receiptDoctorFee">—</span></div>
+            <div class="row" id="receiptDiscountRow" style="display:none; color:#16a34a; font-weight:700;"><span class="label" id="receiptDiscountLabel">Coupon Savings</span><span class="value" id="receiptDiscountAmt">-₹0.00</span></div>
             <div class="row" id="receiptPlatformFeeRow"><span class="label">Q-AROVIA Platform Fee</span><span class="value" id="receiptPlatformFee">—</span></div>
             <div class="row total"><span>Total Paid</span><span class="value" id="receiptTotal">—</span></div>
 
@@ -808,6 +827,8 @@ let doctorTokenFee = null;
 let platformFee = null;
 let totalAmountToPay = null;
 let isFeeVerified = false;
+let appliedCouponCode = null;
+let appliedCouponBreakdown = null;
 
 function isBookingReady() {
     const basicReady = Boolean(
@@ -818,7 +839,7 @@ function isBookingReady() {
         byId("appointmentDate").value &&
         isFeeVerified &&
         typeof totalAmountToPay === "number" &&
-        totalAmountToPay > 0
+        (totalAmountToPay > 0 || (appliedCouponCode && totalAmountToPay >= 0))
     );
     if (!basicReady) return false;
 
@@ -1038,6 +1059,9 @@ async function recalculateDynamicFees() {
 
         safeSetStorage("selectedDoctorTokenFee", String(doctorTokenFee));
         safeSetStorage("selectedTotalAmount", String(totalAmountToPay));
+        setTimeout(() => {
+            if (typeof loadCheckoutAvailableOffers === "function") loadCheckoutAvailableOffers();
+        }, 10);
     } else {
         isFeeVerified = false;
         doctorTokenFee = null;
@@ -1397,6 +1421,117 @@ async function loadHospitalFee() {
     }
 }
 
+function setCouponMsg(msg, ok = true) {
+    const el = byId("couponStatusMsg");
+    if (!el) return;
+    if (!msg) { el.style.display = "none"; return; }
+    el.style.display = "block";
+    el.style.color = ok ? "#166534" : "#b91c1c";
+    el.textContent = msg;
+}
+
+async function loadCheckoutAvailableOffers() {
+    const chipsEl = byId("eligibleOffersChips");
+    if (!chipsEl || !isFeeVerified || doctorTokenFee === null) return;
+    try {
+        const docId = getSelectedDoctorId();
+        const tok = getPatientToken();
+        const headers = tok ? { "Authorization": `Bearer ${tok}` } : {};
+        const qs = new URLSearchParams();
+        if (hospitalId) qs.set("hospital_id", hospitalId);
+        if (docId) qs.set("doctor_id", docId);
+        qs.set("consultation_amount", String(doctorTokenFee));
+        const res = await fetch(`${API}/offers/available?${qs.toString()}`, { headers });
+        if (!res.ok) return;
+        const data = await res.json();
+        const list = (data.offers || []).filter(o => o.is_eligible_for_me !== false);
+        if (list.length) {
+            chipsEl.innerHTML = list.slice(0, 6).map(o =>
+                `<button type="button" onclick="applyCheckoutCoupon('${String(o.code).replace(/'/g, '')}')" style="background:#eff6ff; border:1px dashed #0284c7; color:#0369a1; border-radius:8px; padding:4px 9px; font-size:11.5px; font-weight:800; cursor:pointer;">🎁 ${String(o.code).replace(/</g,'&lt;')} (${o.estimated_discount ? 'Save ₹' + o.estimated_discount : escSafe(o.title)})</button>`
+            ).join("");
+        } else {
+            chipsEl.innerHTML = "";
+        }
+
+        const qp = new URLSearchParams(window.location.search);
+        const autoCode = (qp.get("coupon") || localStorage.getItem("pendingCouponCode") || "").trim().toUpperCase();
+        if (autoCode && !appliedCouponCode && tok) {
+            if (byId("couponCodeInput")) byId("couponCodeInput").value = autoCode;
+            await applyCheckoutCoupon(autoCode, true);
+        }
+    } catch (_) {}
+}
+
+function escSafe(s) {
+    return String(s || "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function applyCheckoutCoupon(codeOverride = null, silent = false) {
+    const input = byId("couponCodeInput");
+    const code = (codeOverride || (input ? input.value : "") || "").trim().toUpperCase();
+    if (!code) {
+        if (!silent) setCouponMsg("Please enter a coupon code.", false);
+        return;
+    }
+    const token = getPatientToken();
+    if (!token) {
+        localStorage.setItem("pendingCouponCode", code);
+        setCouponMsg("Sign in to apply coupon " + code + " cleanly at checkout.", false);
+        return;
+    }
+    try {
+        const res = await fetch(`${API}/patient/offers/apply`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+            body: JSON.stringify({
+                coupon_code: code,
+                hospital_id: hospitalId ? Number(hospitalId) : null,
+                doctor_id: getSelectedDoctorId() ? Number(getSelectedDoctorId()) : null,
+                consultation_amount: Number(doctorTokenFee || 0)
+            })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || "Coupon cannot be applied.");
+        const b = data.breakdown;
+        appliedCouponCode = data.coupon_code;
+        appliedCouponBreakdown = b;
+        if (input) input.value = appliedCouponCode;
+        localStorage.setItem("pendingCouponCode", appliedCouponCode);
+
+        totalAmountToPay = Number(b.final_payable_amount);
+        if (byId("couponDiscountRow")) byId("couponDiscountRow").style.display = "flex";
+        if (byId("couponDiscountLabel")) {
+            const parts = [];
+            if (b.hospital_discount > 0) parts.push(`Hospital ₹${b.hospital_discount}`);
+            if (b.platform_discount > 0) parts.push(`Q-Arovia ₹${b.platform_discount}`);
+            if (b.bank_discount > 0) parts.push(`Bank ₹${b.bank_discount}`);
+            byId("couponDiscountLabel").textContent = `Coupon ${appliedCouponCode} (${parts.join(' + ') || 'Saved'})`;
+        }
+        if (byId("couponDiscountAmount")) byId("couponDiscountAmount").textContent = `-₹${Number(b.total_discount).toFixed(2)}`;
+        if (byId("totalAmount")) byId("totalAmount").textContent = money(totalAmountToPay);
+        if (byId("removeCouponBtn")) byId("removeCouponBtn").style.display = "inline-block";
+        setCouponMsg(`✓ Coupon ${appliedCouponCode} applied! You save ₹${Number(b.total_discount).toFixed(2)}.`, true);
+        refreshButton();
+    } catch (err) {
+        if (!silent) setCouponMsg(err.message, false);
+    }
+}
+
+function removeCheckoutCoupon() {
+    appliedCouponCode = null;
+    appliedCouponBreakdown = null;
+    localStorage.removeItem("pendingCouponCode");
+    if (byId("couponCodeInput")) byId("couponCodeInput").value = "";
+    if (byId("couponDiscountRow")) byId("couponDiscountRow").style.display = "none";
+    if (byId("removeCouponBtn")) byId("removeCouponBtn").style.display = "none";
+    if (doctorTokenFee !== null && platformFee !== null) {
+        totalAmountToPay = doctorTokenFee + platformFee;
+        if (byId("totalAmount")) byId("totalAmount").textContent = money(totalAmountToPay);
+    }
+    setCouponMsg("Coupon removed.", true);
+    refreshButton();
+}
+
 async function createCashfreeOrder() {
     const token = getPatientToken();
     if (!token) {
@@ -1422,7 +1557,8 @@ async function createCashfreeOrder() {
         hospital: getSelectedHospitalName(),
         department: getSelectedDepartment(),
         doctor: getSelectedDoctor(),
-        appointment_date: appointmentDate
+        appointment_date: appointmentDate,
+        coupon_code: appliedCouponCode || null
     };
 
     const response = await fetch(`${API}/payments/create-order`, {
@@ -1442,6 +1578,15 @@ async function createCashfreeOrder() {
             throw new Error("Your login session has expired. Please sign in to confirm your booking.");
         }
         throw new Error(data.detail || data.message || "Unable to create payment order.");
+    }
+
+    if (data.zero_payment && data.token) {
+        localStorage.removeItem("pendingCouponCode");
+        return {
+            zeroPayment: true,
+            orderId: data.order_id,
+            createdToken: data.token
+        };
     }
 
     const orderId = data.order_id || data.cf_order_id;
@@ -1476,7 +1621,7 @@ async function startPayment() {
         return;
     }
 
-    if (!isFeeVerified || totalAmountToPay === null || totalAmountToPay <= 0) {
+    if (!isFeeVerified || totalAmountToPay === null || (totalAmountToPay <= 0 && !appliedCouponCode)) {
         showMessage("Fee information could not be verified. Please wait a moment or refresh the page.", "error");
         return;
     }
@@ -1485,7 +1630,27 @@ async function startPayment() {
     showMessage("Preparing secure checkout...", "info");
 
     try {
-        const { orderId, paymentSessionId, cashfreeMode } = await createCashfreeOrder();
+        const orderResult = await createCashfreeOrder();
+        if (orderResult.zeroPayment && orderResult.createdToken) {
+            setBusy(false);
+            const t = orderResult.createdToken;
+            showReceipt({
+                token: t,
+                appointmentDate: t.appointment_date || byId("appointmentDate").value,
+                hospital: t.hospital || getSelectedHospitalName(),
+                department: t.department || getSelectedDepartment(),
+                doctor: t.doctor || getSelectedDoctor(),
+                orderId: orderResult.orderId,
+                paymentId: t.cashfree_payment_id || orderResult.orderId,
+                fee: t.original_consultation_fee || doctorTokenFee || 0,
+                platformFee: t.platform_fee || platformFee || 0,
+                total: t.final_amount || 0,
+                bData: getBeneficiaryData()
+            });
+            showMessage("✓ Coupon covered full amount! OPD Token #" + t.token_number + " generated.", "success");
+            return;
+        }
+        const { orderId, paymentSessionId, cashfreeMode } = orderResult;
 
         if (typeof Cashfree !== "function") {
             throw new Error("Cashfree checkout could not be loaded. Please refresh the page.");
@@ -1590,6 +1755,7 @@ async function verifyPaymentAndCreateToken(orderId) {
         };
 
         // 0ms INSTANT RECEIPT GENERATION: Display OPD receipt immediately and cache locally
+        localStorage.removeItem("pendingCouponCode");
         showReceipt(receiptPayload);
         showMessage("✓ Payment Verified! OPD Token #" + createdToken.token_number + " generated.", "success");
 
@@ -1674,13 +1840,27 @@ function showReceipt(details) {
         byId("receiptEmailDisplay").textContent = receiptEmail;
     }
 
-    const receiptDocFee = (fee !== undefined && fee !== null) ? Number(fee) : (doctorTokenFee !== null ? doctorTokenFee : 0);
+    const receiptDocFee = (token && token.original_consultation_fee !== undefined && token.original_consultation_fee !== null)
+        ? Number(token.original_consultation_fee)
+        : ((fee !== undefined && fee !== null) ? Number(fee) : (doctorTokenFee !== null ? doctorTokenFee : 0));
     const receiptPlatFee = (platformFee !== undefined && platformFee !== null) ? Number(platformFee) : (PLATFORM_FEE || 10);
-    const receiptTotalAmount = (total !== undefined && total !== null) ? Number(total) : (receiptDocFee + receiptPlatFee);
+    const receiptTotalDisc = (token && token.total_discount) ? Number(token.total_discount) : 0;
+    const receiptTotalAmount = (token && token.final_amount !== undefined && token.final_amount !== null)
+        ? Number(token.final_amount)
+        : ((total !== undefined && total !== null) ? Number(total) : (receiptDocFee + receiptPlatFee));
 
     if (byId("receiptFeeRow")) byId("receiptFeeRow").style.display = "flex";
     if (byId("receiptFee")) byId("receiptFee").textContent = money(receiptDocFee);
     if (byId("receiptDoctorFee")) byId("receiptDoctorFee").textContent = money(receiptDocFee);
+    if (byId("receiptDiscountRow")) {
+        if (receiptTotalDisc > 0) {
+            byId("receiptDiscountRow").style.display = "flex";
+            if (byId("receiptDiscountLabel")) byId("receiptDiscountLabel").textContent = `Coupon (${token.coupon_code || 'OFFER'})`;
+            if (byId("receiptDiscountAmt")) byId("receiptDiscountAmt").textContent = `-${money(receiptTotalDisc)}`;
+        } else {
+            byId("receiptDiscountRow").style.display = "none";
+        }
+    }
     if (byId("receiptPlatformFee")) byId("receiptPlatformFee").textContent = money(receiptPlatFee);
     if (byId("receiptTotal")) byId("receiptTotal").textContent = money(receiptTotalAmount);
 

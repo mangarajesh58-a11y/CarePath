@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Offers &amp; Discounts Engine - Q-Arovia Admin</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .offers-shell {
+            display: grid;
+            grid-template-columns: 245px 1fr;
+            gap: 20px;
+            align-items: start;
+        }
+
+        .offers-nav {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            padding: 12px;
+            position: sticky;
+            top: 16px;
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .offers-nav-title {
+            font-size: 11px;
+            font-weight: 800;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            padding: 8px 10px 4px;
+        }
+
+        .offers-nav-btn {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            width: 100%;
+            text-align: left;
+            padding: 9px 11px;
+            border: none;
+            border-radius: 9px;
+            background: transparent;
+            color: #334155;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .offers-nav-btn:hover {
+            background: #f1f5f9;
+            color: #0284c7;
+        }
+
+        .offers-nav-btn.active {
+            background: #0284c7;
+            color: #ffffff;
+            font-weight: 700;
+            box-shadow: 0 4px 10px rgba(2, 132, 199, 0.25);
+        }
+
+        .offers-nav-badge {
+            font-size: 11px;
+            font-weight: 800;
+            padding: 2px 7px;
+            border-radius: 999px;
+            background: #e2e8f0;
+            color: #334155;
+        }
+
+        .offers-nav-btn.active .offers-nav-badge {
+            background: rgba(255, 255, 255, 0.22);
+            color: #ffffff;
+        }
+
+        .offers-panel {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            padding: 20px;
+            box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+            min-width: 0;
+        }
+
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+            gap: 14px;
+            margin-bottom: 20px;
+        }
+
+        .kpi-card {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 14px 16px;
+        }
+
+        .kpi-card span {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: #64748b;
+            display: block;
+            margin-bottom: 6px;
+        }
+
+        .kpi-card strong {
+            font-size: 22px;
+            font-weight: 800;
+            color: #0f172a;
+        }
+
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 14px;
+        }
+
+        .f-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .f-group label {
+            font-size: 12px;
+            font-weight: 700;
+            color: #334155;
+        }
+
+        .f-group input,
+        .f-group select,
+        .f-group textarea {
+            padding: 9px 11px;
+            border: 1.5px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 13.5px;
+            font-family: inherit;
+            background: #ffffff;
+        }
+
+        .f-group input:focus,
+        .f-group select:focus,
+        .f-group textarea:focus {
+            outline: none;
+            border-color: #0284c7;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+        }
+
+        table.o-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        table.o-table th {
+            background: #f8fafc;
+            color: #475569;
+            font-size: 11.5px;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            padding: 10px 12px;
+            text-align: left;
+            border-bottom: 1px solid #e2e8f0;
+            white-space: nowrap;
+        }
+
+        table.o-table td {
+            padding: 10px 12px;
+            border-bottom: 1px solid #f1f5f9;
+            vertical-align: middle;
+        }
+
+        .pill {
+            display: inline-block;
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 800;
+            text-transform: uppercase;
+        }
+
+        .pill-green { background: #dcfce7; color: #166534; }
+        .pill-amber { background: #fef3c7; color: #92400e; }
+        .pill-blue { background: #e0f2fe; color: #075985; }
+        .pill-purple { background: #f3e8ff; color: #6b21a8; }
+        .pill-red { background: #fee2e2; color: #991b1b; }
+        .pill-gray { background: #f1f5f9; color: #475569; }
+
+        .btn-xs {
+            padding: 5px 10px;
+            border-radius: 7px;
+            border: none;
+            font-size: 11.5px;
+            font-weight: 700;
+            cursor: pointer;
+            margin: 2px;
+        }
+
+        .btn-primary { background: #0284c7; color: #fff; padding: 10px 18px; border: none; border-radius: 9px; font-weight: 700; cursor: pointer; }
+        .btn-success { background: #16a34a; color: #fff; }
+        .btn-danger { background: #dc2626; color: #fff; }
+        .btn-warn { background: #d97706; color: #fff; }
+        .btn-slate { background: #475569; color: #fff; }
+
+        .o-modal {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.72);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+            padding: 16px;
+        }
+
+        .o-modal.open {
+            display: flex;
+        }
+
+        .o-modal-card {
+            background: #fff;
+            border-radius: 16px;
+            max-width: 560px;
+            width: 100%;
+            max-height: 90vh;
+            overflow-y: auto;
+            padding: 24px;
+            box-shadow: 0 24px 48px rgba(0, 0, 0, 0.25);
+        }
+
+        @media (max-width: 900px) {
+            .offers-shell {
+                grid-template-columns: 1fr;
+            }
+            .offers-nav {
+                position: static;
+                flex-direction: row;
+                overflow-x: auto;
+                padding: 8px;
+            }
+            .offers-nav-title {
+                display: none;
+            }
+            .offers-nav-btn {
+                white-space: nowrap;
+                width: auto;
+            }
+        }
+    </style>
+    <script src="qarovia-instant-nav.js"></script>
+</head>
+
+<body>
+<div class="page-container">
+    <header class="app-header">
+        <div class="header-brand">
+            <a href="dashboard.html" style="text-decoration: none; font-size: 20px; color: #1e293b; margin-right: 4px; display: flex; align-items: center;">←</a>
+            <img src="qarovia-ai-small.png" alt="Q-Arovia AI Logo" class="app-logo">
+            <div>
+                <h1>OFFERS &amp; DISCOUNTS</h1>
+                <p>Zomato/Swiggy-Scale Promotional &amp; Funding Engine</p>
+            </div>
+        </div>
+
+        <div class="header-actions" style="display:flex; gap:8px; align-items:center;">
+            <button type="button" class="btn-primary" style="background:#16a34a; font-size:12px; padding:8px 14px;" onclick="downloadOffersCsv()">⬇ Export CSV</button>
+            <button type="button" class="btn-primary" style="font-size:12px; padding:8px 14px;" onclick="switchOfferSection('create')">+ Create Offer</button>
+            <div class="kebab-menu-container">
+                <button type="button" class="btn-kebab" onclick="toggleKebabMenu(event)" aria-label="More options" title="Menu">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                        <circle cx="12" cy="5" r="2.2"></circle>
+                        <circle cx="12" cy="12" r="2.2"></circle>
+                        <circle cx="12" cy="19" r="2.2"></circle>
+                    </svg>
+                </button>
+                <div id="kebabDropdown" class="kebab-dropdown">
+                    <a href="dashboard.html"><span class="kebab-icon">🏠</span> Admin Dashboard</a>
+                    <a href="payments.html"><span class="kebab-icon">💳</span> Payouts Ledger</a>
+                    <a href="hospitals.html"><span class="kebab-icon">🏥</span> Hospitals</a>
+                    <a href="tokens.html"><span class="kebab-icon">🎫</span> OPD Tokens</a>
+                    <div class="kebab-divider"></div>
+                    <a href="javascript:void(0)" onclick="adminLogout()" class="kebab-logout"><span class="kebab-icon">🚪</span> Logout</a>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <div id="offerToast" style="display:none; padding:12px 16px; border-radius:10px; margin-bottom:14px; font-weight:700; font-size:13.5px;"></div>
+
+    <div class="offers-shell">
+        <aside class="offers-nav" id="offersSidebarNav">
+            <div class="offers-nav-title">Campaign Command</div>
+            <button type="button" class="offers-nav-btn active" data-sec="overview" onclick="switchOfferSection('overview')"><span>📊 Offers Overview</span></button>
+            <button type="button" class="offers-nav-btn" data-sec="create" onclick="switchOfferSection('create')"><span>➕ Create New Offer</span></button>
+            <button type="button" class="offers-nav-btn" data-sec="active" onclick="switchOfferSection('active')"><span>⚡ All Active Offers</span><span class="offers-nav-badge" id="nbActive">0</span></button>
+            <button type="button" class="offers-nav-btn" data-sec="scheduled" onclick="switchOfferSection('scheduled')"><span>🗓️ Scheduled Offers</span><span class="offers-nav-badge" id="nbScheduled">0</span></button>
+            <button type="button" class="offers-nav-btn" data-sec="expired" onclick="switchOfferSection('expired')"><span>⌛ Expired Offers</span><span class="offers-nav-badge" id="nbExpired">0</span></button>
+
+            <div class="offers-nav-title">Approvals &amp; Sponsors</div>
+            <button type="button" class="offers-nav-btn" data-sec="pending" onclick="switchOfferSection('pending')"><span>🏥 Pending Hospital Campaigns</span><span class="offers-nav-badge" id="nbPending">0</span></button>
+            <button type="button" class="offers-nav-btn" data-sec="joint" onclick="switchOfferSection('joint')"><span>🤝 Joint Campaign Management</span><span class="offers-nav-badge" id="nbJoint">0</span></button>
+            <button type="button" class="offers-nav-btn" data-sec="bank" onclick="switchOfferSection('bank')"><span>🏦 Bank-Sponsored Campaigns</span><span class="offers-nav-badge" id="nbBank">0</span></button>
+
+            <div class="offers-nav-title">Controls &amp; Ledger</div>
+            <button type="button" class="offers-nav-btn" data-sec="coupons" onclick="switchOfferSection('coupons')"><span>🎟️ Coupon Management</span></button>
+            <button type="button" class="offers-nav-btn" data-sec="funding" onclick="switchOfferSection('funding')"><span>⚖️ Discount Funding Management</span></button>
+            <button type="button" class="offers-nav-btn" data-sec="redemptions" onclick="switchOfferSection('redemptions')"><span>📜 Redemption History</span></button>
+            <button type="button" class="offers-nav-btn" data-sec="ledger" onclick="switchOfferSection('ledger')"><span>📒 Discount Expense Ledger</span></button>
+            <button type="button" class="offers-nav-btn" data-sec="analytics" onclick="switchOfferSection('analytics')"><span>📈 Campaign Analytics</span></button>
+            <button type="button" class="offers-nav-btn" data-sec="reports" onclick="switchOfferSection('reports')"><span>📑 Hospital-Wise Offer Reports</span></button>
+        </aside>
+
+        <main class="offers-panel" id="offerMainPanel">
+            <!-- SECTION 1: OVERVIEW -->
+            <section id="sec-overview" class="offer-sec">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
+                    <h2 style="margin:0;">Offers &amp; Discounts Overview</h2>
+                    <button type="button" class="btn-xs btn-slate" onclick="loadOverview()">🔄 Refresh</button>
+                </div>
+                <div class="kpi-grid" id="overviewKpiGrid"></div>
+                <h3 style="margin:16px 0 8px;">Recent Promotional &amp; Approval Alerts</h3>
+                <div id="overviewNotifications" style="display:grid; gap:8px;"></div>
+            </section>
+
+            <!-- SECTION 2: CREATE NEW OFFER -->
+            <section id="sec-create" class="offer-sec" style="display:none;">
+                <h2 style="margin-top:0;">Create Promotional Offer / Coupon</h2>
+                <form id="createOfferForm" onsubmit="submitCreateOffer(event)">
+                    <div class="form-grid">
+                        <div class="f-group">
+                            <label for="cCode">Coupon Code *</label>
+                            <input type="text" id="cCode" placeholder="e.g. QARO50" required style="text-transform:uppercase;">
+                        </div>
+                        <div class="f-group">
+                            <label for="cTitle">Offer Title *</label>
+                            <input type="text" id="cTitle" placeholder="Flat ₹50 Off First OPD Consultation" required>
+                        </div>
+                        <div class="f-group">
+                            <label for="cCampaignType">Campaign Category</label>
+                            <select id="cCampaignType">
+                                <option value="promotional">Promotional Campaign</option>
+                                <option value="new_patient">New Patient Offer</option>
+                                <option value="first_booking">First Booking Discount</option>
+                                <option value="festival">Festival Campaign</option>
+                                <option value="hospital">Hospital-Specific</option>
+                                <option value="joint">Joint-Funded Campaign</option>
+                                <option value="bank_sponsored">Bank-Sponsored Offer</option>
+                                <option value="referral">Referral Code</option>
+                                <option value="flash">Limited-Time Flash</option>
+                            </select>
+                        </div>
+                        <div class="f-group">
+                            <label for="cDiscountType">Discount Type</label>
+                            <select id="cDiscountType">
+                                <option value="fixed">Fixed Amount (₹)</option>
+                                <option value="percentage">Percentage (%)</option>
+                            </select>
+                        </div>
+                        <div class="f-group">
+                            <label for="cDiscountValue">Discount Value *</label>
+                            <input type="number" id="cDiscountValue" step="0.01" min="0" required placeholder="e.g. 50 or 20">
+                        </div>
+                        <div class="f-group">
+                            <label for="cMaxDiscount">Max Discount Cap (₹)</label>
+                            <input type="number" id="cMaxDiscount" step="0.01" min="0" placeholder="Optional cap for % offers">
+                        </div>
+                        <div class="f-group">
+                            <label for="cMinConsult">Min Consultation Fee (₹)</label>
+                            <input type="number" id="cMinConsult" step="0.01" min="0" value="0">
+                        </div>
+                        <div class="f-group">
+                            <label for="cFundingModel">Funding Model *</label>
+                            <select id="cFundingModel" onchange="syncCreateFundingInputs()">
+                                <option value="platform">Q-Arovia Platform Funded (100%)</option>
+                                <option value="hospital">Hospital Funded (100%)</option>
+                                <option value="joint">Joint Funded (Configurable % Split)</option>
+                                <option value="bank">Bank-Sponsored Offer</option>
+                            </select>
+                        </div>
+                        <div class="f-group">
+                            <label for="cHospPct">Hospital Share (%)</label>
+                            <input type="number" id="cHospPct" step="0.01" min="0" max="100" value="0">
+                        </div>
+                        <div class="f-group">
+                            <label for="cPlatPct">Q-Arovia Share (%)</label>
+                            <input type="number" id="cPlatPct" step="0.01" min="0" max="100" value="100">
+                        </div>
+                        <div class="f-group">
+                            <label for="cBankPct">Bank Share (%)</label>
+                            <input type="number" id="cBankPct" step="0.01" min="0" max="100" value="0">
+                        </div>
+                        <div class="f-group">
+                            <label for="cTargetHospital">Target Hospital (Optional)</label>
+                            <select id="cTargetHospital" onchange="loadDoctorsForSelect(this.value, 'cTargetDoctor')">
+                                <option value="">All Approved Hospitals</option>
+                            </select>
+                        </div>
+                        <div class="f-group">
+                            <label for="cTargetDoctor">Target Doctor (Optional)</label>
+                            <select id="cTargetDoctor">
+                                <option value="">All Doctors</option>
+                            </select>
+                        </div>
+                        <div class="f-group">
+                            <label for="cPerPatientLimit">Per-Patient Usage Limit</label>
+                            <input type="number" id="cPerPatientLimit" min="1" max="100" value="1">
+                        </div>
+                        <div class="f-group">
+                            <label for="cTotalLimit">Total Global Redemption Cap</label>
+                            <input type="number" id="cTotalLimit" min="1" placeholder="Leave blank for unlimited">
+                        </div>
+                        <div class="f-group">
+                            <label for="cBudgetLimit">Campaign Budget Limit (₹)</label>
+                            <input type="number" id="cBudgetLimit" step="0.01" min="0" value="0" placeholder="0 = uncapped">
+                        </div>
+                        <div class="f-group">
+                            <label for="cStartsAt">Start Date/Time (IST)</label>
+                            <input type="datetime-local" id="cStartsAt">
+                        </div>
+                        <div class="f-group">
+                            <label for="cEndsAt">Expiry Date/Time (IST)</label>
+                            <input type="datetime-local" id="cEndsAt">
+                        </div>
+                        <div class="f-group">
+                            <label for="cAllowedDays">Allowed Days (Optional, e.g. Mon,Wed,Fri)</label>
+                            <input type="text" id="cAllowedDays" placeholder="Mon,Tue,Wed,Thu,Fri">
+                        </div>
+                        <div class="f-group">
+                            <label for="cTimeWindow">Daily Time Window (HH:MM - HH:MM)</label>
+                            <div style="display:flex; gap:6px;">
+                                <input type="time" id="cStartHour" style="flex:1;">
+                                <input type="time" id="cEndHour" style="flex:1;">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="bankFieldsBox" style="display:none; background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:12px; margin-top:12px;">
+                        <strong style="font-size:12.5px; color:#1e40af;">Bank Sponsorship Configuration (Marked Unverified Receivable until Admin Reconciles)</strong>
+                        <div class="form-grid" style="margin-top:8px;">
+                            <div class="f-group"><label for="cBankName">Partner Bank Name</label><input type="text" id="cBankName" placeholder="e.g. HDFC Bank / SBI"></div>
+                            <div class="f-group"><label for="cBankExtId">External Bank Campaign ID</label><input type="text" id="cBankExtId" placeholder="HDFC-QAR-2026"></div>
+                            <div class="f-group"><label for="cBankPromised">Promised Sponsorship Pool (₹)</label><input type="number" id="cBankPromised" step="0.01" min="0" placeholder="50000"></div>
+                        </div>
+                    </div>
+
+                    <div class="f-group" style="margin-top:12px;">
+                        <label for="cDescription">Terms &amp; Description</label>
+                        <textarea id="cDescription" rows="2" placeholder="Visible to patients on offers catalog and checkout breakdown."></textarea>
+                    </div>
+
+                    <div style="display:flex; gap:18px; flex-wrap:wrap; margin:14px 0;">
+                        <label style="font-size:13px; font-weight:600; display:flex; gap:6px; align-items:center;"><input type="checkbox" id="cNewPatient"> New Patients Only</label>
+                        <label style="font-size:13px; font-weight:600; display:flex; gap:6px; align-items:center;"><input type="checkbox" id="cFirstBooking"> First Booking Only</label>
+                    </div>
+
+                    <button type="submit" class="btn-primary">Publish Offer to Q-Arovia Engine</button>
+                </form>
+            </section>
+
+            <!-- DYNAMIC TABLE CONTAINER USED FOR SECTIONS 3..14 -->
+            <section id="sec-dynamic" class="offer-sec" style="display:none;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+                    <h2 id="dynamicSecTitle" style="margin:0;">Offers</h2>
+                    <div id="dynamicSecControls" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;"></div>
+                </div>
+                <div id="dynamicSecBody"></div>
+            </section>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL FOR FUNDING RULES / EDIT / BANK SPONSORSHIP / APPROVAL -->
+<div id="offerModal" class="o-modal">
+    <div class="o-modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <h3 id="offerModalTitle" style="margin:0;">Configure Offer</h3>
+            <button type="button" onclick="closeOfferModal()" style="border:none; background:#f1f5f9; border-radius:8px; padding:6px 10px; cursor:pointer; font-weight:700;">✕</button>
+        </div>
+        <div id="offerModalBody"></div>
+    </div>
+</div>
+
+<script src="script.js"></script>
+<script>
+const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+const fmtInr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+let cachedHospitals = [];
+let currentSec = 'overview';
+
+function showOfferToast(msg, ok = true) {
+    const el = document.getElementById('offerToast');
+    el.style.display = 'block';
+    el.style.background = ok ? '#dcfce7' : '#fee2e2';
+    el.style.color = ok ? '#166534' : '#991b1b';
+    el.style.border = ok ? '1px solid #86efac' : '1px solid #fca5a5';
+    el.textContent = msg;
+    setTimeout(() => { el.style.display = 'none'; }, 5000);
+}
+
+async function apiOfferFetch(path, options = {}) {
+    const base = (typeof API !== 'undefined' && API) ? API : 'https://carepath-3q9q.onrender.com';
+    const headers = typeof getAdminAuthHeaders === 'function'
+        ? getAdminAuthHeaders(options.headers || {})
+        : { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('adminToken') || ''}`, ...(options.headers || {}) };
+    const res = await fetch(`${base}${path}`, { ...options, headers });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
+    return data;
+}
+
+function syncCreateFundingInputs() {
+    const m = document.getElementById('cFundingModel').value;
+    document.getElementById('bankFieldsBox').style.display = m === 'bank' ? 'block' : 'none';
+    if (m === 'platform') { cHospPct.value = 0; cPlatPct.value = 100; cBankPct.value = 0; }
+    else if (m === 'hospital') { cHospPct.value = 100; cPlatPct.value = 0; cBankPct.value = 0; }
+    else if (m === 'joint') { cHospPct.value = 60; cPlatPct.value = 40; cBankPct.value = 0; }
+    else if (m === 'bank') { cHospPct.value = 0; cPlatPct.value = 0; cBankPct.value = 100; }
+}
+
+async function loadHospitalsDropdown() {
+    try {
+        const res = await apiOfferFetch('/admin/hospitals');
+        cachedHospitals = Array.isArray(res) ? res : (res.hospitals || []);
+        const sel = document.getElementById('cTargetHospital');
+        sel.innerHTML = '<option value="">All Approved Hospitals</option>' +
+            cachedHospitals.map(h => `<option value="${h.id}">${escHtml(h.name)}</option>`).join('');
+    } catch (_) {}
+}
+
+async function loadDoctorsForSelect(hospitalId, targetSelectId) {
+    const sel = document.getElementById(targetSelectId);
+    sel.innerHTML = '<option value="">All Doctors</option>';
+    if (!hospitalId) return;
+    try {
+        const docs = await apiOfferFetch(`/hospitals/${hospitalId}/doctors`);
+        const arr = Array.isArray(docs) ? docs : (docs.doctors || []);
+        sel.innerHTML += arr.map(d => `<option value="${d.id}">Dr. ${escHtml(d.name)} (${escHtml(d.department)} - ₹${d.token_fee})</option>`).join('');
+    } catch (_) {}
+}
+
+function switchOfferSection(sec) {
+    currentSec = sec;
+    document.querySelectorAll('.offers-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.sec === sec));
+    document.getElementById('sec-overview').style.display = sec === 'overview' ? 'block' : 'none';
+    document.getElementById('sec-create').style.display = sec === 'create' ? 'block' : 'none';
+    document.getElementById('sec-dynamic').style.display = (sec !== 'overview' && sec !== 'create') ? 'block' : 'none';
+
+    if (sec === 'overview') return loadOverview();
+    if (sec === 'create') return;
+    if (['active', 'scheduled', 'expired', 'pending', 'joint', 'coupons', 'funding'].includes(sec)) return loadOfferListSection(sec);
+    if (sec === 'bank') return loadBankSponsorshipsSection();
+    if (sec === 'redemptions') return loadRedemptionsSection();
+    if (sec === 'ledger') return loadLedgerSection();
+    if (sec === 'analytics') return loadAnalyticsSection();
+    if (sec === 'reports') return loadHospitalReportsSection();
+}
+
+async function loadOverview() {
+    try {
+        const data = await apiOfferFetch('/admin/offers/overview');
+        const c = data.counts || {};
+        const f = data.financials || {};
+        document.getElementById('nbActive').textContent = c.active_offers || 0;
+        document.getElementById('nbScheduled').textContent = c.scheduled_offers || 0;
+        document.getElementById('nbExpired').textContent = c.expired_offers || 0;
+        document.getElementById('nbPending').textContent = c.pending_hospital_campaigns || 0;
+        document.getElementById('nbJoint').textContent = c.joint_campaigns || 0;
+        document.getElementById('nbBank').textContent = c.bank_sponsored_campaigns || 0;
+
+        document.getElementById('overviewKpiGrid').innerHTML = `
+            <div class="kpi-card"><span>Active Offers</span><strong style="color:#16a34a;">${c.active_offers || 0}</strong></div>
+            <div class="kpi-card"><span>Pending Approvals</span><strong style="color:#d97706;">${c.pending_hospital_campaigns || 0}</strong></div>
+            <div class="kpi-card"><span>Confirmed Redemptions</span><strong>${f.total_coupons_redeemed || 0}</strong></div>
+            <div class="kpi-card"><span>Total Patient Savings</span><strong style="color:#0284c7;">${fmtInr(f.total_patient_savings)}</strong></div>
+            <div class="kpi-card"><span>Q-Arovia Promo Expense</span><strong style="color:#7c3aed;">${fmtInr(f.platform_promotional_expense)}</strong></div>
+            <div class="kpi-card"><span>Hospital Funded Spend</span><strong>${fmtInr(f.hospital_promotional_expense)}</strong></div>
+            <div class="kpi-card"><span>Verified Bank Funding</span><strong style="color:#0f766e;">${fmtInr(f.verified_bank_funding)}</strong></div>
+            <div class="kpi-card"><span>Bank Receivables Pending</span><strong style="color:#b45309;">${fmtInr(f.outstanding_bank_receivables)}</strong></div>
+            <div class="kpi-card"><span>Committed Reserved</span><strong>${fmtInr(f.committed_funding_reserved)}</strong></div>
+            <div class="kpi-card"><span>Unused Campaign Budget</span><strong>${fmtInr(f.unused_campaign_budget)}</strong></div>
+        `;
+
+        const notifs = data.notifications || [];
+        document.getElementById('overviewNotifications').innerHTML = notifs.length
+            ? notifs.map(n => `<div style="padding:10px 14px; border:1px solid #e2e8f0; border-radius:10px; background:#f8fafc;">
+                <strong style="color:#0f172a;">${escHtml(n.title)}</strong>
+                <div style="font-size:12.5px; color:#475569; margin-top:2px;">${escHtml(n.message)}</div>
+              </div>`).join('')
+            : '<div style="color:#64748b; font-size:13px;">No recent notifications yet.</div>';
+    } catch (err) {
+        showOfferToast(err.message, false);
+    }
+}
+
+async function submitCreateOffer(e) {
+    e.preventDefault();
+    const budgetVal = parseFloat(document.getElementById('cBudgetLimit').value || '0') || 0;
+    const dVal = parseFloat(document.getElementById('cDiscountValue').value || '0') || 0;
+    let confirmHigh = false;
+    if (budgetVal >= 10000 || dVal >= 10000) {
+        confirmHigh = confirm(`High-value promotional campaign detected (Budget ₹${budgetVal}, Value ₹${dVal}). Confirm creation?`);
+        if (!confirmHigh) return;
+    }
+
+    const payload = {
+        code: document.getElementById('cCode').value.trim().toUpperCase(),
+        title: document.getElementById('cTitle').value.trim(),
+        description: document.getElementById('cDescription').value.trim(),
+        campaign_type: document.getElementById('cCampaignType').value,
+        discount_type: document.getElementById('cDiscountType').value,
+        discount_value: dVal,
+        max_discount_amount: document.getElementById('cMaxDiscount').value ? parseFloat(document.getElementById('cMaxDiscount').value) : null,
+        min_consultation_amount: parseFloat(document.getElementById('cMinConsult').value || '0') || 0,
+        funding_model: document.getElementById('cFundingModel').value,
+        hospital_share_pct: parseFloat(document.getElementById('cHospPct').value || '0') || 0,
+        platform_share_pct: parseFloat(document.getElementById('cPlatPct').value || '0') || 0,
+        bank_share_pct: parseFloat(document.getElementById('cBankPct').value || '0') || 0,
+        target_hospital_id: document.getElementById('cTargetHospital').value ? parseInt(document.getElementById('cTargetHospital').value, 10) : null,
+        target_doctor_id: document.getElementById('cTargetDoctor').value ? parseInt(document.getElementById('cTargetDoctor').value, 10) : null,
+        new_patient_only: document.getElementById('cNewPatient').checked,
+        first_booking_only: document.getElementById('cFirstBooking').checked,
+        per_patient_limit: parseInt(document.getElementById('cPerPatientLimit').value || '1', 10),
+        total_redemption_limit: document.getElementById('cTotalLimit').value ? parseInt(document.getElementById('cTotalLimit').value, 10) : null,
+        budget_limit: budgetVal,
+        allowed_days: document.getElementById('cAllowedDays').value.trim() || null,
+        allowed_start_hour: document.getElementById('cStartHour').value || null,
+        allowed_end_hour: document.getElementById('cEndHour').value || null,
+        starts_at: document.getElementById('cStartsAt').value || null,
+        ends_at: document.getElementById('cEndsAt').value || null,
+        bank_name: document.getElementById('cBankName').value.trim() || null,
+        external_campaign_id: document.getElementById('cBankExtId').value.trim() || null,
+        promised_sponsorship_amount: document.getElementById('cBankPromised').value ? parseFloat(document.getElementById('cBankPromised').value) : null,
+        confirm_high_value: confirmHigh
+    };
+
+    try {
+        const res = await apiOfferFetch('/admin/offers', { method: 'POST', body: JSON.stringify(payload) });
+        showOfferToast(res.message || 'Offer published successfully!');
+        e.target.reset();
+        syncCreateFundingInputs();
+        switchOfferSection('active');
+    } catch (err) {
+        showOfferToast(err.message, false);
+    }
+}
+
+async function loadOfferListSection(sec) {
+    const titles = {
+        active: 'All Active Offers',
+        scheduled: 'Scheduled Offers',
+        expired: 'Expired & Exhausted Offers',
+        pending: 'Pending Hospital Campaigns',
+        joint: 'Joint Campaign Management',
+        coupons: 'Coupon Management & Limits',
+        funding: 'Discount Funding Management'
+    };
+    const statusParam = {
+        active: 'active',
+        scheduled: 'scheduled',
+        expired: 'expired',
+        pending: 'pending_approval',
+        joint: 'joint',
+        coupons: 'all',
+        funding: 'all'
+    }[sec] || 'all';
+
+    document.getElementById('dynamicSecTitle').textContent = titles[sec];
+    document.getElementById('dynamicSecControls').innerHTML = `<input type="text" id="offerSearchInput" placeholder="Search coupon/title..." style="padding:7px 11px; border:1px solid #cbd5e1; border-radius:8px;" onkeyup="if(event.key==='Enter') loadOfferListSection('${sec}')"><button type="button" class="btn-xs btn-slate" onclick="loadOfferListSection('${sec}')">Search</button>`;
+
+    const qSearch = document.getElementById('offerSearchInput')?.value?.trim() || '';
+    try {
+        const data = await apiOfferFetch(`/admin/offers?status=${encodeURIComponent(statusParam)}&search=${encodeURIComponent(qSearch)}`);
+        const rows = data.offers || [];
+        document.getElementById('dynamicSecBody').innerHTML = rows.length ? `
+            <div class="table-wrap"><table class="o-table">
+                <thead><tr>
+                    <th>Code &amp; Title</th>
+                    <th>Discount</th>
+                    <th>Funding Split</th>
+                    <th>Target</th>
+                    <th>Usage / Budget</th>
+                    <th>Approval &amp; Status</th>
+                    <th>Actions</th>
+                </tr></thead>
+                <tbody>
+                    ${rows.map(o => `<tr>
+                        <td><strong>${escHtml(o.code)}</strong><div style="font-size:12px; color:#64748b;">${escHtml(o.title)}</div></td>
+                        <td>${o.discount_type === 'percentage' ? `${o.discount_value}%${o.max_discount_amount ? ` (max ₹${o.max_discount_amount})` : ''}` : fmtInr(o.discount_value)}<div style="font-size:11px;color:#64748b;">Min ₹${o.min_consultation_amount || 0}</div></td>
+                        <td><span class="pill pill-purple">${escHtml(o.funding_model)}</span><div style="font-size:11px; margin-top:3px;">H:${o.hospital_share_pct}% | P:${o.platform_share_pct}% | B:${o.bank_share_pct}%</div></td>
+                        <td>${o.target_hospital_name ? escHtml(o.target_hospital_name) : 'All Hospitals'}${o.target_doctor_name ? `<div style="font-size:11px;color:#0284c7;">Dr. ${escHtml(o.target_doctor_name)}</div>` : ''}</td>
+                        <td>${o.total_redeemed_count || 0}${o.total_redemption_limit ? `/${o.total_redemption_limit}` : ''} used<div style="font-size:11px;color:#64748b;">Budget: ${o.budget_limit ? fmtInr(o.budget_spent) + ' / ' + fmtInr(o.budget_limit) : 'Uncapped'}</div></td>
+                        <td><span class="pill ${o.approval_status === 'APPROVED' ? 'pill-green' : o.approval_status === 'PENDING' ? 'pill-amber' : 'pill-red'}">${escHtml(o.approval_status)}</span> <span class="pill pill-blue">${escHtml(o.status)}</span></td>
+                        <td>
+                            ${o.approval_status === 'PENDING' ? `<button class="btn-xs btn-success" onclick='approveOffer(${o.id}, ${JSON.stringify(o)})'>Approve</button><button class="btn-xs btn-danger" onclick="rejectOffer(${o.id})">Reject</button>` : ''}
+                            ${o.is_active ? `<button class="btn-xs btn-warn" onclick="toggleOfferStatus(${o.id}, 'paused', false)">Pause</button>` : `<button class="btn-xs btn-success" onclick="toggleOfferStatus(${o.id}, 'active', true)">Resume</button>`}
+                            <button class="btn-xs btn-slate" onclick='openFundingModal(${JSON.stringify(o)})'>Funding</button>
+                        </td>
+                    </tr>`).join('')}
+                </tbody>
+            </table></div>
+        ` : '<div style="padding:24px; text-align:center; color:#64748b;">No offers match this view.</div>';
+    } catch (err) {
+        showOfferToast(err.message, false);
+    }
+}
+
+async function approveOffer(id, o) {
+    const isHigh = Number(o.budget_limit || 0) >= 10000;
+    let confirmHigh = false;
+    if (isHigh) {
+        confirmHigh = confirm(`Confirm approving high-value campaign ${o.code} (Budget ${fmtInr(o.budget_limit)})?`);
+        if (!confirmHigh) return;
+    }
+    try {
+        const res = await apiOfferFetch(`/admin/offers/${id}/approve`, {
+            method: 'POST',
+            body: JSON.stringify({ remarks: 'Approved by Admin', confirm_high_value: confirmHigh })
+        });
+        showOfferToast(res.message || 'Approved');
+        loadOfferListSection(currentSec);
+    } catch (err) {
+        showOfferToast(err.message, false);
+    }
+}
+
+async function rejectOffer(id) {
+    const remarks = prompt('Enter rejection reason for hospital:') || 'Did not meet promotional criteria';
+    try {
+        const res = await apiOfferFetch(`/admin/offers/${id}/reject`, {
+            method: 'POST',
+            body: JSON.stringify({ remarks })
+        });
+        showOfferToast(res.message || 'Rejected');
+        loadOfferListSection(currentSec);
+    } catch (err) {
+        showOfferToast(err.message, false);
+    }
+}
+
+async function toggleOfferStatus(id, status, isActive) {
+    try {
+        await apiOfferFetch(`/admin/offers/${id}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status, is_active: isActive })
+        });
+        showOfferToast(`Offer marked ${status}`);
+        loadOfferListSection(currentSec);
+    } catch (err) {
+        showOfferToast(err.message, false);
+    }
+}
+
+function openFundingModal(o) {
+    document.getElementById('offerModalTitle').textContent = `Configure Funding Split — ${o.code}`;
+    document.getElementById('offerModalBody').innerHTML = `
+        <form onsubmit="submitFundingUpdate(event, ${o.id})">
+            <div class="form-grid">
+                <div class="f-group"><label>Funding Model</label><select id="mFundModel"><option value="platform" ${o.funding_model==='platform'?'selected':''}>Platform</option><option value="hospital" ${o.funding_model==='hospital'?'selected':''}>Hospital</option><option value="joint" ${o.funding_model==='joint'?'selected':''}>Joint</option><option value="bank" ${o.funding_model==='bank'?'selected':''}>Bank</option></select></div>
+                <div class="f-group"><label>Hospital %</label><input id="mHPct" type="number" step="0.01" value="${o.hospital_share_pct}"></div>
+                <div class="f-group"><label>Q-Arovia %</label><input id="mPPct" type="number" step="0.01" value="${o.platform_share_pct}"></div>
+                <div class="f-group"><label>Bank %</label><input id="mBPct" type="number" step="0.01" value="${o.bank_share_pct}"></div>
+                <div class="f-group"><label>Budget Limit (₹)</label><input id="mBudget" type="number" step="0.01" value="${o.budget_limit || 0}"></div>
+                <div class="f-group"><label>Agreement Notes</label><input id="mNotes" type="text" placeholder="Joint co-pay agreement"></div>
+            </div>
+            <div style="margin-top:16px; display:flex; gap:10px;"><button type="submit" class="btn-primary">Save Funding Split</button></div>
+        </form>
+    `;
+    document.getElementById('offerModal').classList.add('open');
+}
+
+async function submitFundingUpdate(e, id) {
+    e.preventDefault();
+    const bVal = parseFloat(document.getElementById('mBudget').value || '0') || 0;
+    const confirmHigh = bVal >= 10000 ? confirm(`Confirm high-value budget agreement (₹${bVal})?`) : false;
+    if (bVal >= 10000 && !confirmHigh) return;
+    try {
+        const res = await apiOfferFetch(`/admin/offers/${id}/funding`, {
+            method: 'PUT',
+            body: JSON.stringify({
+                funding_model: document.getElementById('mFundModel').value,
+                hospital_contribution_pct: parseFloat(document.getElementById('mHPct').value || '0'),
+                platform_contribution_pct: parseFloat(document.getElementById('mPPct').value || '0'),
+                bank_contribution_pct: parseFloat(document.getElementById('mBPct').value || '0'),
+                budget_limit: bVal,
+                agreement_notes: document.getElementById('mNotes').value,
+                confirm_high_value: confirmHigh
+            })
+        });
+        closeOfferModal();
+        showOfferToast(res.message || 'Funding updated.');
+        loadOfferListSection(currentSec);
+    } catch (err) {
+        showOfferToast(err.message, false);
+    }
+}
+
+async function loadBankSponsorshipsSection() {
+    document.getElementById('dynamicSecTitle').textContent = 'Bank-Sponsored Campaigns & Reconciliation';
+    document.getElementById('dynamicSecControls').innerHTML = '';
+    try {
+        const [spData, offData] = await Promise.all([
+            apiOfferFetch('/admin/offers/bank-sponsorships'),
+            apiOfferFetch('/admin/offers?status=bank')
+        ]);
+        const recs = spData.sponsorships || [];
+        document.getElementById('dynamicSecBody').innerHTML = `
+            <p style="font-size:13px; color:#475569; margin-top:0;">Unverified bank discounts accrue under <b>BANK_RECEIVABLE</b> until finance verifies settlement.</p>
+            <div class="table-wrap"><table class="o-table">
+                <thead><tr><th>Bank &amp; Campaign ID</th><th>Offer / Campaign</th><th>Promised</th><th>Verified</th><th>Receivable</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>${recs.map(r => `<tr>
+                    <td><strong>${escHtml(r.bank_name)}</strong><div style="font-size:11px;color:#64748b;">${escHtml(r.external_campaign_id || '-')}</div></td>
+                    <td>Offer #${r.offer_id || '-'} / Camp #${r.campaign_id || '-'}</td>
+                    <td>${fmtInr(r.promised_amount)}</td>
+                    <td>${fmtInr(r.verified_amount)}</td>
+                    <td style="color:#b45309;font-weight:700;">${fmtInr(r.receivable_amount)}</td>
+                    <td><span class="pill ${r.verification_status==='VERIFIED'||r.verification_status==='RECONCILED'?'pill-green':'pill-amber'}">${escHtml(r.verification_status)}</span></td>
+                    <td><button class="btn-xs btn-success" onclick='verifyBankRecord(${r.id}, ${r.promised_amount})'>Verify / Reconcile</button></td>
+                </tr>`).join('') || '<tr><td colspan="7" style="text-align:center;color:#64748b;">No bank sponsorships logged yet.</td></tr>'}</tbody>
+            </table></div>
+            <h3 style="margin-top:20px;">Bank-Funded Offers</h3>
+            <div class="table-wrap"><table class="o-table">
+                <thead><tr><th>Code</th><th>Title</th><th>Discount</th><th>Redemptions</th><th>Status</th></tr></thead>
+                <tbody>${(offData.offers || []).map(o => `<tr><td><b>${escHtml(o.code)}</b></td><td>${escHtml(o.title)}</td><td>${o.discount_value} (${o.discount_type})</td><td>${o.total_redeemed_count}</td><td>${escHtml(o.status)}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:#64748b;">No bank offers created.</td></tr>'}</tbody>
+            </table></div>
+        `;
+    } catch (err) {
+        showOfferToast(err.message, false);
+    }
+}
+
+async function verifyBankRecord(id, promised) {
+    const vAmt = prompt('Verified bank sponsorship amount (₹):', String(promised || 0));
+    if (vAmt === null) return;
+    const ref = prompt('Bank UTR / Settlement Reference ID:', 'BANK-RECON-' + Date.now());
+    try {
+        const res = await apiOfferFetch(`/admin/offers/bank-sponsorships/${id}/verify`, {
+            method: 'POST',
+            body: JSON.stringify({ verified_amount: parseFloat(vAmt), reconciled_amount: parseFloat(vAmt), verification_status: 'VERIFIED', settlement_reference: ref })
+        });
+        showOfferToast(res.message || 'Bank sponsorship verified!');
+        loadBankSponsorshipsSection();
+    } catch (err) {
+        showOfferToast(err.message, false);
+    }
+}
+
+async function loadRedemptionsSection() {
+    document.getElementById('dynamicSecTitle').textContent = 'Coupon Redemption History';
+    document.getElementById('dynamicSecControls').innerHTML = `<select id="redStatusSel" onchange="loadRedemptionsSection()" style="padding:7px 10px; border-radius:8px; border:1px solid #cbd5e1;"><option value="all">All Statuses</option><option value="CONFIRMED">CONFIRMED</option><option value="RESERVED">RESERVED</option><option value="RELEASED">RELEASED</option><option value="REFUNDED">REFUNDED</option></select>`;
+    const st = document.getElementById('redStatusSel')?.value || 'all';
+    try {
+        const data = await apiOfferFetch(`/admin/offers/redemptions?status=${encodeURIComponent(st)}`);
+        const rows = data.redemptions || [];
+        document.getElementById('dynamicSecBody').innerHTML = `<div class="table-wrap"><table class="o-table">
+            <thead><tr><th>Coupon &amp; Order</th><th>Hospital</th><th>Orig Fee</th><th>Discounts (H/P/B)</th><th>Final Paid</th><th>Commission Basis &amp; Amt</th><th>Hosp Settlement</th><th>Status</th></tr></thead>
+            <tbody>${rows.map(r => `<tr>
+                <td><strong>${escHtml(r.coupon_code)}</strong><div style="font-size:11px;color:#64748b;">${escHtml(r.cashfree_order_id || '-')}</div></td>
+                <td>${escHtml(r.hospital_name)}</td>
+                <td>${fmtInr(r.original_consultation)}</td>
+                <td><b>${fmtInr(r.total_discount)}</b><div style="font-size:11px;color:#64748b;">H:${r.hospital_discount} | P:${r.platform_discount} | B:${r.bank_discount}</div></td>
+                <td>${fmtInr(r.final_payable)}</td>
+                <td>${fmtInr(r.commission_amount)}<div style="font-size:11px;color:#64748b;">${escHtml(r.commission_basis)}</div></td>
+                <td style="font-weight:700;color:#15803d;">${fmtInr(r.hospital_settlement)}</td>
+                <td><span class="pill ${r.status==='CONFIRMED'?'pill-green':r.status==='REFUNDED'?'pill-red':'pill-amber'}">${escHtml(r.status)}</span></td>
+            </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:#64748b;">No redemptions recorded.</td></tr>'}</tbody>
+        </table></div>`;
+    } catch (err) {
+        showOfferToast(err.message, false);
+    }
+}
+
+async function loadLedgerSection() {
+    document.getElementById('dynamicSecTitle').textContent = 'Immutable Discount Expense Ledger';
+    document.getElementById('dynamicSecControls').innerHTML = '';
+    try {
+        const data = await apiOfferFetch('/admin/offers/ledger');
+        const rows = data.entries || [];
+        document.getElementById('dynamicSecBody').innerHTML = `<div class="table-wrap"><table class="o-table">
+            <thead><tr><th>Entry ID</th><th>Type</th><th>Funding Source</th><th>Debit (₹)</th><th>Credit (₹)</th><th>Order / Token</th><th>Description</th><th>By</th></tr></thead>
+            <tbody>${rows.map(e => `<tr>
+                <td>#${e.id}</td>
+                <td><span class="pill ${e.is_reversal?'pill-red':'pill-blue'}">${escHtml(e.entry_type)}</span></td>
+                <td>${escHtml(e.funding_source)}</td>
+                <td style="color:#b91c1c;font-weight:700;">${fmtInr(e.debit_amount)}</td>
+                <td style="color:#15803d;font-weight:700;">${fmtInr(e.credit_amount)}</td>
+                <td>${escHtml(e.cashfree_order_id || '-')}${e.token_id ? ` / Tok #${e.token_id}` : ''}</td>
+                <td style="font-size:12px;">${escHtml(e.description)}</td>
+                <td style="font-size:11.5px;color:#64748b;">${escHtml(e.created_by || '-')}</td>
+            </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:#64748b;">No ledger entries recorded.</td></tr>'}</tbody>
+        </table></div>`;
+    } catch (err) {
+        showOfferToast(err.message, false);
+    }
+}
+
+async function loadAnalyticsSection() {
+    document.getElementById('dynamicSecTitle').textContent = 'Campaign Conversion & ROI Analytics';
+    document.getElementById('dynamicSecControls').innerHTML = '';
+    try {
+        const data = await apiOfferFetch('/admin/offers/analytics');
+        const camps = data.campaigns || [];
+        document.getElementById('dynamicSecBody').innerHTML = `
+            <div class="kpi-grid">
+                <div class="kpi-card"><span>New Patient Acquisitions</span><strong style="color:#0284c7;">${data.new_patient_acquisitions || 0}</strong></div>
+                <div class="kpi-card"><span>Repeat Bookings via Offers</span><strong style="color:#7c3aed;">${data.repeat_offer_bookings || 0}</strong></div>
+            </div>
+            <div class="table-wrap"><table class="o-table">
+                <thead><tr><th>Code</th><th>Model</th><th>Confirmed</th><th>Conv Rate</th><th>Patient Savings</th><th>Platform Spend</th><th>Hospital Spend</th><th>Revenue Collected</th><th>Unused Budget</th></tr></thead>
+                <tbody>${camps.map(c => `<tr>
+                    <td><b>${escHtml(c.code)}</b><div style="font-size:11px;color:#64748b;">${escHtml(c.title)}</div></td>
+                    <td>${escHtml(c.funding_model)}</td>
+                    <td>${c.confirmed_redemptions}</td>
+                    <td><b>${c.conversion_rate_pct}%</b></td>
+                    <td>${fmtInr(c.patient_savings)}</td>
+                    <td>${fmtInr(c.platform_spend)}</td>
+                    <td>${fmtInr(c.hospital_spend)}</td>
+                    <td style="color:#15803d;font-weight:700;">${fmtInr(c.confirmed_revenue)}</td>
+                    <td>${fmtInr(c.unused_budget)}</td>
+                </tr>`).join('') || '<tr><td colspan="9" style="text-align:center;">No analytics data yet.</td></tr>'}</tbody>
+            </table></div>
+        `;
+    } catch (err) {
+        showOfferToast(err.message, false);
+    }
+}
+
+async function loadHospitalReportsSection() {
+    document.getElementById('dynamicSecTitle').textContent = 'Hospital-Wise Offer Financial Reports';
+    document.getElementById('dynamicSecControls').innerHTML = '';
+    try {
+        const data = await apiOfferFetch('/admin/offers/hospital-reports');
+        const rows = data.reports || [];
+        document.getElementById('dynamicSecBody').innerHTML = `<div class="table-wrap"><table class="o-table">
+            <thead><tr><th>Hospital</th><th>Redemptions</th><th>Gross Consult</th><th>Hospital Funded</th><th>Platform Funded</th><th>Bank Funded</th><th>Commission</th><th>Net Hospital Settlement</th></tr></thead>
+            <tbody>${rows.map(r => `<tr>
+                <td><strong>${escHtml(r.hospital_name)}</strong></td>
+                <td>${r.redemptions_count}</td>
+                <td>${fmtInr(r.gross_original_consultation)}</td>
+                <td style="color:#b45309;">${fmtInr(r.hospital_funded_discount)}</td>
+                <td style="color:#7c3aed;">${fmtInr(r.platform_funded_discount)}</td>
+                <td style="color:#0f766e;">${fmtInr(r.bank_funded_discount)}</td>
+                <td>${fmtInr(r.platform_commission)}</td>
+                <td style="font-weight:800;color:#15803d;">${fmtInr(r.net_hospital_settlement)}</td>
+            </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:#64748b;">No confirmed hospital offer redemptions yet.</td></tr>'}</tbody>
+        </table></div>`;
+    } catch (err) {
+        showOfferToast(err.message, false);
+    }
+}
+
+async function downloadOffersCsv() {
+    try {
+        const base = (typeof API !== 'undefined' && API) ? API : 'https://carepath-3q9q.onrender.com';
+        const headers = typeof getAdminAuthHeaders === 'function'
+            ? getAdminAuthHeaders()
+            : { 'Authorization': `Bearer ${localStorage.getItem('adminToken') || ''}` };
+        const res = await fetch(`${base}/admin/offers/export-csv`, { headers });
+        if (!res.ok) throw new Error('Failed to export CSV');
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'qarovia_offers_financial_report.csv';
+        a.click();
+        URL.revokeObjectURL(url);
+    } catch (err) {
+        showOfferToast(err.message, false);
+    }
+}
+
+function closeOfferModal() {
+    document.getElementById('offerModal').classList.remove('open');
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    loadHospitalsDropdown();
+    loadOverview();
+});
+</script>
+</body>
+</html>

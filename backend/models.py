@@ -318,6 +318,16 @@ class Token(Base):
     prescription = Column(Text, nullable=True)
     notes = Column(Text, nullable=True)
 
+    # Offers & Discounts Financial Snapshots (Decimal paisa precision)
+    offer_id = Column(Integer, nullable=True, index=True)
+    coupon_code = Column(String(64), nullable=True, index=True)
+    original_consultation_fee = Column(Numeric(10, 2), nullable=True)
+    hospital_discount = Column(Numeric(10, 2), default=0.00, nullable=True)
+    platform_discount = Column(Numeric(10, 2), default=0.00, nullable=True)
+    bank_discount = Column(Numeric(10, 2), default=0.00, nullable=True)
+    total_discount = Column(Numeric(10, 2), default=0.00, nullable=True)
+    commission_basis = Column(String(64), nullable=True)
+
 
 class Admin(Base):
     __tablename__ = "admins"
@@ -599,6 +609,254 @@ class HospitalBackup(Base):
     is_purged = Column(Boolean, default=False, nullable=False, index=True)
     purged_at = Column(DateTime, nullable=True)
     purged_by = Column(String(255), nullable=True)
+
+
+# ============================================================
+# OFFERS & DISCOUNTS MANAGEMENT SYSTEM MODELS
+# ============================================================
+
+
+class OfferCampaign(Base):
+    __tablename__ = "offer_campaigns"
+
+    __table_args__ = (
+        Index("idx_offer_campaigns_status_dates", "status", "starts_at", "ends_at"),
+        Index("idx_offer_campaigns_owner_hosp", "owner_hospital_id", "status"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    campaign_type = Column(String(50), default="promotional", nullable=False, index=True)
+    funding_model = Column(String(30), default="platform", nullable=False, index=True)  # platform, hospital, joint, bank
+    owner_role = Column(String(20), default="admin", nullable=False)  # admin, hospital
+    owner_hospital_id = Column(Integer, nullable=True, index=True)
+    status = Column(String(30), default="active", nullable=False, index=True)  # draft, pending_approval, approved, active, paused, rejected, expired
+    budget_limit = Column(Numeric(12, 2), default=0.00, nullable=False)
+    budget_spent = Column(Numeric(12, 2), default=0.00, nullable=False)
+    budget_reserved = Column(Numeric(12, 2), default=0.00, nullable=False)
+    starts_at = Column(DateTime, nullable=True, index=True)
+    ends_at = Column(DateTime, nullable=True, index=True)
+    created_by = Column(String(255), nullable=True)
+    approved_by = Column(String(255), nullable=True)
+    approved_at = Column(DateTime, nullable=True)
+    rejection_reason = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class Offer(Base):
+    __tablename__ = "offers"
+
+    __table_args__ = (
+        Index("idx_offers_active_window", "is_active", "approval_status", "starts_at", "ends_at"),
+        Index("idx_offers_target_hosp_doc", "target_hospital_id", "target_doctor_id"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    campaign_id = Column(Integer, nullable=True, index=True)
+    code = Column(String(64), nullable=False, unique=True, index=True)
+    title = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    discount_type = Column(String(20), default="fixed", nullable=False)  # fixed, percentage
+    discount_value = Column(Numeric(10, 2), default=0.00, nullable=False)
+    max_discount_amount = Column(Numeric(10, 2), nullable=True)
+    min_consultation_amount = Column(Numeric(10, 2), default=0.00, nullable=False)
+
+    funding_model = Column(String(30), default="platform", nullable=False, index=True)  # platform, hospital, joint, bank
+    hospital_share_pct = Column(Numeric(5, 2), default=0.00, nullable=False)
+    platform_share_pct = Column(Numeric(5, 2), default=100.00, nullable=False)
+    bank_share_pct = Column(Numeric(5, 2), default=0.00, nullable=False)
+
+    target_hospital_id = Column(Integer, nullable=True, index=True)
+    target_doctor_id = Column(Integer, nullable=True, index=True)
+    new_patient_only = Column(Boolean, default=False, nullable=False)
+    first_booking_only = Column(Boolean, default=False, nullable=False)
+    per_patient_limit = Column(Integer, default=1, nullable=False)
+    total_redemption_limit = Column(Integer, nullable=True)
+    total_redeemed_count = Column(Integer, default=0, nullable=False)
+    total_reserved_count = Column(Integer, default=0, nullable=False)
+    referral_owner_patient_id = Column(Integer, nullable=True, index=True)
+
+    allowed_days = Column(String(120), nullable=True)
+    allowed_start_hour = Column(String(10), nullable=True)
+    allowed_end_hour = Column(String(10), nullable=True)
+    starts_at = Column(DateTime, nullable=True, index=True)
+    ends_at = Column(DateTime, nullable=True, index=True)
+
+    status = Column(String(30), default="active", nullable=False, index=True)
+    is_active = Column(Boolean, default=True, nullable=False, index=True)
+    approval_status = Column(String(30), default="APPROVED", nullable=False, index=True)
+    requires_admin_confirmation = Column(Boolean, default=False, nullable=False)
+    created_by_role = Column(String(20), default="admin", nullable=False)
+    created_by_id = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class OfferFunding(Base):
+    __tablename__ = "offer_funding"
+
+    id = Column(Integer, primary_key=True, index=True)
+    offer_id = Column(Integer, nullable=False, unique=True, index=True)
+    funding_model = Column(String(30), default="platform", nullable=False)
+    platform_contribution_pct = Column(Numeric(5, 2), default=100.00, nullable=False)
+    hospital_contribution_pct = Column(Numeric(5, 2), default=0.00, nullable=False)
+    bank_contribution_pct = Column(Numeric(5, 2), default=0.00, nullable=False)
+    platform_fixed_cap = Column(Numeric(12, 2), nullable=True)
+    hospital_fixed_cap = Column(Numeric(12, 2), nullable=True)
+    bank_fixed_cap = Column(Numeric(12, 2), nullable=True)
+    hospital_authorized_by = Column(String(255), nullable=True)
+    hospital_authorized_at = Column(DateTime, nullable=True)
+    admin_approved_by = Column(String(255), nullable=True)
+    admin_approved_at = Column(DateTime, nullable=True)
+    high_value_confirmed = Column(Boolean, default=False, nullable=False)
+    agreement_notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class SponsorshipRecord(Base):
+    __tablename__ = "sponsorship_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    campaign_id = Column(Integer, nullable=True, index=True)
+    offer_id = Column(Integer, nullable=True, index=True)
+    bank_name = Column(String(255), nullable=False)
+    external_campaign_id = Column(String(120), nullable=True, index=True)
+    promised_amount = Column(Numeric(12, 2), default=0.00, nullable=False)
+    verified_amount = Column(Numeric(12, 2), default=0.00, nullable=False)
+    receivable_amount = Column(Numeric(12, 2), default=0.00, nullable=False)
+    reconciled_amount = Column(Numeric(12, 2), default=0.00, nullable=False)
+    verification_status = Column(String(30), default="UNVERIFIED", nullable=False, index=True)  # UNVERIFIED, VERIFIED, RECONCILED, DISPUTED
+    verified_by = Column(String(255), nullable=True)
+    verified_at = Column(DateTime, nullable=True)
+    settlement_reference = Column(String(255), nullable=True)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class OfferUsageLimit(Base):
+    __tablename__ = "offer_usage_limits"
+
+    __table_args__ = (
+        UniqueConstraint("offer_id", "patient_id", name="uq_offer_usage_offer_patient"),
+        Index("idx_offer_usage_patient", "patient_id", "offer_id"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    offer_id = Column(Integer, nullable=False, index=True)
+    patient_id = Column(Integer, nullable=False, index=True)
+    reserved_count = Column(Integer, default=0, nullable=False)
+    confirmed_count = Column(Integer, default=0, nullable=False)
+    last_used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class OfferRedemption(Base):
+    __tablename__ = "offer_redemptions"
+
+    __table_args__ = (
+        Index("idx_redemptions_status_exp", "status", "expires_at"),
+        Index("idx_redemptions_patient_status", "patient_id", "status"),
+        Index("idx_redemptions_hosp_status", "hospital_id", "status"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    offer_id = Column(Integer, nullable=False, index=True)
+    campaign_id = Column(Integer, nullable=True, index=True)
+    coupon_code = Column(String(64), nullable=False, index=True)
+    patient_id = Column(Integer, nullable=False, index=True)
+    hospital_id = Column(Integer, nullable=False, index=True)
+    doctor_id = Column(Integer, nullable=True, index=True)
+    token_id = Column(Integer, nullable=True, index=True)
+    cashfree_order_id = Column(String(255), nullable=True, unique=True, index=True)
+    idempotency_key = Column(String(120), nullable=True, unique=True)
+    status = Column(String(30), default="RESERVED", nullable=False, index=True)  # RESERVED, CONFIRMED, RELEASED, CANCELLED, REFUNDED, EXPIRED
+
+    original_consultation_amount = Column(Numeric(10, 2), default=0.00, nullable=False)
+    hospital_discount = Column(Numeric(10, 2), default=0.00, nullable=False)
+    platform_discount = Column(Numeric(10, 2), default=0.00, nullable=False)
+    bank_discount = Column(Numeric(10, 2), default=0.00, nullable=False)
+    total_discount = Column(Numeric(10, 2), default=0.00, nullable=False)
+    payable_consultation_amount = Column(Numeric(10, 2), default=0.00, nullable=False)
+    platform_fee = Column(Numeric(10, 2), default=10.00, nullable=False)
+    gst_amount = Column(Numeric(10, 2), default=0.00, nullable=False)
+    gateway_fee_amount = Column(Numeric(10, 2), default=0.00, nullable=False)
+    final_payable_amount = Column(Numeric(10, 2), default=0.00, nullable=False)
+
+    commission_basis = Column(String(64), default="net_after_hospital_discount", nullable=False)
+    commission_basis_amount = Column(Numeric(10, 2), default=0.00, nullable=False)
+    commission_percentage = Column(Numeric(5, 2), default=0.00, nullable=False)
+    commission_amount = Column(Numeric(10, 2), default=0.00, nullable=False)
+    hospital_settlement_amount = Column(Numeric(10, 2), default=0.00, nullable=False)
+    refund_amount = Column(Numeric(10, 2), default=0.00, nullable=False)
+
+    reserved_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    expires_at = Column(DateTime, nullable=True, index=True)
+    confirmed_at = Column(DateTime, nullable=True)
+    released_at = Column(DateTime, nullable=True)
+    refunded_at = Column(DateTime, nullable=True)
+
+
+class DiscountLedger(Base):
+    __tablename__ = "discount_ledger"
+
+    __table_args__ = (
+        Index("idx_discount_ledger_source_time", "funding_source", "created_at"),
+        Index("idx_discount_ledger_hosp_time", "hospital_id", "created_at"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    entry_type = Column(String(50), nullable=False, index=True)  # DISCOUNT_RESERVATION, PLATFORM_EXPENSE, HOSPITAL_CONTRIBUTION, BANK_SPONSORED, BANK_RECEIVABLE, REFUND_REVERSAL, COMPENSATING_ADJUSTMENT
+    funding_source = Column(String(30), nullable=False, index=True)  # platform, hospital, bank
+    debit_amount = Column(Numeric(12, 2), default=0.00, nullable=False)
+    credit_amount = Column(Numeric(12, 2), default=0.00, nullable=False)
+    offer_id = Column(Integer, nullable=True, index=True)
+    campaign_id = Column(Integer, nullable=True, index=True)
+    redemption_id = Column(Integer, nullable=True, index=True)
+    token_id = Column(Integer, nullable=True, index=True)
+    hospital_id = Column(Integer, nullable=True, index=True)
+    patient_id = Column(Integer, nullable=True, index=True)
+    cashfree_order_id = Column(String(255), nullable=True, index=True)
+    is_reversal = Column(Boolean, default=False, nullable=False)
+    parent_entry_id = Column(Integer, nullable=True)
+    description = Column(Text, nullable=True)
+    created_by = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class OfferApprovalHistory(Base):
+    __tablename__ = "offer_approval_history"
+
+    id = Column(Integer, primary_key=True, index=True)
+    offer_id = Column(Integer, nullable=True, index=True)
+    campaign_id = Column(Integer, nullable=True, index=True)
+    action = Column(String(60), nullable=False, index=True)
+    actor_role = Column(String(30), nullable=False)
+    actor_id = Column(Integer, nullable=True)
+    actor_email = Column(String(255), nullable=True)
+    previous_status = Column(String(40), nullable=True)
+    new_status = Column(String(40), nullable=True)
+    remarks = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class OfferNotification(Base):
+    __tablename__ = "offer_notifications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    recipient_role = Column(String(30), nullable=False, index=True)  # patient, hospital, admin
+    recipient_id = Column(Integer, nullable=True, index=True)
+    event_type = Column(String(60), nullable=False, index=True)
+    title = Column(String(255), nullable=False)
+    message = Column(Text, nullable=False)
+    offer_id = Column(Integer, nullable=True, index=True)
+    campaign_id = Column(Integer, nullable=True, index=True)
+    is_read = Column(Boolean, default=False, nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
 
 
 

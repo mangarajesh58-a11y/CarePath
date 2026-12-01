@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#2563eb">
+    <title>Offers &amp; Discounts - Q-Arovia Hospital</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="icon" type="image/png" href="qarovia-ai-small.png">
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #f8fafc;
+            color: #0f172a;
+            margin: 0;
+            padding-bottom: 84px;
+        }
+        .h-header {
+            position: sticky;
+            top: 0;
+            z-index: 50;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid #e2e8f0;
+            padding: 12px 16px;
+        }
+        .h-header-inner {
+            max-width: 1100px;
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .h-container {
+            max-width: 1100px;
+            margin: 0 auto;
+            padding: 16px;
+        }
+        .kpi-row {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+        .kpi-box {
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            padding: 14px;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+        }
+        .kpi-box span {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: #64748b;
+            display: block;
+            margin-bottom: 4px;
+        }
+        .kpi-box strong {
+            font-size: 20px;
+            font-weight: 800;
+            color: #0f172a;
+        }
+        .card {
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 16px;
+            padding: 18px;
+            margin-bottom: 18px;
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+        }
+        .tabs {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 16px;
+        }
+        .tab-pill {
+            padding: 9px 16px;
+            border-radius: 10px;
+            border: 1.5px solid #cbd5e1;
+            background: #fff;
+            color: #475569;
+            font-weight: 700;
+            font-size: 13px;
+            cursor: pointer;
+        }
+        .tab-pill.active {
+            background: #2563eb;
+            color: #fff;
+            border-color: #2563eb;
+        }
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 12px;
+        }
+        .f-field {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .f-field label {
+            font-size: 12px;
+            font-weight: 700;
+            color: #334155;
+        }
+        .f-field input, .f-field select, .f-field textarea {
+            padding: 10px 12px;
+            border: 1.5px solid #cbd5e1;
+            border-radius: 10px;
+            font-size: 13.5px;
+            font-family: inherit;
+        }
+        .btn-main {
+            background: linear-gradient(135deg, #2563eb, #1d4ed8);
+            color: #fff;
+            border: none;
+            border-radius: 10px;
+            padding: 11px 20px;
+            font-weight: 700;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .table-wrap { overflow-x: auto; }
+        table.h-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        table.h-table th { text-align: left; padding: 10px; background: #f8fafc; color: #475569; font-size: 11.5px; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; }
+        table.h-table td { padding: 10px; border-bottom: 1px solid #f1f5f9; }
+        .badge { display:inline-block; padding:3px 8px; border-radius:999px; font-size:11px; font-weight:800; }
+        .b-green { background:#dcfce7; color:#166534; }
+        .b-amber { background:#fef3c7; color:#92400e; }
+        .b-red { background:#fee2e2; color:#991b1b; }
+        .b-blue { background:#e0f2fe; color:#075985; }
+    </style>
+</head>
+
+<body>
+<header class="h-header">
+    <div class="h-header-inner">
+        <div style="display:flex; align-items:center; gap:10px;">
+            <a href="dashboard.html" style="text-decoration:none; font-size:20px; color:#0f172a; font-weight:800;">←</a>
+            <img src="qarovia-ai-small.png" alt="Q-Arovia" style="width:34px; height:34px; border-radius:8px;">
+            <div>
+                <div style="font-weight:800; font-size:16px;">Hospital Offers &amp; Discounts</div>
+                <div style="font-size:11.5px; color:#64748b;" id="hospSubLabel">Promotional Campaigns &amp; Savings Reports</div>
+            </div>
+        </div>
+        <button type="button" class="btn-main" style="padding:8px 14px; font-size:12.5px;" onclick="switchHospTab('create')">+ Request Campaign</button>
+    </div>
+</header>
+
+<div class="h-container">
+    <div id="hospToast" style="display:none; padding:12px 15px; border-radius:10px; margin-bottom:14px; font-weight:700; font-size:13px;"></div>
+
+    <div class="kpi-row" id="hospKpiRow"></div>
+
+    <div class="tabs">
+        <button type="button" class="tab-pill active" data-t="campaigns" onclick="switchHospTab('campaigns')">📋 My Campaigns</button>
+        <button type="button" class="tab-pill" data-t="create" onclick="switchHospTab('create')">➕ Create Campaign Request</button>
+        <button type="button" class="tab-pill" data-t="redemptions" onclick="switchHospTab('redemptions')">💰 Redemptions &amp; Settlement</button>
+    </div>
+
+    <!-- CAMPAIGNS LIST -->
+    <div id="tab-campaigns" class="card">
+        <h3 style="margin-top:0;">Hospital Promotional Campaigns</h3>
+        <div id="hospCampaignsList" class="table-wrap">Loading...</div>
+    </div>
+
+    <!-- CREATE OFFER REQUEST -->
+    <div id="tab-create" class="card" style="display:none;">
+        <h3 style="margin-top:0;">Submit Promotional Discount Campaign</h3>
+        <p style="font-size:12.5px; color:#475569; margin-bottom:14px; background:#fffbeb; border:1px solid #fde68a; padding:10px 12px; border-radius:8px;">
+            <b>Financial Governance Notice:</b> All hospital campaigns require Q-Arovia Admin approval before going live.
+            Hospital-funded discounts are authorized solely against your consultation fee settlement; joint-funded Q-Arovia platform contributions can only be granted by Q-Arovia Admin.
+        </p>
+        <form onsubmit="submitHospOffer(event)">
+            <div class="form-grid">
+                <div class="f-field"><label for="hCode">Coupon Code *</label><input id="hCode" type="text" required placeholder="e.g. CARE100" style="text-transform:uppercase;"></div>
+                <div class="f-field"><label for="hTitle">Offer Title *</label><input id="hTitle" type="text" required placeholder="Flat ₹100 Off Cardiology OPD"></div>
+                <div class="f-field">
+                    <label for="hFundModel">Funding Type</label>
+                    <select id="hFundModel" onchange="toggleHospJointFields()">
+                        <option value="hospital">Hospital-Funded (100% Hospital)</option>
+                        <option value="joint">Request Joint-Funded Campaign</option>
+                    </select>
+                </div>
+                <div class="f-field">
+                    <label for="hHospShare">Proposed Hospital Share (%)</label>
+                    <input id="hHospShare" type="number" step="0.01" min="0" max="100" value="100" readonly>
+                </div>
+                <div class="f-field" id="hPlatShareWrap" style="display:none;">
+                    <label for="hPlatShare">Requested Q-Arovia Share (% — Requires Admin Approval)</label>
+                    <input id="hPlatShare" type="number" step="0.01" min="0" max="100" value="40" oninput="document.getElementById('hHospShare').value = Math.max(0, 100 - (parseFloat(this.value||0))).toFixed(2)">
+                </div>
+                <div class="f-field">
+                    <label for="hDiscType">Discount Type</label>
+                    <select id="hDiscType">
+                        <option value="fixed">Fixed ₹</option>
+                        <option value="percentage">Percentage %</option>
+                    </select>
+                </div>
+                <div class="f-field"><label for="hDiscVal">Discount Value *</label><input id="hDiscVal" type="number" step="0.01" min="0" required placeholder="100"></div>
+                <div class="f-field"><label for="hMaxCap">Max Cap (₹)</label><input id="hMaxCap" type="number" step="0.01" min="0" placeholder="Optional"></div>
+                <div class="f-field"><label for="hMinAmt">Min Consultation Fee (₹)</label><input id="hMinAmt" type="number" step="0.01" min="0" value="0"></div>
+                <div class="f-field"><label for="hDoctor">Participating Doctor</label><select id="hDoctor"><option value="">All Hospital Doctors</option></select></div>
+                <div class="f-field"><label for="hBudget">Max Campaign Budget (₹)</label><input id="hBudget" type="number" step="0.01" min="0" value="5000"></div>
+                <div class="f-field"><label for="hPerPatient">Per-Patient Limit</label><input id="hPerPatient" type="number" min="1" max="50" value="1"></div>
+                <div class="f-field"><label for="hStart">Start Date (IST)</label><input id="hStart" type="datetime-local"></div>
+                <div class="f-field"><label for="hEnd">End Date (IST)</label><input id="hEnd" type="datetime-local"></div>
+            </div>
+            <div class="f-field" style="margin-top:12px;"><label for="hDesc">Offer Description</label><textarea id="hDesc" rows="2" placeholder="Applicable on OPD visits..."></textarea></div>
+            <div style="display:flex; gap:16px; margin:12px 0; font-size:13px; font-weight:600;">
+                <label><input type="checkbox" id="hNewPat"> New Patients Only</label>
+                <label><input type="checkbox" id="hFirstBook"> First Booking Only</label>
+            </div>
+            <button type="submit" class="btn-main">Submit Campaign for Admin Approval</button>
+        </form>
+    </div>
+
+    <!-- REDEMPTIONS & EXPENSES -->
+    <div id="tab-redemptions" class="card" style="display:none;">
+        <h3 style="margin-top:0;">Offer Redemptions &amp; Net Settlement Breakdown</h3>
+        <div id="hospRedemptionsList" class="table-wrap">Loading...</div>
+    </div>
+</div>
+
+<nav class="mobile-bottom-dock" aria-label="Mobile Navigation">
+    <a href="dashboard.html" class="dock-item"><span class="dock-icon">🏠</span><span>Call</span></a>
+    <a href="token-queue.html" class="dock-item"><span class="dock-icon">🎟️</span><span>Queue</span></a>
+    <a href="doctors.html" class="dock-item"><span class="dock-icon">🩺</span><span>Doctors</span></a>
+    <a href="offers.html" class="dock-item active"><span class="dock-icon">🎁</span><span>Offers</span></a>
+    <a href="profile.html" class="dock-item"><span class="dock-icon">⚙️</span><span>Profile</span></a>
+</nav>
+
+<script src="script.js"></script>
+<script>
+const escH = (v) => String(v ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function toastHosp(msg, ok = true) {
+    const el = document.getElementById('hospToast');
+    el.style.display = 'block';
+    el.style.background = ok ? '#dcfce7' : '#fee2e2';
+    el.style.color = ok ? '#166534' : '#991b1b';
+    el.textContent = msg;
+    setTimeout(() => { el.style.display = 'none'; }, 5000);
+}
+
+async function hOfferFetch(path, opts = {}) {
+    const base = (typeof API !== 'undefined' && API) ? API : 'https://carepath-3q9q.onrender.com';
+    const headers = typeof getHospitalAuthHeaders === 'function'
+        ? getHospitalAuthHeaders(true)
+        : { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('hospitalToken') || ''}` };
+    const res = await fetch(`${base}${path}`, { ...opts, headers: { ...headers, ...(opts.headers || {}) } });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `Error (${res.status})`);
+    return data;
+}
+
+function toggleHospJointFields() {
+    const m = document.getElementById('hFundModel').value;
+    const platWrap = document.getElementById('hPlatShareWrap');
+    const hospInput = document.getElementById('hHospShare');
+    if (m === 'joint') {
+        platWrap.style.display = 'flex';
+        hospInput.readOnly = false;
+        hospInput.value = 60;
+        document.getElementById('hPlatShare').value = 40;
+    } else {
+        platWrap.style.display = 'none';
+        hospInput.readOnly = true;
+        hospInput.value = 100;
+    }
+}
+
+function switchHospTab(tab) {
+    document.querySelectorAll('.tab-pill').forEach(b => b.classList.toggle('active', b.dataset.t === tab));
+    document.getElementById('tab-campaigns').style.display = tab === 'campaigns' ? 'block' : 'none';
+    document.getElementById('tab-create').style.display = tab === 'create' ? 'block' : 'none';
+    document.getElementById('tab-redemptions').style.display = tab === 'redemptions' ? 'block' : 'none';
+    if (tab === 'redemptions') loadHospRedemptions();
+    if (tab === 'campaigns') loadHospOffers();
+}
+
+async function loadHospDoctors() {
+    const hid = typeof getHospitalId === 'function' ? getHospitalId() : localStorage.getItem('hospital_id');
+    if (!hid) return;
+    try {
+        const docs = await hOfferFetch(`/hospitals/${hid}/doctors`);
+        const arr = Array.isArray(docs) ? docs : (docs.doctors || []);
+        document.getElementById('hDoctor').innerHTML = '<option value="">All Hospital Doctors</option>' +
+            arr.map(d => `<option value="${d.id}">Dr. ${escH(d.name)} (${escH(d.department)} - ₹${d.token_fee})</option>`).join('');
+    } catch (_) {}
+}
+
+async function loadHospOverview() {
+    try {
+        const data = await hOfferFetch('/hospital/offers/overview');
+        const c = data.counts || {};
+        const f = data.financials || {};
+        document.getElementById('hospKpiRow').innerHTML = `
+            <div class="kpi-box"><span>Total Campaigns</span><strong>${c.total_campaigns || 0}</strong></div>
+            <div class="kpi-box"><span>Approved &amp; Active</span><strong style="color:#16a34a;">${c.active || 0}</strong></div>
+            <div class="kpi-box"><span>Pending Approval</span><strong style="color:#d97706;">${c.pending || 0}</strong></div>
+            <div class="kpi-box"><span>Total Redemptions</span><strong>${f.total_redemptions || 0}</strong></div>
+            <div class="kpi-box"><span>Hospital Funded Expense</span><strong style="color:#b45309;">${inr(f.hospital_discount_expense)}</strong></div>
+            <div class="kpi-box"><span>Q-Arovia Co-Funded</span><strong style="color:#2563eb;">${inr(f.platform_co_funded)}</strong></div>
+            <div class="kpi-box"><span>Net Hospital Settlement</span><strong style="color:#15803d;">${inr(f.net_hospital_settlement)}</strong></div>
+        `;
+    } catch (err) {
+        toastHosp(err.message, false);
+    }
+}
+
+async function loadHospOffers() {
+    try {
+        const data = await hOfferFetch('/hospital/offers');
+        const list = data.offers || [];
+        document.getElementById('hospCampaignsList').innerHTML = list.length ? `<table class="h-table">
+            <thead><tr><th>Code &amp; Title</th><th>Discount</th><th>Funding Split</th><th>Doctor</th><th>Usage / Budget</th><th>Approval / Status</th><th>Control</th></tr></thead>
+            <tbody>${list.map(o => `<tr>
+                <td><b>${escH(o.code)}</b><div style="font-size:11.5px;color:#64748b;">${escH(o.title)}</div></td>
+                <td>${o.discount_type === 'percentage' ? `${o.discount_value}%` : inr(o.discount_value)}</td>
+                <td>H:${o.hospital_share_pct}% | P:${o.platform_share_pct}%</td>
+                <td>${o.target_doctor_name ? 'Dr. ' + escH(o.target_doctor_name) : 'All Doctors'}</td>
+                <td>${o.total_redeemed_count || 0} used<div style="font-size:11px;color:#64748b;">Budget: ${o.budget_limit ? inr(o.budget_spent) + '/' + inr(o.budget_limit) : 'Uncapped'}</div></td>
+                <td><span class="badge ${o.approval_status==='APPROVED'?'b-green':o.approval_status==='PENDING'?'b-amber':'b-red'}">${escH(o.approval_status)}</span> <span class="badge b-blue">${escH(o.status)}</span></td>
+                <td>${o.approval_status==='APPROVED' ? `<button class="tab-pill" style="padding:5px 10px;font-size:11px;" onclick="toggleHospOffer(${o.id})">${o.is_active ? 'Pause' : 'Resume'}</button>` : '<span style="font-size:11px;color:#94a3b8;">Awaiting Admin</span>'}</td>
+            </tr>`).join('')}</tbody>
+        </table>` : '<p style="color:#64748b;">No hospital promotional offers yet. Request your first campaign!</p>';
+    } catch (err) {
+        toastHosp(err.message, false);
+    }
+}
+
+async function submitHospOffer(e) {
+    e.preventDefault();
+    const model = document.getElementById('hFundModel').value;
+    const payload = {
+        code: document.getElementById('hCode').value.trim().toUpperCase(),
+        title: document.getElementById('hTitle').value.trim(),
+        description: document.getElementById('hDesc').value.trim(),
+        funding_model: model,
+        hospital_share_pct: parseFloat(document.getElementById('hHospShare').value || '100'),
+        platform_share_pct: model === 'joint' ? parseFloat(document.getElementById('hPlatShare').value || '0') : 0,
+        bank_share_pct: 0,
+        discount_type: document.getElementById('hDiscType').value,
+        discount_value: parseFloat(document.getElementById('hDiscVal').value || '0'),
+        max_discount_amount: document.getElementById('hMaxCap').value ? parseFloat(document.getElementById('hMaxCap').value) : null,
+        min_consultation_amount: parseFloat(document.getElementById('hMinAmt').value || '0'),
+        target_doctor_id: document.getElementById('hDoctor').value ? parseInt(document.getElementById('hDoctor').value, 10) : null,
+        budget_limit: parseFloat(document.getElementById('hBudget').value || '0'),
+        per_patient_limit: parseInt(document.getElementById('hPerPatient').value || '1', 10),
+        starts_at: document.getElementById('hStart').value || null,
+        ends_at: document.getElementById('hEnd').value || null,
+        new_patient_only: document.getElementById('hNewPat').checked,
+        first_booking_only: document.getElementById('hFirstBook').checked
+    };
+    try {
+        const res = await hOfferFetch('/hospital/offers', { method: 'POST', body: JSON.stringify(payload) });
+        toastHosp(res.message || 'Submitted for Admin approval!');
+        e.target.reset();
+        toggleHospJointFields();
+        loadHospOverview();
+        switchHospTab('campaigns');
+    } catch (err) {
+        toastHosp(err.message, false);
+    }
+}
+
+async function toggleHospOffer(id) {
+    try {
+        await hOfferFetch(`/hospital/offers/${id}/toggle`, { method: 'PATCH' });
+        toastHosp('Offer status updated.');
+        loadHospOffers();
+        loadHospOverview();
+    } catch (err) {
+        toastHosp(err.message, false);
+    }
+}
+
+async function loadHospRedemptions() {
+    try {
+        const data = await hOfferFetch('/hospital/offers/redemptions');
+        const rows = data.redemptions || [];
+        document.getElementById('hospRedemptionsList').innerHTML = rows.length ? `<table class="h-table">
+            <thead><tr><th>Coupon</th><th>Orig Fee</th><th>Hospital Discount</th><th>Q-Arovia Co-Fund</th><th>Final Paid</th><th>Net Settlement</th><th>Status</th></tr></thead>
+            <tbody>${rows.map(r => `<tr>
+                <td><b>${escH(r.coupon_code)}</b></td>
+                <td>${inr(r.original_consultation)}</td>
+                <td style="color:#b45309;">${inr(r.hospital_discount)}</td>
+                <td style="color:#2563eb;">${inr(r.platform_discount)}</td>
+                <td>${inr(r.final_payable)}</td>
+                <td style="color:#15803d;font-weight:700;">${inr(r.hospital_settlement)}</td>
+                <td><span class="badge ${r.status==='CONFIRMED'?'b-green':r.status==='REFUNDED'?'b-red':'b-amber'}">${escH(r.status)}</span></td>
+            </tr>`).join('')}</tbody>
+        </table>` : '<p style="color:#64748b;">No offer redemptions recorded yet.</p>';
+    } catch (err) {
+        toastHosp(err.message, false);
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    loadHospDoctors();
+    loadHospOverview();
+    loadHospOffers();
+});
+</script>
+</body>
+</html>
