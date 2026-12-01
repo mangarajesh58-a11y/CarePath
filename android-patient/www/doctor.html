@@ -1256,6 +1256,16 @@
     // ============================================================
     const urlParams = new URLSearchParams(window.location.search);
     const urlHospId = urlParams.get("id") || urlParams.get("hospital_id") || urlParams.get("hospitalId");
+    const urlDoctorId = urlParams.get("doctor_id") || urlParams.get("doctorId");
+
+    function safeSetStorage(key, value) {
+      try {
+        localStorage.setItem(key, String(value));
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
 
     let activeHospitalId = null;
     let activeHospitalName = null;
@@ -1675,8 +1685,9 @@
               <button
                 type="button"
                 class="btn-book-token"
+                data-doctor-id="${escapeHtml(String(doc.id ?? ''))}"
                 ${!isAvail ? 'disabled' : ''}
-                onclick="handleBookDoctor(${doc.id})"
+                onclick="handleBookDoctor(this.getAttribute('data-doctor-id'))"
               >
                 ${isAvail ? 'Book Token →' : 'Unavailable Today'}
               </button>
@@ -1690,7 +1701,7 @@
       activeHospitalId = null;
       activeHospitalName = null;
       selectedDeptFilter = "";
-      localStorage.removeItem("selectedHospitalId");
+      try { localStorage.removeItem("selectedHospitalId"); } catch (_) {}
       clearSearchInput();
       renderHospitalTabs();
       renderDepartmentChips();
@@ -1712,43 +1723,60 @@
     // 5. BOOK DOCTOR HANDLER (Smooth Token Checkout Routing)
     // ============================================================
     window.handleBookDoctor = function(docId) {
-      const doctor = allDoctors.find(d => Number(d.id) === Number(docId));
-      if (!doctor) return;
+      const doctor = allDoctors.find(d => String(d.id) === String(docId) || (!isNaN(Number(docId)) && Number(d.id) === Number(docId)));
+      if (!doctor) {
+        // Safe fallback if local doctor list hasn't hydrated yet
+        const fallbackHospId = activeHospitalId || urlHospId || "";
+        const fallbackParams = new URLSearchParams();
+        if (fallbackHospId) fallbackParams.set("hospital_id", String(fallbackHospId));
+        if (docId) fallbackParams.set("doctor_id", String(docId));
+        window.location.href = "token.html" + (fallbackParams.toString() ? "?" + fallbackParams.toString() : "");
+        return;
+      }
 
       const targetHospId = doctor.hospital_id || activeHospitalId || 15;
       const targetHospName = doctor.hospital_name || activeHospitalName || "Q-Arovia Partner Hospital";
 
-      localStorage.setItem("hospital_id", String(targetHospId));
-      localStorage.setItem("hospitalId", String(targetHospId));
-      localStorage.setItem("selectedHospitalId", String(targetHospId));
-      localStorage.setItem("selectedHospitalName", targetHospName);
+      safeSetStorage("hospital_id", String(targetHospId));
+      safeSetStorage("hospitalId", String(targetHospId));
+      safeSetStorage("selectedHospitalId", String(targetHospId));
+      safeSetStorage("selectedHospitalName", targetHospName);
 
       // Dynamic doctor token fee (0 if free, never hardcoded)
       const rawDocFee = (doctor.token_fee !== undefined && doctor.token_fee !== null) ? Number(doctor.token_fee) : 0;
-      localStorage.setItem("selectedHospitalTokenFee", String(rawDocFee));
-      localStorage.setItem("selectedDoctorTokenFee", String(rawDocFee));
+      safeSetStorage("selectedHospitalTokenFee", String(rawDocFee));
+      safeSetStorage("selectedDoctorTokenFee", String(rawDocFee));
 
-      localStorage.setItem("selectedDoctor", doctor.name || "");
-      localStorage.setItem("selectedDoctorId", String(doctor.id || ""));
-      localStorage.setItem("selectedDoctorPhoto", doctor.image_url || "");
+      safeSetStorage("selectedDoctor", doctor.name || "");
+      safeSetStorage("selectedDoctorId", String(doctor.id || ""));
+      safeSetStorage("selectedDoctorPhoto", doctor.image_url || "");
 
-      // Instant 0ms doctor photo resolution and browser preloading
-      const resolvedPhoto = QAroviaDoctorPhotos.resolvePhotoSrc(doctor);
-      if (resolvedPhoto) {
-        localStorage.setItem("selectedDoctorPhotoResolved", resolvedPhoto);
-        try {
+      // Instant 0ms doctor photo resolution and browser preloading (skip storing large data URIs to avoid QuotaExceededError)
+      try {
+        const resolvedPhoto = QAroviaDoctorPhotos.resolvePhotoSrc(doctor);
+        if (resolvedPhoto) {
+          if (!resolvedPhoto.startsWith("data:") && resolvedPhoto.length < 2048) {
+            safeSetStorage("selectedDoctorPhotoResolved", resolvedPhoto);
+          }
           const preImg = new Image();
           preImg.src = resolvedPhoto;
-        } catch (e) {}
-      }
+        }
+      } catch (e) {}
 
-      localStorage.setItem("selectedDoctorHours", doctor.consultation_hours_12h || "");
-      localStorage.setItem("selectedDoctorRoomNumber", doctor.room_number || "");
-      localStorage.setItem("selectedDepartment", doctor.department || "");
-      localStorage.setItem("selectedDoctorSpecialization", doctor.specialization || "");
-      localStorage.setItem("selectedDoctorDays", doctor.available_days || "Mon - Sat");
+      safeSetStorage("selectedDoctorHours", doctor.consultation_hours_12h || "");
+      safeSetStorage("selectedDoctorRoomNumber", doctor.room_number || "");
+      safeSetStorage("selectedDepartment", doctor.department || "");
+      safeSetStorage("selectedDoctorSpecialization", doctor.specialization || "");
+      safeSetStorage("selectedDoctorDays", doctor.available_days || "Mon - Sat");
 
-      window.location.href = "token.html";
+      const bookingParams = new URLSearchParams();
+      bookingParams.set("hospital_id", String(targetHospId));
+      if (doctor.id !== undefined && doctor.id !== null) bookingParams.set("doctor_id", String(doctor.id));
+      if (doctor.name) bookingParams.set("doctor", String(doctor.name));
+      if (doctor.department) bookingParams.set("department", String(doctor.department));
+      if (targetHospName) bookingParams.set("hospital", String(targetHospName));
+
+      window.location.href = "token.html?" + bookingParams.toString();
     };
 
     // ============================================================

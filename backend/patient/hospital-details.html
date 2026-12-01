@@ -634,11 +634,17 @@
 
                 button.onclick = () => {
                     const hId = String(hospitalData.id ?? hospitalData.hospital_id);
-                    localStorage.setItem("hospital_id", hId);
-                    localStorage.setItem("hospitalId", hId);
-                    localStorage.setItem("selectedHospitalId", hId);
-                    localStorage.setItem("selectedHospital", JSON.stringify(hospitalData));
-                    localStorage.setItem("selectedHospitalTokenFee", "0");
+                    const safeStore = (k, v) => {
+                        try { localStorage.setItem(k, String(v)); } catch (_) {}
+                    };
+                    safeStore("hospital_id", hId);
+                    safeStore("hospitalId", hId);
+                    safeStore("selectedHospitalId", hId);
+                    if (hospitalData.name || hospitalData.hospital_name) {
+                        safeStore("selectedHospitalName", hospitalData.name || hospitalData.hospital_name);
+                    }
+                    safeStore("selectedHospital", JSON.stringify(hospitalData));
+                    safeStore("selectedHospitalTokenFee", "0");
 
                     window.location.href = "./doctor.html?id=" + encodeURIComponent(hId);
                 };

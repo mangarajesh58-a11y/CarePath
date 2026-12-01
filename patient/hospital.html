@@ -790,40 +790,46 @@
 
 
             /* =========================================
-               SAVE DOCTOR
+               SAVE DOCTOR SAFELY
             ========================================== */
 
-            localStorage.setItem(
-                "selectedDoctorId",
-                doctor.id || ""
-            );
+            const safeStore = (k, v) => {
+                try { localStorage.setItem(k, String(v)); } catch (_) {}
+            };
 
+            const docHospId = doctor.hospital_id || localStorage.getItem("selectedHospitalId") || localStorage.getItem("hospital_id") || "";
+            if (docHospId) {
+                safeStore("hospital_id", docHospId);
+                safeStore("hospitalId", docHospId);
+                safeStore("selectedHospitalId", docHospId);
+            }
+            if (doctor.hospital_name) {
+                safeStore("selectedHospitalName", doctor.hospital_name);
+            }
+            const rawDocFee = (doctor.token_fee !== undefined && doctor.token_fee !== null) ? Number(doctor.token_fee) : 0;
+            safeStore("selectedHospitalTokenFee", rawDocFee);
+            safeStore("selectedDoctorTokenFee", rawDocFee);
 
-            localStorage.setItem(
-                "selectedDoctor",
-                doctor.name || ""
-            );
-
-
-            localStorage.setItem(
-                "selectedDepartment",
-                doctor.department || ""
-            );
-
-
-            localStorage.setItem(
-                "selectedDoctorSpecialization",
-                doctor.specialization || ""
-            );
-
-
+            safeStore("selectedDoctorId", doctor.id || "");
+            safeStore("selectedDoctor", doctor.name || "");
+            safeStore("selectedDepartment", doctor.department || "");
+            safeStore("selectedDoctorSpecialization", doctor.specialization || "");
+            safeStore("selectedDoctorHours", doctor.consultation_hours_12h || "");
+            safeStore("selectedDoctorDays", doctor.available_days || "Mon - Sat");
 
             /* =========================================
                GO TO PAYMENT / TOKEN PAGE
             ========================================== */
 
+            const params = new URLSearchParams();
+            if (docHospId) params.set("hospital_id", String(docHospId));
+            if (doctor.id != null) params.set("doctor_id", String(doctor.id));
+            if (doctor.name) params.set("doctor", String(doctor.name));
+            if (doctor.department) params.set("department", String(doctor.department));
+            if (doctor.hospital_name) params.set("hospital", String(doctor.hospital_name));
+
             window.location.href =
-                "token.html";
+                "token.html?" + params.toString();
 
         }
 

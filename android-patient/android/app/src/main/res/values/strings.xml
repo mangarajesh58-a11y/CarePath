@@ -4,4 +4,5 @@
     <string name="title_activity_main">Q-Arovia Patient</string>
     <string name="package_name">com.qarovia.patient</string>
     <string name="custom_url_scheme">com.qarovia.patient</string>
+    <string name="google_web_client_id" translatable="false">124194505435-nirpgumce4ek0f368mjnkm8daq5dof9p.apps.googleusercontent.com</string>
 </resources>

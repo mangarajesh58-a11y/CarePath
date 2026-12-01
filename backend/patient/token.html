@@ -6,6 +6,51 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#071329">
     <title>Q-Arovia - Book Appointment</title>
+    <link rel="preconnect" href="https://carepath-3q9q.onrender.com" crossorigin>
+    <script>
+      (function() {
+        try {
+          var q = new URLSearchParams(window.location.search);
+          var oid = q.get("cashfree_order_id") || q.get("order_id");
+          var tok = localStorage.getItem("patientToken") || localStorage.getItem("patient_token") || localStorage.getItem("token");
+          if (oid && tok) {
+            var bData = {};
+            try {
+              var rawB = localStorage.getItem("pendingBeneficiaryDetails");
+              if (rawB) bData = JSON.parse(rawB) || {};
+            } catch (e) {}
+            var st = function() {
+              for (var i = 0; i < arguments.length; i++) {
+                var v = localStorage.getItem(arguments[i]);
+                if (v && v.trim()) return v.trim();
+              }
+              return "";
+            };
+            window.__earlyVerifyOrderId = oid;
+            window.__earlyVerifyPromise = fetch("https://carepath-3q9q.onrender.com/payments/verify", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + tok.trim()
+              },
+              body: JSON.stringify({
+                patient_name: (bData && bData.patient_name) || st("patientName", "patient_name", "full_name") || "Patient",
+                patient_email: (bData && bData.patient_email) || "",
+                patient_phone: (bData && bData.patient_phone) || "",
+                booking_for: (bData && bData.booking_for) || "self",
+                patient_relation: (bData && bData.patient_relation) || "Self",
+                patient_age: (bData && bData.patient_age) || null,
+                hospital: st("selectedHospitalName", "tokenHospital", "hospital"),
+                department: st("selectedDepartment", "tokenDepartment", "department"),
+                doctor: st("selectedDoctor", "selectedDoctorName", "tokenDoctor", "doctor"),
+                appointment_date: st("selectedAppointmentDate", "appointmentDate") || null,
+                cashfree_order_id: oid
+              })
+            });
+          }
+        } catch (e) {}
+      })();
+    </script>
 
     <style>
         * { box-sizing: border-box; }
@@ -629,13 +674,42 @@ function escapeHtml(str) {
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
 }
+const safeSetStorage = (key, value) => {
+    try {
+        localStorage.setItem(key, String(value));
+        return true;
+    } catch (e) {
+        return false;
+    }
+};
 const stored = (...keys) => {
     for (const key of keys) {
-        const value = localStorage.getItem(key);
-        if (value && value.trim()) return value.trim();
+        try {
+            const value = localStorage.getItem(key);
+            if (value && value.trim()) return value.trim();
+        } catch (e) {}
     }
     return "";
 };
+
+const initialUrlParams = new URLSearchParams(window.location.search);
+const urlParamHospId = initialUrlParams.get("hospital_id") || initialUrlParams.get("hospitalId") || initialUrlParams.get("id");
+const urlParamDocId = initialUrlParams.get("doctor_id") || initialUrlParams.get("doctorId");
+const urlParamHospName = initialUrlParams.get("hospital") || initialUrlParams.get("hospital_name");
+const urlParamDocName = initialUrlParams.get("doctor");
+const urlParamDept = initialUrlParams.get("department");
+const urlParamDate = initialUrlParams.get("date");
+
+if (urlParamHospId) {
+    safeSetStorage("selectedHospitalId", urlParamHospId);
+    safeSetStorage("hospital_id", urlParamHospId);
+    safeSetStorage("hospitalId", urlParamHospId);
+}
+if (urlParamDocId) safeSetStorage("selectedDoctorId", urlParamDocId);
+if (urlParamHospName) safeSetStorage("selectedHospitalName", urlParamHospName);
+if (urlParamDocName) safeSetStorage("selectedDoctor", urlParamDocName);
+if (urlParamDept) safeSetStorage("selectedDepartment", urlParamDept);
+if (urlParamDate) safeSetStorage("selectedAppointmentDate", urlParamDate);
 
 function showMessage(text, type = "info") {
     const element = byId("message");
@@ -704,19 +778,23 @@ async function refreshAuthToken() {
 }
 
 function getSelectedHospitalName() {
-    return stored("selectedHospitalName", "tokenHospital", "hospital");
+    return urlParamHospName || stored("selectedHospitalName", "tokenHospital", "hospital");
 }
 
 function getSelectedDepartment() {
-    return stored("selectedDepartment", "tokenDepartment", "department");
+    return urlParamDept || stored("selectedDepartment", "tokenDepartment", "department");
 }
 
 function getSelectedDoctor() {
-    return stored("selectedDoctor", "selectedDoctorName", "tokenDoctor", "doctor");
+    return urlParamDocName || stored("selectedDoctor", "selectedDoctorName", "tokenDoctor", "doctor");
+}
+
+function getSelectedDoctorId() {
+    return urlParamDocId || stored("selectedDoctorId", "doctor_id", "doctorId");
 }
 
 let hospitalFee = 0;
-let hospitalId = stored("selectedHospitalId", "hospital_id", "hospitalId");
+let hospitalId = urlParamHospId || stored("selectedHospitalId", "hospital_id", "hospitalId");
 let currentDoctor = null;
 let isBusy = false;
 
@@ -774,9 +852,11 @@ function refreshButton() {
 }
 
 function handleAuthRequired() {
-    sessionStorage.setItem("loginRedirect", "token.html");
-    localStorage.removeItem("patientToken");
-    localStorage.removeItem("patient_token");
+    sessionStorage.setItem("loginRedirect", "token.html" + (window.location.search || ""));
+    try {
+        localStorage.removeItem("patientToken");
+        localStorage.removeItem("patient_token");
+    } catch (_) {}
     showMessage("Your session has expired. Please sign in to confirm your booking.", "error");
     const btn = byId("payButton");
     btn.disabled = false;
@@ -793,7 +873,7 @@ function applyDoctorPhoto(srcOrDoc) {
         src = srcOrDoc.photo_base64 ||
               (srcOrDoc.image_url ? (srcOrDoc.image_url.startsWith("http") ? srcOrDoc.image_url : `${API}${srcOrDoc.image_url.startsWith("/") ? "" : "/"}${srcOrDoc.image_url}`) : null);
     }
-    const docId = stored("selectedDoctorId");
+    const docId = getSelectedDoctorId();
     if (!src) {
         src = localStorage.getItem("selectedDoctorPhotoResolved") ||
               (docId ? localStorage.getItem("cp_doc_img_" + docId) : null) ||
@@ -828,10 +908,49 @@ function applyDoctorPhoto(srcOrDoc) {
     }
 }
 
+function hydrateBookingFromDoctorRecord(docData) {
+    if (!docData || typeof docData !== "object") return;
+    currentDoctor = docData;
+    if (docData.hospital_id && !hospitalId) {
+        hospitalId = String(docData.hospital_id);
+        safeSetStorage("selectedHospitalId", hospitalId);
+        safeSetStorage("hospital_id", hospitalId);
+        safeSetStorage("hospitalId", hospitalId);
+    }
+    if (docData.hospital_name) {
+        safeSetStorage("selectedHospitalName", docData.hospital_name);
+        if (byId("hospitalName")) byId("hospitalName").textContent = docData.hospital_name;
+    }
+    if (docData.name) {
+        safeSetStorage("selectedDoctor", docData.name);
+        if (byId("doctor")) byId("doctor").textContent = docData.name;
+    }
+    if (docData.department) {
+        safeSetStorage("selectedDepartment", docData.department);
+        if (byId("department")) byId("department").textContent = docData.department;
+    }
+    if (docData.id != null) {
+        safeSetStorage("selectedDoctorId", docData.id);
+    }
+    if (docData.available_days) {
+        safeSetStorage("selectedDoctorDays", docData.available_days);
+        if (byId("doctorDays")) {
+            byId("doctorDays").textContent = docData.available_days;
+            if (byId("doctorDaysRow")) byId("doctorDaysRow").style.display = "flex";
+        }
+    }
+    if (docData.consultation_hours_12h && byId("consultationHours")) {
+        safeSetStorage("selectedDoctorHours", docData.consultation_hours_12h);
+        byId("consultationHours").textContent = docData.consultation_hours_12h;
+    }
+    if (docData.image_url) safeSetStorage("selectedDoctorPhoto", docData.image_url);
+    applyDoctorPhoto(docData);
+}
+
 async function recalculateDynamicFees() {
-    const docId = stored("selectedDoctorId");
+    const docId = getSelectedDoctorId();
     const docName = getSelectedDoctor();
-    const hospId = stored("selectedHospitalId", "hospital_id");
+    const hospId = hospitalId || stored("selectedHospitalId", "hospital_id");
 
     if (byId("doctorTokenFee") && !isFeeVerified) byId("doctorTokenFee").textContent = "Calculating...";
     if (byId("tokenFee") && !isFeeVerified) byId("tokenFee").textContent = "Calculating...";
@@ -847,7 +966,7 @@ async function recalculateDynamicFees() {
             if (typeof pfData.platform_fee === "number" && pfData.platform_fee >= 0) {
                 pf = pfData.platform_fee;
                 PLATFORM_FEE = pf;
-                localStorage.setItem("qarovia_platform_fee", String(pf));
+                safeSetStorage("qarovia_platform_fee", String(pf));
             }
         }
     } catch (e) {
@@ -868,10 +987,9 @@ async function recalculateDynamicFees() {
             const docRes = await fetch(`${API}/doctors/${encodeURIComponent(docId)}?t=${Date.now()}`);
             if (docRes.ok) {
                 const docData = await docRes.json();
+                hydrateBookingFromDoctorRecord(docData);
                 if (docData && typeof docData.token_fee !== "undefined" && docData.token_fee !== null) {
                     df = Number(docData.token_fee) || 0;
-                    currentDoctor = docData;
-                    applyDoctorPhoto(docData);
                 }
             }
         } catch (e) {
@@ -886,10 +1004,11 @@ async function recalculateDynamicFees() {
             if (hospDocRes.ok) {
                 const docList = await hospDocRes.json();
                 const matched = docList.find(d => (docId && String(d.id) === String(docId)) || (docName && d.name === docName));
-                if (matched && typeof matched.token_fee !== "undefined" && matched.token_fee !== null) {
-                    df = Number(matched.token_fee) || 0;
-                    currentDoctor = matched;
-                    applyDoctorPhoto(matched);
+                if (matched) {
+                    hydrateBookingFromDoctorRecord(matched);
+                    if (typeof matched.token_fee !== "undefined" && matched.token_fee !== null) {
+                        df = Number(matched.token_fee) || 0;
+                    }
                 }
             }
         } catch (e) {
@@ -917,8 +1036,8 @@ async function recalculateDynamicFees() {
         if (byId("platformFee")) byId("platformFee").textContent = money(platformFee);
         if (byId("totalAmount")) byId("totalAmount").textContent = money(totalAmountToPay);
 
-        localStorage.setItem("selectedDoctorTokenFee", String(doctorTokenFee));
-        localStorage.setItem("selectedTotalAmount", String(totalAmountToPay));
+        safeSetStorage("selectedDoctorTokenFee", String(doctorTokenFee));
+        safeSetStorage("selectedTotalAmount", String(totalAmountToPay));
     } else {
         isFeeVerified = false;
         doctorTokenFee = null;
@@ -997,8 +1116,17 @@ let currentHospitalClosures = [];
 let currentDoctorLeaves = [];
 
 async function loadDoctorSchedule() {
-    const docId = stored("selectedDoctorId");
+    const docId = getSelectedDoctorId();
     const docName = getSelectedDoctor();
+    if (!hospitalId && docId) {
+        try {
+            const dRes = await fetch(`${API}/doctors/${encodeURIComponent(docId)}`);
+            if (dRes.ok) {
+                const dObj = await dRes.json();
+                hydrateBookingFromDoctorRecord(dObj);
+            }
+        } catch (e) {}
+    }
     if (!hospitalId) return;
 
     // Fetch hospital operating hours & planned closures
@@ -1029,13 +1157,13 @@ async function loadDoctorSchedule() {
         if (doc) {
             currentDoctor = doc;
             const hours = doc.consultation_hours_12h || (doc.start_time && doc.end_time ? `${doc.start_time_12h || doc.start_time} - ${doc.end_time_12h || doc.end_time}` : "Regular OPD Hours");
-            localStorage.setItem("selectedDoctorHours", hours);
+            safeSetStorage("selectedDoctorHours", hours);
             if (byId("consultationHours")) {
                 byId("consultationHours").textContent = hours;
             }
 
             if (doc.available_days) {
-                localStorage.setItem("selectedDoctorDays", doc.available_days);
+                safeSetStorage("selectedDoctorDays", doc.available_days);
                 if (byId("doctorDays")) {
                     byId("doctorDays").textContent = doc.available_days;
                     byId("doctorDaysRow").style.display = "flex";
@@ -1043,7 +1171,7 @@ async function loadDoctorSchedule() {
             }
 
             if (doc.image_url) {
-                localStorage.setItem("selectedDoctorPhoto", doc.image_url);
+                safeSetStorage("selectedDoctorPhoto", doc.image_url);
             }
             applyDoctorPhoto(doc);
             recalculateDynamicFees();
@@ -1107,12 +1235,12 @@ function setupBookingDateOptions() {
         container.innerHTML = pillsHtml;
     }
 
-    const savedDate = stored("selectedAppointmentDate", "appointmentDate");
+    const savedDate = urlParamDate || stored("selectedAppointmentDate", "appointmentDate");
     if (savedDate && savedDate >= localToday && savedDate <= maxAdvanceDate) {
         dateInput.value = savedDate;
     } else {
         dateInput.value = localToday;
-        localStorage.setItem("selectedAppointmentDate", localToday);
+        safeSetStorage("selectedAppointmentDate", localToday);
     }
 
     highlightQuickDatePill(dateInput.value);
@@ -1123,7 +1251,7 @@ function selectAppointmentQuickDate(dateStr) {
     const dateInput = byId("appointmentDate");
     if (dateInput) {
         dateInput.value = dateStr;
-        localStorage.setItem("selectedAppointmentDate", dateStr);
+        safeSetStorage("selectedAppointmentDate", dateStr);
         highlightQuickDatePill(dateStr);
         validateAppointmentDate();
         refreshButton();
@@ -1232,6 +1360,18 @@ async function updateQueuePreview(dateVal) {
 
 async function loadHospitalFee() {
     if (!hospitalId) {
+        const docId = getSelectedDoctorId();
+        if (docId) {
+            try {
+                const dRes = await fetch(`${API}/doctors/${encodeURIComponent(docId)}`);
+                if (dRes.ok) {
+                    const dObj = await dRes.json();
+                    hydrateBookingFromDoctorRecord(dObj);
+                }
+            } catch (e) {}
+        }
+    }
+    if (!hospitalId) {
         showMessage("No hospital selected. Please return to the dashboard and select a hospital.", "error");
         return;
     }
@@ -1242,10 +1382,10 @@ async function loadHospitalFee() {
 
         const hospital = await response.json();
         hospitalId = String(hospital.id ?? hospital.hospital_id ?? hospitalId);
-        localStorage.setItem("selectedHospitalId", hospitalId);
+        safeSetStorage("selectedHospitalId", hospitalId);
 
         if (hospital.name || hospital.hospital_name) {
-            localStorage.setItem("selectedHospitalName", hospital.name || hospital.hospital_name);
+            safeSetStorage("selectedHospitalName", hospital.name || hospital.hospital_name);
             byId("hospitalName").textContent = hospital.name || hospital.hospital_name;
         }
 
@@ -1270,7 +1410,7 @@ async function createCashfreeOrder() {
     }
 
     const bData = getBeneficiaryData();
-    localStorage.setItem("pendingBeneficiaryDetails", JSON.stringify(bData));
+    safeSetStorage("pendingBeneficiaryDetails", JSON.stringify(bData));
 
     const payload = {
         patient_name: bData.patient_name || stored("patientName", "patient_name", "full_name") || "Patient",
@@ -1311,8 +1451,8 @@ async function createCashfreeOrder() {
         throw new Error("The server did not return the payment session. Please try again.");
     }
 
-    localStorage.setItem("pendingCashfreeOrderId", String(orderId));
-    localStorage.setItem("selectedAppointmentDate", appointmentDate);
+    safeSetStorage("pendingCashfreeOrderId", String(orderId));
+    safeSetStorage("selectedAppointmentDate", appointmentDate);
 
     return {
         orderId,
@@ -1326,7 +1466,7 @@ async function startPayment() {
 
     const token = getPatientToken();
     if (!token) {
-        sessionStorage.setItem("loginRedirect", "token.html");
+        sessionStorage.setItem("loginRedirect", "token.html" + (window.location.search || ""));
         window.location.href = "index.html#loginModal";
         return;
     }
@@ -1377,7 +1517,7 @@ async function verifyPaymentAndCreateToken(orderId) {
 
     byId("bookingSection").style.display = "block";
     byId("payButton").disabled = true;
-    showMessage("Verifying payment with Q-Arovia...", "info");
+    showMessage("Verifying payment & generating your OPD token...", "info");
 
     try {
         const appointmentDate = stored("selectedAppointmentDate", "appointmentDate");
@@ -1389,26 +1529,32 @@ async function verifyPaymentAndCreateToken(orderId) {
         } catch (e) {}
         if (!bData) bData = getBeneficiaryData();
 
-        const response = await fetch(`${API}/payments/verify`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": `Bearer ${token}`
-            },
-            body: JSON.stringify({
-                patient_name: (bData && bData.patient_name) || stored("patientName", "patient_name", "full_name") || "Patient",
-                patient_email: (bData && bData.patient_email) || "",
-                patient_phone: (bData && bData.patient_phone) || "",
-                booking_for: (bData && bData.booking_for) || "self",
-                patient_relation: (bData && bData.patient_relation) || "Self",
-                patient_age: (bData && bData.patient_age) || null,
-                hospital: getSelectedHospitalName(),
-                department: getSelectedDepartment(),
-                doctor: getSelectedDoctor(),
-                appointment_date: appointmentDate,
-                cashfree_order_id: orderId
-            })
-        });
+        let response;
+        if (window.__earlyVerifyOrderId === orderId && window.__earlyVerifyPromise) {
+            response = await window.__earlyVerifyPromise;
+            window.__earlyVerifyPromise = null;
+        } else {
+            response = await fetch(`${API}/payments/verify`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    patient_name: (bData && bData.patient_name) || stored("patientName", "patient_name", "full_name") || "Patient",
+                    patient_email: (bData && bData.patient_email) || "",
+                    patient_phone: (bData && bData.patient_phone) || "",
+                    booking_for: (bData && bData.booking_for) || "self",
+                    patient_relation: (bData && bData.patient_relation) || "Self",
+                    patient_age: (bData && bData.patient_age) || null,
+                    hospital: getSelectedHospitalName(),
+                    department: getSelectedDepartment(),
+                    doctor: getSelectedDoctor(),
+                    appointment_date: appointmentDate || null,
+                    cashfree_order_id: orderId
+                })
+            });
+        }
 
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
@@ -1420,29 +1566,42 @@ async function verifyPaymentAndCreateToken(orderId) {
             throw new Error("Payment was verified, but token details could not be generated.");
         }
 
-        showMessage("✓ Payment confirmed! Official token receipt generated.", "success");
-
-        // 3-second countdown overlay per workflow requirement
         setBusy(false);
         const docFeeActual = (createdToken && typeof createdToken.token_fee !== "undefined") ? createdToken.token_fee : (doctorTokenFee !== null ? doctorTokenFee : 0);
         const platFeeActual = (createdToken && typeof createdToken.platform_fee !== "undefined") ? createdToken.platform_fee : (platformFee !== null ? platformFee : PLATFORM_FEE);
         const totalActual = (createdToken && typeof createdToken.total_amount !== "undefined") ? createdToken.total_amount : (totalAmountToPay !== null ? totalAmountToPay : (docFeeActual + platFeeActual));
+        const resolvedHospital = createdToken.hospital || getSelectedHospitalName();
+        const resolvedDepartment = createdToken.department || getSelectedDepartment();
+        const resolvedDoctor = createdToken.doctor || getSelectedDoctor();
+        const resolvedDate = createdToken.appointment_date || appointmentDate;
 
-        // 0ms INSTANT RECEIPT GENERATION: Display receipt immediately without artificial delay
-        showReceipt({
+        const receiptPayload = {
             token: createdToken,
-            appointmentDate,
-            hospital: getSelectedHospitalName(),
-            department: getSelectedDepartment(),
-            doctor: getSelectedDoctor(),
+            appointmentDate: resolvedDate,
+            hospital: resolvedHospital,
+            department: resolvedDepartment,
+            doctor: resolvedDoctor,
             orderId,
-            paymentId: data.payment_id || orderId,
+            paymentId: data.payment_id || createdToken.cashfree_payment_id || orderId,
             fee: docFeeActual,
             platformFee: platFeeActual,
             total: totalActual,
             bData: bData
-        });
-        showMessage("✓ Payment Verified! Token #" + createdToken.token_number + " confirmed.", "success");
+        };
+
+        // 0ms INSTANT RECEIPT GENERATION: Display OPD receipt immediately and cache locally
+        showReceipt(receiptPayload);
+        showMessage("✓ Payment Verified! OPD Token #" + createdToken.token_number + " generated.", "success");
+
+        try {
+            safeSetStorage("lastBookedTokenDetails", JSON.stringify(receiptPayload));
+            const existingRaw = localStorage.getItem("qarovia_cached_tokens");
+            let cachedTokens = existingRaw ? JSON.parse(existingRaw) : [];
+            if (!Array.isArray(cachedTokens)) cachedTokens = [];
+            cachedTokens = cachedTokens.filter(t => String(t.id) !== String(createdToken.id));
+            cachedTokens.unshift(createdToken);
+            safeSetStorage("qarovia_cached_tokens", JSON.stringify(cachedTokens.slice(0, 30)));
+        } catch (cacheErr) {}
     } catch (error) {
         console.error(error);
         showMessage(error.message || "Payment could not be verified. If amount was debited, contact support.", "error");

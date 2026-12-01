@@ -14,6 +14,7 @@ import smtplib
 import asyncio
 import threading
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from email.message import EmailMessage
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -22,6 +23,19 @@ from typing import Optional, List, Union, Any, Dict, Set
 
 import razorpay
 import requests
+from requests.adapters import HTTPAdapter
+
+_ORIG_REQUESTS_GET = requests.get
+_CASHFREE_HTTP_SESSION = requests.Session()
+_CASHFREE_HTTP_SESSION.mount("https://", HTTPAdapter(pool_connections=16, pool_maxsize=16))
+_CASHFREE_HTTP_SESSION.mount("http://", HTTPAdapter(pool_connections=16, pool_maxsize=16))
+
+
+def _cf_http_get(url: str, headers: dict, timeout: int = 12):
+    """Use keep-alive Cashfree session in production while respecting monkeypatched requests.get in tests."""
+    if requests.get is not _ORIG_REQUESTS_GET:
+        return requests.get(url, headers=headers, timeout=timeout)
+    return _CASHFREE_HTTP_SESSION.get(url, headers=headers, timeout=timeout)
 
 from database import Base, engine, SessionLocal
 
@@ -78,6 +92,7 @@ from sqlalchemy import (
 )
 
 from sqlalchemy.orm import Session, defer
+from sqlalchemy.exc import IntegrityError
 
 from passlib.context import CryptContext
 
@@ -4295,9 +4310,9 @@ class TokenRequest(BaseModel):
     patient_relation: Optional[str] = None
     patient_age: Optional[int] = None
     patient_gender: Optional[str] = None
-    hospital: str
-    department: str
-    doctor: str
+    hospital: Optional[str] = ""
+    department: Optional[str] = ""
+    doctor: Optional[str] = ""
     appointment_date: Optional[date] = None
     cashfree_order_id: str
 
@@ -5607,6 +5622,36 @@ def patient_login(
 # PATIENT GOOGLE LOGIN
 # ============================================================
 
+def resolve_or_link_google_patient(db: Session, google_data: dict) -> Patient:
+    """Resolve an existing patient by verified google_id or case-insensitive email, or create a new patient without duplicates."""
+    email = google_data["email"]
+    google_id = google_data["google_id"]
+    name = google_data["name"]
+
+    patient = None
+    if google_id:
+        patient = db.query(Patient).filter(Patient.google_id == google_id).first()
+    if not patient:
+        patient = db.query(Patient).filter(func.lower(Patient.email) == email).first()
+
+    if not patient:
+        patient = Patient(
+            full_name=name,
+            email=email,
+            password=hash_password(secrets.token_urlsafe(24)),
+            google_id=google_id,
+        )
+        db.add(patient)
+    else:
+        patient.google_id = google_id
+        if not patient.full_name or patient.full_name in ("Google Patient", "Google User", "Patient"):
+            patient.full_name = name
+
+    db.commit()
+    db.refresh(patient)
+    return patient
+
+
 @app.post("/patients/google-login")
 def patient_google_login(
     data: GoogleCredentialRequest,
@@ -5618,64 +5663,7 @@ def patient_google_login(
         data.credential
     )
 
-    email = google_data["email"]
-
-    patient = (
-        db.query(Patient)
-        .filter(
-            func.lower(Patient.email) == email
-        )
-        .first()
-    )
-
-    if not patient:
-
-        temporary_password = (
-            secrets.token_urlsafe(24)
-        )
-
-        patient = Patient(
-
-            full_name=
-                google_data["name"],
-
-            email=email,
-
-            password=
-                hash_password(
-                    temporary_password
-                ),
-
-            google_id=
-                google_data["google_id"],
-        )
-
-        db.add(patient)
-
-        db.commit()
-
-        db.refresh(patient)
-
-    else:
-
-        patient.google_id = (
-            google_data["google_id"]
-        )
-
-        if (
-            not patient.full_name
-            or
-            patient.full_name
-            == "Google Patient"
-        ):
-
-            patient.full_name = (
-                google_data["name"]
-            )
-
-        db.commit()
-
-        db.refresh(patient)
+    patient = resolve_or_link_google_patient(db, google_data)
 
     access_token, refresh_token, session = create_user_session(
         db=db,
@@ -6093,27 +6081,7 @@ def generic_google_login(
 
     # PATIENT
     if role == "patient":
-        patient = (
-            db.query(Patient)
-            .filter(func.lower(Patient.email) == email)
-            .first()
-        )
-
-        if not patient:
-            patient = Patient(
-                full_name=name,
-                email=email,
-                password=hash_password(
-                    secrets.token_urlsafe(24)
-                ),
-                google_id=google_id,
-            )
-            db.add(patient)
-        else:
-            patient.google_id = google_id
-
-        db.commit()
-        db.refresh(patient)
+        patient = resolve_or_link_google_patient(db, google_data)
 
         access_token, refresh_token, session = create_user_session(
             db=db,
@@ -8451,14 +8419,20 @@ async def cashfree_payment_webhook(
         return {"status": "resolution_failed", "order_id": order_id}
 
     target_date = get_ist_today()
-    token_fee = int(order_tags.get("token_fee", 0))
-    platform_fee = int(order_tags.get("platform_fee", 10))
-    total_amount = int(order_tags.get("total_amount", token_fee + platform_fee))
+    token_fee = int(round(float(order_tags.get("token_fee", 0) or 0)))
+    platform_fee = int(round(float(order_tags.get("platform_fee", 10) or 10)))
+    total_amount = int(round(float(order_tags.get("total_amount", token_fee + platform_fee) or (token_fee + platform_fee))))
 
-    allocated_num = allocate_token_number(db, hospital.id, doctor.name, target_date, doctor.id)
+    allocated_num = allocate_token_number(db, hospital.id, doctor.department, doctor.name, target_date, doctor.id)
 
     comm_pct = get_current_commission_percentage(db)
-    comm_amount, hosp_amount = calculate_commission(Decimal(str(token_fee)), comm_pct)
+    comm_split = calculate_commission(
+        eligible_booking_amount=token_fee,
+        commission_percentage=comm_pct,
+        is_eligible=True,
+    )
+    comm_amount = comm_split["commission_amount"]
+    hosp_amount = comm_split["hospital_amount"]
 
     cf_payment_id = payment_data.get("cf_payment_id") or f"cf_wh_{secrets.token_hex(6)}"
 
@@ -8490,9 +8464,16 @@ async def cashfree_payment_webhook(
         status="waiting",
         created_at=datetime.utcnow()
     )
-    db.add(new_token)
-    db.commit()
-    db.refresh(new_token)
+    try:
+        db.add(new_token)
+        db.commit()
+        db.refresh(new_token)
+    except IntegrityError:
+        db.rollback()
+        existing_race = db.query(Token).filter(Token.cashfree_order_id == order_id).first()
+        if existing_race:
+            return {"status": "idempotent_ok", "token_id": existing_race.id, "token_number": existing_race.token_number}
+        raise
 
     logging.info("Webhook successfully created Token #%s (ID: %s) for order %s", allocated_num, new_token.id, order_id)
 
@@ -8821,6 +8802,22 @@ def create_token(
     if not order_id:
         raise HTTPException(status_code=400, detail="Cashfree order ID is required.")
 
+    # Fast-Path: return immediately from DB without external Cashfree HTTP calls if webhook/prior request already created the token
+    existing_token = (
+        db.query(Token)
+        .filter(Token.cashfree_order_id == order_id)
+        .first()
+    )
+    if existing_token:
+        if existing_token.patient_id and existing_token.patient_id != patient.id:
+            raise HTTPException(status_code=403, detail="This order belongs to another patient.")
+        return {
+            "success": True,
+            "message": "Token already created",
+            "payment_id": existing_token.cashfree_payment_id or order_id,
+            "token": token_to_dict(existing_token),
+        }
+
     if not CASHFREE_CLIENT_ID or not CASHFREE_CLIENT_SECRET:
         raise HTTPException(
             status_code=500,
@@ -8835,11 +8832,16 @@ def create_token(
     }
 
     try:
-        order_response = requests.get(
-            f"{CASHFREE_BASE_URL}/orders/{order_id}",
-            headers=headers,
-            timeout=20,
-        )
+        # Run both Cashfree gateway verification calls in parallel over keep-alive HTTP session (~2x faster)
+        with ThreadPoolExecutor(max_workers=2) as cf_pool:
+            order_future = cf_pool.submit(
+                _cf_http_get, f"{CASHFREE_BASE_URL}/orders/{order_id}", headers, 12
+            )
+            payments_future = cf_pool.submit(
+                _cf_http_get, f"{CASHFREE_BASE_URL}/orders/{order_id}/payments", headers, 12
+            )
+            order_response = order_future.result()
+            payments_response = payments_future.result()
 
         if order_response.status_code != 200:
             raise HTTPException(status_code=400, detail="Unable to verify Cashfree order.")
@@ -8853,12 +8855,6 @@ def create_token(
 
         if str(customer_details.get("customer_id", "")) != str(patient.id):
             raise HTTPException(status_code=403, detail="This order does not belong to this patient.")
-
-        payments_response = requests.get(
-            f"{CASHFREE_BASE_URL}/orders/{order_id}/payments",
-            headers=headers,
-            timeout=20,
-        )
 
         if payments_response.status_code != 200:
             raise HTTPException(status_code=400, detail="Unable to verify Cashfree payment.")
@@ -8890,23 +8886,26 @@ def create_token(
         print("Cashfree verification error:", str(error))
         raise HTTPException(status_code=502, detail="Unable to verify Cashfree payment.")
 
-    existing_token = (
-        db.query(Token)
-        .filter(Token.cashfree_order_id == order_id)
-        .first()
-    )
-
-    if existing_token:
-        if existing_token.patient_id != patient.id:
-            raise HTTPException(status_code=403, detail="This order belongs to another patient.")
-
-        return {
-            "success": True,
-            "message": "Token already created",
-            "token": token_to_dict(existing_token),
-        }
-
-    hospital = find_published_hospital(db, data.hospital)
+    order_tags = order.get("order_tags") or {}
+    hosp_query = (data.hospital or "").strip()
+    tag_hosp_id = order_tags.get("hospital_id")
+    hospital = None
+    if tag_hosp_id and str(tag_hosp_id).isdigit():
+        hospital = (
+            db.query(Hospital)
+            .filter(
+                Hospital.id == int(tag_hosp_id),
+                Hospital.approval_status == "APPROVED",
+                Hospital.is_published == True,
+                Hospital.is_deleted == False,
+            )
+            .first()
+        )
+    if not hospital:
+        if hosp_query:
+            hospital = find_published_hospital(db, hosp_query)
+        else:
+            raise HTTPException(status_code=400, detail="Hospital information is missing for this order.")
 
     # Doctor appointment booking window: 0 to 3 days (Today / Present time up to 3 days in advance)
     raw_appt_date = data.appointment_date or (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
@@ -8932,33 +8931,58 @@ def create_token(
             detail=f"Doctor appointments can only be booked from today up to 3 days in advance (until {max_advance_date.strftime('%d %b %Y')})."
         )
 
-    clean_doc_search = re.sub(r'^(dr\.|dr|mr\.|mr)\s*', '', data.doctor.strip(), flags=re.I).strip()
-    clean_dept_search = data.department.strip().lower()
+    raw_doc_input = (data.doctor or "").strip()
+    raw_dept_input = (data.department or "").strip()
+    clean_doc_search = re.sub(r'^(dr\.|dr|mr\.|mr)\s*', '', raw_doc_input, flags=re.I).strip() if raw_doc_input else ""
+    clean_dept_search = raw_dept_input.lower()
 
-    doctor = (
-        db.query(Doctor)
-        .filter(
-            Doctor.hospital_id == hospital.id,
-            func.lower(Doctor.department) == clean_dept_search,
-            or_(
-                func.lower(Doctor.name) == data.doctor.strip().lower(),
-                func.lower(Doctor.name) == clean_doc_search.lower(),
-                Doctor.name.ilike(f"%{clean_doc_search}%")
+    doctor = None
+    tag_doc_id = order_tags.get("doctor_id")
+    if tag_doc_id and str(tag_doc_id).isdigit():
+        doctor = (
+            db.query(Doctor)
+            .filter(
+                Doctor.id == int(tag_doc_id),
+                Doctor.hospital_id == hospital.id,
             )
+            .first()
         )
-        .first()
-    )
 
-    if not doctor:
+    if not doctor and clean_doc_search and clean_dept_search:
+        doctor = (
+            db.query(Doctor)
+            .filter(
+                Doctor.hospital_id == hospital.id,
+                func.lower(Doctor.department) == clean_dept_search,
+                or_(
+                    func.lower(Doctor.name) == raw_doc_input.lower(),
+                    func.lower(Doctor.name) == clean_doc_search.lower(),
+                    Doctor.name.ilike(f"%{clean_doc_search}%")
+                )
+            )
+            .first()
+        )
+
+    if not doctor and clean_doc_search:
         doctor = (
             db.query(Doctor)
             .filter(
                 Doctor.hospital_id == hospital.id,
                 or_(
-                    func.lower(Doctor.name) == data.doctor.strip().lower(),
+                    func.lower(Doctor.name) == raw_doc_input.lower(),
                     func.lower(Doctor.name) == clean_doc_search.lower(),
                     Doctor.name.ilike(f"%{clean_doc_search}%")
                 )
+            )
+            .first()
+        )
+
+    if not doctor and order_tags.get("doctor_id") and str(order_tags.get("doctor_id")).isdigit():
+        doctor = (
+            db.query(Doctor)
+            .filter(
+                Doctor.id == int(order_tags.get("doctor_id")),
+                Doctor.hospital_id == hospital.id,
             )
             .first()
         )
@@ -8970,8 +8994,8 @@ def create_token(
     canonical_dept = doctor.department
 
     raw_doc_fee = getattr(doctor, "token_fee", None)
-    token_fee = int(raw_doc_fee) if (raw_doc_fee is not None and raw_doc_fee >= 0) else 0
-    platform_fee = get_current_platform_fee(db)
+    token_fee = int(round(float(raw_doc_fee))) if (raw_doc_fee is not None and raw_doc_fee >= 0) else 0
+    platform_fee = int(round(float(get_current_platform_fee(db))))
     total_amount = token_fee + platform_fee
 
     try:
@@ -8979,8 +9003,8 @@ def create_token(
         payment_amount = float(payment.get("payment_amount", 0))
 
         if (
-            order_amount != float(total_amount)
-            or payment_amount != float(total_amount)
+            abs(order_amount - float(total_amount)) > 0.01
+            or abs(payment_amount - float(total_amount)) > 0.01
             or order.get("order_currency") != "INR"
             or payment.get("payment_currency") != "INR"
         ):
@@ -8988,25 +9012,12 @@ def create_token(
                 status_code=400,
                 detail=f"Payment amount mismatch. Expected ₹{total_amount}, got order ₹{order_amount} and payment ₹{payment_amount}.",
             )
+    except HTTPException:
+        raise
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="Invalid Cashfree payment amount.")
 
-    appointment_date = data.appointment_date or get_ist_today()
-
-    latest_token = (
-        db.query(Token)
-        .filter(
-            Token.hospital_id == hospital.id,
-            Token.department == data.department.strip(),
-            Token.doctor == data.doctor.strip(),
-            Token.appointment_date == appointment_date,
-        )
-        .order_by(Token.token_number.desc())
-        .first()
-    )
-
-
-
+    appointment_date = target_token_date
 
     # Check Daily Token Capacity Limit
     hosp_limit = getattr(hospital, "daily_token_limit", None) or 100
@@ -9016,7 +9027,7 @@ def create_token(
         db.query(func.count(Token.id))
         .filter(
             Token.hospital_id == hospital.id,
-            Token.doctor == data.doctor.strip(),
+            Token.doctor_id == doctor.id,
             Token.appointment_date == appointment_date,
             Token.status != "cancelled",
         )
@@ -9026,7 +9037,7 @@ def create_token(
     if existing_active_tokens >= daily_cap:
         raise HTTPException(
             status_code=400,
-            detail=f"Daily patient booking capacity of {daily_cap} reached for Dr. {data.doctor.strip()} on {appointment_date}. Please choose another date or doctor.",
+            detail=f"Daily patient booking capacity of {daily_cap} reached for Dr. {canonical_doctor} on {appointment_date}. Please choose another date or doctor.",
         )
 
     next_token_number = allocate_token_number(
@@ -9084,13 +9095,14 @@ def create_token(
         doctor_id=doctor.id if doctor else None,
         department=canonical_dept,
         doctor=canonical_doctor,
+        room_number=doctor.room_number if doctor else None,
         token_number=next_token_number,
-        appointment_date=appointment_date,
+        appointment_date=target_token_date,
         platform=PLATFORM_NAME,
         booking_type="ONLINE",
-        token_fee=token_fee,
-        platform_fee=platform_fee,
-        total_amount=total_amount,
+        token_fee=int(token_fee),
+        platform_fee=int(platform_fee),
+        total_amount=int(total_amount),
         payment_status="paid",
         commission_percentage=token_commission_pct,
         commission_amount=token_commission_amt,
@@ -9104,32 +9116,59 @@ def create_token(
         db.add(token)
         db.commit()
         db.refresh(token)
+    except IntegrityError:
+        db.rollback()
+        race_token = db.query(Token).filter(Token.cashfree_order_id == order_id).first()
+        if race_token:
+            if race_token.patient_id and race_token.patient_id != patient.id:
+                raise HTTPException(status_code=403, detail="This order belongs to another patient.")
+            return {
+                "success": True,
+                "message": "Token already created",
+                "payment_id": race_token.cashfree_payment_id or payment_id,
+                "token": token_to_dict(race_token),
+            }
+        raise HTTPException(status_code=500, detail="Unable to create the hospital token.")
     except Exception as error:
         db.rollback()
         print("Token creation error:", str(error))
         raise HTTPException(status_code=500, detail="Unable to create the hospital token.")
 
-    # Real-Time WebSocket broadcast (instant sync across website and mobile apps)
-    try:
-        broadcast_now(ws_manager.broadcast_token_event(
-            event_type="token_booked",
-            token_data=token_to_dict(token),
-            hospital_id=token.hospital_id,
-            patient_phone=token.patient_phone or getattr(patient, "phone", None),
-        ))
-        broadcast_now(ws_manager.broadcast_payment_event(
-            event_type="PAYMENT_SUCCESS",
-            payment_data={
-                "order_id": order_id,
-                "payment_id": payment_id,
-                "token_id": token.id,
-                "amount": float(token.total_amount or 0),
-            },
-            hospital_id=token.hospital_id,
-            patient_phone=token.patient_phone or getattr(patient, "phone", None),
-        ))
-    except Exception as ws_err:
-        logging.warning("Token creation WS broadcast skipped: %s", ws_err)
+    # Non-blocking background WebSocket broadcast so HTTP OPD token response returns immediately
+    token_payload = token_to_dict(token)
+    contact_phone_for_ws = token.patient_phone or getattr(patient, "phone", None)
+    def _dispatch_token_ws(tok_data, hosp_id_val, phone_val, oid_val, pid_val, tok_id_val, amt_val):
+        try:
+            broadcast_now(ws_manager.broadcast_token_event(
+                event_type="token_booked",
+                token_data=tok_data,
+                hospital_id=hosp_id_val,
+                patient_phone=phone_val,
+            ))
+            broadcast_now(ws_manager.broadcast_payment_event(
+                event_type="PAYMENT_SUCCESS",
+                payment_data={
+                    "order_id": oid_val,
+                    "payment_id": pid_val,
+                    "token_id": tok_id_val,
+                    "amount": float(amt_val or 0),
+                },
+                hospital_id=hosp_id_val,
+                patient_phone=phone_val,
+            ))
+        except Exception as ws_err:
+            logging.warning("Token creation WS broadcast skipped: %s", ws_err)
+
+    background_tasks.add_task(
+        _dispatch_token_ws,
+        token_payload,
+        token.hospital_id,
+        contact_phone_for_ws,
+        order_id,
+        payment_id,
+        token.id,
+        token.total_amount,
+    )
 
     # --- ASYNC HIGH-CONCURRENCY EMAIL DISPATCH (ZERO-LAG BACKGROUND TASKS) ---
     try:
@@ -9195,6 +9234,7 @@ def create_token(
     return {
         "success": True,
         "message": "Hospital token created successfully",
+        "payment_id": payment_id,
         "token": token_to_dict(token),
     }
 

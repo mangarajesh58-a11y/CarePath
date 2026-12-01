@@ -2414,8 +2414,10 @@ async function loadDoctors() {
     }
 
 
-    container.innerHTML =
-        "<p>Loading doctors...</p>";
+    const hasExistingCards = container.querySelectorAll(".doctor-card").length > 0;
+    if (!hasExistingCards) {
+        container.innerHTML = "<p>Loading doctors...</p>";
+    }
 
 
     try {
@@ -2471,22 +2473,23 @@ async function loadDoctors() {
                 );
 
 
-        container.innerHTML = "";
-
-
-        if (
-            doctors.length === 0
-        ) {
-
-            container.innerHTML =
-                "<p>No doctors added yet.</p>";
-
-            return;
-
-        }
-
-
         window.allHospitalDoctors = doctors;
+        renderHospitalDoctorCards(doctors, container);
+
+    } catch (error) {
+        console.error("LOAD DOCTORS ERROR:", error);
+        container.innerHTML = `<p>${escapeHtml(error.message || "Unable to load doctors.")}</p>`;
+    }
+
+}
+
+function renderHospitalDoctorCards(doctors, container) {
+        if (!container) return;
+        container.innerHTML = "";
+        if (!Array.isArray(doctors) || doctors.length === 0) {
+            container.innerHTML = "<p>No doctors added yet.</p>";
+            return;
+        }
 
         doctors.forEach(
             function (doctor) {
@@ -2684,23 +2687,6 @@ async function loadDoctors() {
             }
         );
 
-
-    } catch (error) {
-
-        console.error(
-            "LOAD DOCTORS ERROR:",
-            error
-        );
-
-
-        container.innerHTML =
-            `<p>${escapeHtml(
-                error.message ||
-                "Unable to load doctors."
-            )}</p>`;
-
-    }
-
 }
 
 
@@ -2817,6 +2803,62 @@ async function deleteDoctor(
 // =========================================================
 // ADD DOCTOR
 // =========================================================
+
+async function compressDoctorPhotoFile(file) {
+    if (!file || !file.type || !file.type.startsWith("image/")) return file;
+    return new Promise((resolve) => {
+        try {
+            const img = new Image();
+            const objUrl = URL.createObjectURL(file);
+            img.onload = function () {
+                try {
+                    URL.revokeObjectURL(objUrl);
+                    const maxDim = 480;
+                    let w = img.naturalWidth || img.width;
+                    let h = img.naturalHeight || img.height;
+                    if (!w || !h) {
+                        resolve(file);
+                        return;
+                    }
+                    if (w > maxDim || h > maxDim) {
+                        const ratio = Math.min(maxDim / w, maxDim / h);
+                        w = Math.max(1, Math.round(w * ratio));
+                        h = Math.max(1, Math.round(h * ratio));
+                    }
+                    const canvas = document.createElement("canvas");
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext("2d");
+                    if (!ctx) {
+                        resolve(file);
+                        return;
+                    }
+                    ctx.drawImage(img, 0, 0, w, h);
+                    canvas.toBlob(
+                        (blob) => {
+                            if (blob && blob.size > 0 && blob.size < file.size) {
+                                resolve(new File([blob], (file.name || "doctor").replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" }));
+                            } else {
+                                resolve(file);
+                            }
+                        },
+                        "image/jpeg",
+                        0.82
+                    );
+                } catch (_) {
+                    resolve(file);
+                }
+            };
+            img.onerror = function () {
+                try { URL.revokeObjectURL(objUrl); } catch (_) {}
+                resolve(file);
+            };
+            img.src = objUrl;
+        } catch (_) {
+            resolve(file);
+        }
+    });
+}
 
 async function addDoctor() {
 
@@ -2956,8 +2998,23 @@ async function addDoctor() {
 
     }
 
+    const addBtn = document.getElementById("addDoctorButton");
+    const origBtnText = addBtn ? addBtn.textContent : "Add Doctor";
+    const msgEl = document.getElementById("message");
+    if (addBtn) {
+        addBtn.disabled = true;
+        addBtn.textContent = "⏳ Adding Doctor...";
+    }
+    if (msgEl) {
+        msgEl.textContent = "Saving doctor profile...";
+        msgEl.style.color = "#0284c7";
+    }
+
+    const photoInput = document.getElementById("doctorPhotoFile");
+    const selectedPhotoFile = (photoInput && photoInput.files && photoInput.files[0]) ? photoInput.files[0] : null;
 
     try {
+        const photoPromise = selectedPhotoFile ? compressDoctorPhotoFile(selectedPhotoFile) : Promise.resolve(null);
 
         const response =
             await fetch(
@@ -3036,25 +3093,16 @@ async function addDoctor() {
 
         }
 
-
-        // Upload doctor photo if selected
         const newDoctor = data.doctor;
-        const photoInput = document.getElementById("doctorPhotoFile");
-        if (newDoctor && newDoctor.id && photoInput && photoInput.files && photoInput.files[0]) {
-            try {
-                const photoData = new FormData();
-                photoData.append("photo", photoInput.files[0]);
-                const photoToken = localStorage.getItem("hospitalToken");
-                await fetch(`${API}/doctors/${newDoctor.id}/photo`, {
-                    method: "POST",
-                    headers: {
-                        Authorization: `Bearer ${photoToken}`
-                    },
-                    body: photoData
-                });
-            } catch (pErr) {
-                console.warn("Doctor photo upload error:", pErr);
-            }
+
+        // Instant UI update without blocking on photo upload or full list refetch
+        if (newDoctor) {
+            const existing = Array.isArray(window.allHospitalDoctors) ? window.allHospitalDoctors.slice() : [];
+            const filtered = existing.filter(d => Number(d.id) !== Number(newDoctor.id));
+            filtered.unshift(newDoctor);
+            window.allHospitalDoctors = filtered;
+            const listEl = document.getElementById("doctorsList");
+            if (listEl) renderHospitalDoctorCards(filtered, listEl);
         }
 
         if (photoInput) photoInput.value = "";
@@ -3063,75 +3111,63 @@ async function addDoctor() {
         if (prevImg) prevImg.style.display = "none";
         if (prevEmoji) prevEmoji.style.display = "block";
 
-        alert(
-            "Doctor added successfully."
-        );
-
-
         [
             "doctorName",
-
             "doctorDepartment",
-
             "doctorSpecialization",
-
             "doctorExperience",
-
+            "doctorRoomNumber",
             "doctorStartTime",
-
             "doctorEndTime",
-
             "doctorTokenFee"
-
-        ].forEach(
-            function (id) {
-
-                const element =
-                    document.getElementById(
-                        id
-                    );
-
-
-                if (element) {
-
-                    element.value = "";
-
-                }
-
-            }
-        );
-
+        ].forEach(function (id) {
+            const element = document.getElementById(id);
+            if (element) element.value = "";
+        });
 
         document
-            .querySelectorAll(
-                'input[name="doctorAvailableDays"]'
-            )
-            .forEach(
-                function (checkbox) {
+            .querySelectorAll('input[name="doctorAvailableDays"]')
+            .forEach(function (checkbox) {
+                checkbox.checked = false;
+            });
 
-                    checkbox.checked =
-                        false;
+        const statusElement = document.getElementById("doctorIsAvailable");
+        if (statusElement) statusElement.value = "true";
 
-                }
-            );
-
-
-        const statusElement =
-            document.getElementById(
-                "doctorIsAvailable"
-            );
-
-
-        if (statusElement) {
-
-            statusElement.value =
-                "true";
-
+        if (msgEl) {
+            msgEl.textContent = `✅ ${newDoctor ? (newDoctor.name || name) : name} added successfully!`;
+            msgEl.style.color = "#15803d";
         }
 
-
-        await loadDoctors();
-
+        // Upload compressed photo asynchronously in background so Add Doctor finishes immediately
+        if (newDoctor && newDoctor.id && selectedPhotoFile) {
+            (async () => {
+                try {
+                    const compressed = await photoPromise;
+                    if (!compressed) return;
+                    const photoData = new FormData();
+                    photoData.append("photo", compressed);
+                    const photoToken = localStorage.getItem("hospitalToken");
+                    const pRes = await fetch(`${API}/doctors/${newDoctor.id}/photo`, {
+                        method: "POST",
+                        headers: { Authorization: `Bearer ${photoToken}` },
+                        body: photoData
+                    });
+                    if (pRes.ok) {
+                        const pJson = await pRes.json().catch(() => null);
+                        if (pJson && pJson.doctor && Array.isArray(window.allHospitalDoctors)) {
+                            window.allHospitalDoctors = window.allHospitalDoctors.map(d =>
+                                Number(d.id) === Number(newDoctor.id) ? pJson.doctor : d
+                            );
+                            const listEl = document.getElementById("doctorsList");
+                            if (listEl) renderHospitalDoctorCards(window.allHospitalDoctors, listEl);
+                        }
+                    }
+                } catch (pErr) {
+                    console.warn("Doctor photo upload error:", pErr);
+                }
+            })();
+        }
 
     } catch (error) {
 
@@ -3140,12 +3176,18 @@ async function addDoctor() {
             error
         );
 
+        if (msgEl) {
+            msgEl.textContent = error.message || "Unable to add doctor.";
+            msgEl.style.color = "#dc2626";
+        } else {
+            alert(error.message || "Unable to add doctor.");
+        }
 
-        alert(
-            error.message ||
-            "Unable to add doctor."
-        );
-
+    } finally {
+        if (addBtn) {
+            addBtn.disabled = false;
+            addBtn.textContent = origBtnText;
+        }
     }
 
 }

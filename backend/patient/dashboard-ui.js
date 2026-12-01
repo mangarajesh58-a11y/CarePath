@@ -199,6 +199,14 @@
         ? '<span class="doc-card-dist">📍 ' + escapeHtml(doc.distance_text) + '</span>'
         : '';
 
+      const docIdAttr = escapeHtml(String(doc.id != null ? doc.id : ""));
+      const hospIdAttr = escapeHtml(String(doc.hospital_id != null ? doc.hospital_id : ""));
+      const tokenHref = "token.html?hospital_id=" + encodeURIComponent(doc.hospital_id || "") +
+        "&doctor_id=" + encodeURIComponent(doc.id || "") +
+        "&doctor=" + encodeURIComponent(doc.name || "") +
+        "&department=" + encodeURIComponent(doc.department || "") +
+        "&hospital=" + encodeURIComponent(hospName || "");
+
       return (
         '<div class="dashboard-doctor-card">' +
           '<div>' +
@@ -218,13 +226,70 @@
               distBadge +
             '</div>' +
           '</div>' +
-          '<a href="doctor.html?hospital_id=' + (doc.hospital_id || "") + '" class="doc-card-action-btn">' +
+          '<a href="' + tokenHref + '" data-doc-id="' + docIdAttr + '" data-hosp-id="' + hospIdAttr + '" onclick="return window.bookDashboardDoctor(event, this)" class="doc-card-action-btn">' +
             'Book Token →' +
           '</a>' +
         '</div>'
       );
     }).join("");
   }
+
+  function safeSetStorage(key, value) {
+    try {
+      localStorage.setItem(key, String(value));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  window.bookDashboardDoctor = function(event, triggerEl) {
+    try {
+      if (event) event.preventDefault();
+      const docId = triggerEl ? triggerEl.getAttribute("data-doc-id") : "";
+      const hospId = triggerEl ? triggerEl.getAttribute("data-hosp-id") : "";
+      const doc = (dashboardDoctorsList || []).find(function (d) {
+        return String(d.id) === String(docId);
+      });
+
+      const targetHospId = (doc && doc.hospital_id) || hospId || "";
+      const targetHospName = (doc && doc.hospital_name) || "Q-Arovia Partner Hospital";
+      const docName = (doc && doc.name) || "";
+      const docDept = (doc && doc.department) || "";
+      const rawFee = (doc && doc.token_fee !== undefined && doc.token_fee !== null) ? Number(doc.token_fee) : 0;
+
+      if (targetHospId) {
+        safeSetStorage("hospital_id", String(targetHospId));
+        safeSetStorage("hospitalId", String(targetHospId));
+        safeSetStorage("selectedHospitalId", String(targetHospId));
+      }
+      safeSetStorage("selectedHospitalName", targetHospName);
+      safeSetStorage("selectedHospitalTokenFee", String(rawFee));
+      safeSetStorage("selectedDoctorTokenFee", String(rawFee));
+      if (docId) safeSetStorage("selectedDoctorId", String(docId));
+      if (docName) safeSetStorage("selectedDoctor", docName);
+      if (docDept) safeSetStorage("selectedDepartment", docDept);
+      if (doc) {
+        safeSetStorage("selectedDoctorPhoto", doc.image_url || "");
+        safeSetStorage("selectedDoctorHours", doc.consultation_hours_12h || "");
+        safeSetStorage("selectedDoctorRoomNumber", doc.room_number || "");
+        safeSetStorage("selectedDoctorSpecialization", doc.specialization || "");
+        safeSetStorage("selectedDoctorDays", doc.available_days || "Mon - Sat");
+      }
+
+      const params = new URLSearchParams();
+      if (targetHospId) params.set("hospital_id", String(targetHospId));
+      if (docId) params.set("doctor_id", String(docId));
+      if (docName) params.set("doctor", docName);
+      if (docDept) params.set("department", docDept);
+      if (targetHospName) params.set("hospital", targetHospName);
+
+      window.location.href = "token.html?" + params.toString();
+      return false;
+    } catch (err) {
+      return true;
+    }
+  };
 
   async function fetchFreshDoctorsForDashboard() {
     try {
@@ -429,7 +494,9 @@
         return;
     }
 
-    // Load current hospital records and active ads from the backend in parallel.
+    // Render pre-seeded doctors at 0ms and load current hospital/doctor records + active ads in parallel.
+    renderDashboardDoctors();
+    fetchFreshDoctorsForDashboard();
     loadHospitalsForCards();
     fetchActiveAds();
 
@@ -1356,10 +1423,13 @@
       return String(hospitalId(h)) === String(id);
     }) || hospital;
 
-    localStorage.setItem("selectedHospitalId", String(id));
-    localStorage.setItem("hospital_id", String(id));
-    localStorage.setItem("hospitalId", String(id));
-    localStorage.setItem("selectedHospital", JSON.stringify(fresh));
+    safeSetStorage("selectedHospitalId", String(id));
+    safeSetStorage("hospital_id", String(id));
+    safeSetStorage("hospitalId", String(id));
+    if (fresh.name || fresh.hospital_name) {
+      safeSetStorage("selectedHospitalName", fresh.name || fresh.hospital_name);
+    }
+    safeSetStorage("selectedHospital", JSON.stringify(fresh));
 
     // Save the selected hospital at the top without duplicates, filtering out nonexistent hospitals
     const existing = readRecentHospitals().filter(function (item) {
@@ -1374,7 +1444,7 @@
     existing.unshift(fresh);
 
     // Save at most 5 items in recent list
-    localStorage.setItem(
+    safeSetStorage(
       RECENT_KEY,
       JSON.stringify(existing.slice(0, 5))
     );

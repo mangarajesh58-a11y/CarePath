@@ -27,3 +27,11 @@
 
 # Preserve Line Numbers for Crash Reporting
 -keepattributes SourceFile,LineNumberTable
+
+# Native Android Credential Manager & Google Identity Keep Rules
+-keep class com.qarovia.patient.NativeGoogleAuthPlugin { *; }
+-keep class androidx.credentials.** { *; }
+-keep interface androidx.credentials.** { *; }
+-keep class * implements androidx.credentials.CredentialProvider { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+-keep class com.google.android.gms.auth.** { *; }

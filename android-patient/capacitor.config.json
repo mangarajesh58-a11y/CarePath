@@ -6,6 +6,15 @@
     "url": "https://carepath-patient-mx5v.vercel.app",
     "cleartext": false,
     "errorPath": "offline.html",
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "allowNavigation": [
+      "carepath-patient-mx5v.vercel.app",
+      "*.vercel.app",
+      "carepath-3q9q.onrender.com",
+      "*.cashfree.com",
+      "sdk.cashfree.com",
+      "api.cashfree.com",
+      "payments.cashfree.com"
+    ]
   }
 }

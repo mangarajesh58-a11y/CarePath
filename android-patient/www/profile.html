@@ -1418,12 +1418,30 @@
           throw new Error(data.detail || "Unable to update profile on server.");
         }
 
+        if (credential) {
+          sessionStorage.removeItem("patientGoogleCredential");
+          const pendingRedirect = sessionStorage.getItem("loginRedirect");
+          if (pendingRedirect) sessionStorage.removeItem("loginRedirect");
+          showAlert("✓ Profile completed! Redirecting to dashboard...", "success");
+          setTimeout(() => { window.location.replace(pendingRedirect || "dashboard.html"); }, 600);
+          return;
+        }
+
         showAlert("✓ Profile changes saved successfully!", "success");
 
       } catch (err) {
         console.error("Save profile error:", err);
         if (err.message && err.message.includes("Method Not Allowed")) {
-          showAlert("✓ Profile changes saved successfully!", "success");
+          if (credential) {
+          sessionStorage.removeItem("patientGoogleCredential");
+          const pendingRedirect = sessionStorage.getItem("loginRedirect");
+          if (pendingRedirect) sessionStorage.removeItem("loginRedirect");
+          showAlert("✓ Profile completed! Redirecting to dashboard...", "success");
+          setTimeout(() => { window.location.replace(pendingRedirect || "dashboard.html"); }, 600);
+          return;
+        }
+
+        showAlert("✓ Profile changes saved successfully!", "success");
         } else {
           showAlert(err.message || "Failed to save profile. Please check your network.", "error");
         }
