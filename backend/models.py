@@ -39,6 +39,7 @@ class Patient(Base):
     referred_by_code = Column(String(40), nullable=True, index=True)
     wallet_balance = Column(Numeric(12, 2), default=0.00, nullable=False)
     promo_credit_balance = Column(Numeric(12, 2), default=0.00, nullable=False)
+    account_status = Column(String(30), default="ACTIVE", nullable=False, index=True)  # ACTIVE, SUSPENDED
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -345,6 +346,10 @@ class Admin(Base):
     name = Column(String(255), nullable=True)
     email = Column(String(255), nullable=False, unique=True)
     password = Column(String(255), nullable=False)
+    role = Column(String(40), default="superadmin", nullable=False)  # superadmin, ops_admin, finance_admin, support_admin
+    permissions_json = Column(Text, nullable=True)
+    is_active = Column(Boolean, default=True, nullable=False)
+    last_login_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -1006,7 +1011,10 @@ class SupportTicket(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     ticket_number = Column(String(40), nullable=False, unique=True, index=True)
-    patient_id = Column(Integer, ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True)
+    requester_role = Column(String(20), default="patient", nullable=False, index=True)  # patient | hospital
+    patient_id = Column(Integer, ForeignKey("patients.id", ondelete="CASCADE"), nullable=True, index=True)
+    hospital_id = Column(Integer, ForeignKey("hospitals.id", ondelete="CASCADE"), nullable=True, index=True)
+    assigned_admin_id = Column(Integer, nullable=True, index=True)
     category = Column(String(40), nullable=False, index=True)  # appointment, payment, refund, hospital, technical, account
     subject = Column(String(255), nullable=False)
     description = Column(Text, nullable=False)
@@ -1062,6 +1070,109 @@ class PatientNotification(Base):
     action_url = Column(String(255), nullable=True)
     is_read = Column(Boolean, default=False, nullable=False, index=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+# ============================================================
+# UNIFIED HOSPITAL & ADMIN CONTROL CENTER MODELS
+# ============================================================
+
+
+class HospitalBranch(Base):
+    __tablename__ = "hospital_branches"
+
+    id = Column(Integer, primary_key=True, index=True)
+    hospital_id = Column(Integer, ForeignKey("hospitals.id", ondelete="CASCADE"), nullable=False, index=True)
+    branch_name = Column(String(255), nullable=False)
+    city = Column(String(120), nullable=True)
+    address = Column(Text, nullable=True)
+    phone = Column(String(50), nullable=True)
+    email = Column(String(255), nullable=True)
+    opening_time = Column(String(10), default="09:00", nullable=True)
+    closing_time = Column(String(10), default="21:00", nullable=True)
+    latitude = Column(String(50), nullable=True)
+    longitude = Column(String(50), nullable=True)
+    opd_rooms_json = Column(Text, nullable=True)
+    facilities_json = Column(Text, nullable=True)
+    is_primary = Column(Boolean, default=False, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class HospitalStaff(Base):
+    __tablename__ = "hospital_staff"
+
+    id = Column(Integer, primary_key=True, index=True)
+    hospital_id = Column(Integer, ForeignKey("hospitals.id", ondelete="CASCADE"), nullable=False, index=True)
+    branch_id = Column(Integer, ForeignKey("hospital_branches.id", ondelete="SET NULL"), nullable=True, index=True)
+    full_name = Column(String(255), nullable=False)
+    email = Column(String(255), nullable=False, unique=True, index=True)
+    phone = Column(String(50), nullable=True)
+    password_hash = Column(String(255), nullable=False)
+    role = Column(String(50), default="receptionist", nullable=False, index=True)  # manager, receptionist, doctor_coordinator, finance_viewer, support_staff
+    permissions_json = Column(Text, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False, index=True)
+    last_login_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class HospitalSetting(Base):
+    __tablename__ = "hospital_settings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    hospital_id = Column(Integer, ForeignKey("hospitals.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    opd_rooms_json = Column(Text, nullable=True)
+    facilities_json = Column(Text, nullable=True)
+    token_prefix = Column(String(16), default="Q", nullable=False)
+    allow_walkin_tokens = Column(Boolean, default=True, nullable=False)
+    allow_online_reschedule = Column(Boolean, default=True, nullable=False)
+    auto_announce_voice = Column(Boolean, default=True, nullable=False)
+    preferred_language = Column(String(20), default="en", nullable=False)
+    theme_preference = Column(String(20), default="light", nullable=False)
+    notify_new_booking = Column(Boolean, default=True, nullable=False)
+    notify_cancellations = Column(Boolean, default=True, nullable=False)
+    notify_settlements = Column(Boolean, default=True, nullable=False)
+    notify_campaign_approvals = Column(Boolean, default=True, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class HospitalAnnouncement(Base):
+    __tablename__ = "hospital_announcements"
+
+    id = Column(Integer, primary_key=True, index=True)
+    hospital_id = Column(Integer, ForeignKey("hospitals.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(255), nullable=False)
+    message = Column(Text, nullable=False)
+    audience = Column(String(30), default="patients", nullable=False)  # patients, staff, all
+    is_active = Column(Boolean, default=True, nullable=False, index=True)
+    created_by = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class ApiActivityLog(Base):
+    __tablename__ = "api_activity_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    actor_role = Column(String(30), nullable=True, index=True)
+    actor_id = Column(Integer, nullable=True, index=True)
+    method = Column(String(16), nullable=False)
+    path = Column(String(255), nullable=False, index=True)
+    status_code = Column(Integer, nullable=False, index=True)
+    ip_address = Column(String(64), nullable=True)
+    duration_ms = Column(Float, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class AdminSystemPreference(Base):
+    __tablename__ = "admin_system_preferences"
+
+    id = Column(Integer, primary_key=True, index=True)
+    admin_id = Column(Integer, ForeignKey("admins.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    preferred_language = Column(String(20), default="en", nullable=False)
+    alert_on_high_value_offer = Column(Boolean, default=True, nullable=False)
+    alert_on_failed_refund = Column(Boolean, default=True, nullable=False)
+    alert_on_suspension = Column(Boolean, default=True, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
 
 
 

@@ -1,0 +1,1358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Admin Control Center - Q-Arovia</title>
+    <script>
+        (function () {
+            try {
+                var tok = localStorage.getItem("adminToken") || sessionStorage.getItem("adminToken");
+                var role = localStorage.getItem("adminRole");
+                if (!tok || role !== "admin") {
+                    window.location.replace("index.html");
+                }
+            } catch (e) {}
+        })();
+    </script>
+    <script src="qarovia-instant-nav.js"></script>
+    <style>
+        :root {
+            --bg: #f1f5f9;
+            --surface: #ffffff;
+            --surface-soft: #f8fafc;
+            --border: #e2e8f0;
+            --text: #0f172a;
+            --muted: #64748b;
+            --primary: #1e3a8a;
+            --accent: #2563eb;
+            --success: #16a34a;
+            --warning: #d97706;
+            --danger: #dc2626;
+            --radius: 14px;
+            --shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif; }
+        body { background: var(--bg); color: var(--text); min-height: 100vh; padding-bottom: 36px; }
+
+        .topbar {
+            background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+            color: #fff;
+            padding: 14px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            position: sticky;
+            top: 0;
+            z-index: 40;
+            box-shadow: 0 4px 20px rgba(15, 23, 42, 0.25);
+        }
+        .topbar-left { display: flex; align-items: center; gap: 12px; }
+        .topbar-left img { width: 38px; height: 38px; border-radius: 10px; object-fit: cover; background: #fff; }
+        .topbar-title { font-size: 16px; font-weight: 800; letter-spacing: -0.2px; }
+        .topbar-sub { font-size: 11.5px; color: #bfdbfe; font-weight: 600; }
+        .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+        .btn-top {
+            border: 1px solid rgba(255,255,255,0.25);
+            background: rgba(255,255,255,0.12);
+            color: #fff;
+            padding: 7px 12px;
+            border-radius: 9px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .btn-top:hover { background: rgba(255,255,255,0.22); }
+        .btn-top.danger { background: rgba(220,38,38,0.28); border-color: rgba(252,165,165,0.45); }
+
+        .shell {
+            max-width: 1380px;
+            margin: 18px auto 0;
+            padding: 0 16px;
+            display: grid;
+            grid-template-columns: 310px 1fr;
+            gap: 18px;
+            align-items: start;
+        }
+
+        .sidebar {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            padding: 14px;
+            position: sticky;
+            top: 82px;
+            max-height: calc(100vh - 98px);
+            overflow-y: auto;
+        }
+
+        .actor-card {
+            background: linear-gradient(135deg, #eff6ff 0%, #eef2ff 100%);
+            border: 1px solid #c7d2fe;
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 12px;
+        }
+        .actor-name { font-size: 14.5px; font-weight: 800; color: #1e293b; }
+        .actor-email { font-size: 11.5px; color: #475569; margin-top: 2px; word-break: break-all; }
+        .role-pill {
+            display: inline-block;
+            margin-top: 8px;
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-size: 10.5px;
+            font-weight: 800;
+            text-transform: uppercase;
+            background: #1e3a8a;
+            color: #fff;
+            letter-spacing: 0.4px;
+        }
+
+        .acc-group { margin-bottom: 8px; border: 1px solid var(--border); border-radius: 11px; overflow: hidden; background: var(--surface); }
+        .acc-head {
+            width: 100%;
+            background: var(--surface-soft);
+            border: none;
+            padding: 10px 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 12.5px;
+            font-weight: 800;
+            color: #1e293b;
+            cursor: pointer;
+            text-align: left;
+        }
+        .acc-head:hover { background: #eef2ff; }
+        .acc-body { display: none; padding: 6px; border-top: 1px solid var(--border); flex-direction: column; gap: 3px; }
+        .acc-group.open .acc-body { display: flex; }
+        .acc-chev { font-size: 11px; color: var(--muted); transition: transform 0.2s; }
+        .acc-group.open .acc-chev { transform: rotate(90deg); }
+
+        .nav-item {
+            width: 100%;
+            border: none;
+            background: transparent;
+            padding: 8px 10px;
+            border-radius: 8px;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: #334155;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            text-align: left;
+            transition: background 0.15s;
+        }
+        .nav-item:hover { background: #f1f5f9; }
+        .nav-item.active { background: #1e3a8a; color: #fff; font-weight: 700; }
+        .nav-item.locked { opacity: 0.55; }
+        .lock-badge { font-size: 10px; font-weight: 700; color: #b91c1c; background: #fee2e2; padding: 1px 6px; border-radius: 99px; }
+
+        .main-panel {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            padding: 20px;
+            min-height: 620px;
+        }
+
+        .panel-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+            padding-bottom: 14px;
+            border-bottom: 1px solid var(--border);
+            margin-bottom: 18px;
+        }
+        .panel-head h2 { font-size: 19px; font-weight: 800; color: #0f172a; }
+        .panel-head p { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+
+        .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 18px; }
+        .kpi-card {
+            background: var(--surface-soft);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 13px;
+            border-top: 3px solid var(--accent);
+        }
+        .kpi-label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.3px; }
+        .kpi-val { font-size: 22px; font-weight: 900; color: #0f172a; margin-top: 4px; }
+        .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 15px;
+            margin-bottom: 14px;
+        }
+        .card h3 { font-size: 14.5px; font-weight: 800; color: #0f172a; margin-bottom: 10px; }
+
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+        .field label { display: block; font-size: 11.5px; font-weight: 700; color: #334155; margin-bottom: 4px; }
+        .field input, .field select, .field textarea {
+            width: 100%;
+            padding: 9px 11px;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 13px;
+            color: #0f172a;
+            background: #fff;
+        }
+        .field input:focus, .field select:focus, .field textarea:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(37,99,235,0.12);
+        }
+
+        .btn {
+            border: none;
+            border-radius: 8px;
+            padding: 8px 14px;
+            font-size: 12.5px;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            text-decoration: none;
+        }
+        .btn-primary { background: var(--accent); color: #fff; }
+        .btn-success { background: var(--success); color: #fff; }
+        .btn-warning { background: var(--warning); color: #fff; }
+        .btn-danger { background: var(--danger); color: #fff; }
+        .btn-outline { background: #fff; color: #1e293b; border: 1px solid #cbd5e1; }
+        .btn-sm { padding: 5px 10px; font-size: 11.5px; }
+
+        .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+        table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+        th { background: #f8fafc; color: #475569; font-weight: 800; text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+        td { padding: 10px 12px; border-bottom: 1px solid #f1f5f9; color: #0f172a; vertical-align: top; }
+        tr:last-child td { border-bottom: none; }
+
+        .pill {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 999px;
+            font-size: 10.5px;
+            font-weight: 800;
+            text-transform: uppercase;
+        }
+        .pill-ok { background: #dcfce7; color: #166534; }
+        .pill-warn { background: #fef3c7; color: #92400e; }
+        .pill-bad { background: #fee2e2; color: #991b1b; }
+        .pill-info { background: #dbeafe; color: #1e40af; }
+        .pill-mute { background: #f1f5f9; color: #475569; }
+
+        .empty-box {
+            padding: 28px 16px;
+            text-align: center;
+            color: var(--muted);
+            background: var(--surface-soft);
+            border: 1px dashed #cbd5e1;
+            border-radius: 10px;
+            font-size: 13px;
+        }
+        .alert-box {
+            padding: 12px 14px;
+            border-radius: 10px;
+            font-size: 12.5px;
+            font-weight: 600;
+            margin-bottom: 14px;
+        }
+        .alert-warn { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+        .alert-err { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+        .alert-ok { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }
+
+        .mobile-nav-btn { display: none; }
+
+        @media (max-width: 960px) {
+            .shell { grid-template-columns: 1fr; }
+            .sidebar { position: static; max-height: none; display: none; }
+            .sidebar.open-mobile { display: block; }
+            .mobile-nav-btn { display: inline-flex; }
+        }
+    </style>
+</head>
+<body>
+
+<header class="topbar">
+    <div class="topbar-left">
+        <img src="qarovia-ai-small.png" alt="Q-Arovia">
+        <div>
+            <div class="topbar-title">Admin Control Center</div>
+            <div class="topbar-sub">Q-Arovia Governance • RBAC • Finance • Security</div>
+        </div>
+    </div>
+    <div class="topbar-actions">
+        <button type="button" class="btn-top mobile-nav-btn" onclick="toggleMobileSidebar()">☰ Menus</button>
+        <a href="dashboard.html" class="btn-top">← Dashboard</a>
+        <a href="offers.html" class="btn-top">🎁 Offers Engine</a>
+        <button type="button" class="btn-top danger" onclick="adminSignOutAll()">🚪 Logout</button>
+    </div>
+</header>
+
+<div class="shell">
+    <aside class="sidebar" id="sidebarNav">
+        <div class="actor-card">
+            <div class="actor-name" id="actorName">Administrator</div>
+            <div class="actor-email" id="actorEmail">—</div>
+            <span class="role-pill" id="actorRoleBadge">SUPERADMIN</span>
+        </div>
+
+        <!-- 1. Platform Overview -->
+        <div class="acc-group open">
+            <button type="button" class="acc-head" onclick="toggleAcc(this)">
+                <span>1. Platform Overview</span><span class="acc-chev">▶</span>
+            </button>
+            <div class="acc-body">
+                <button type="button" class="nav-item active" data-view="platform-metrics" onclick="openView('platform-metrics', this)"><span>📊 Platform Metrics</span></button>
+                <button type="button" class="nav-item" data-view="system-health" onclick="openView('system-health', this)"><span>🩺 System Health</span></button>
+                <button type="button" class="nav-item" data-view="live-monitor" onclick="openView('live-monitor', this)"><span>🟢 Live Operations Monitor</span></button>
+            </div>
+        </div>
+
+        <!-- 2. Hospital Administration -->
+        <div class="acc-group open">
+            <button type="button" class="acc-head" onclick="toggleAcc(this)">
+                <span>2. Hospital Administration</span><span class="acc-chev">▶</span>
+            </button>
+            <div class="acc-body">
+                <button type="button" class="nav-item" data-view="hospital-approvals" data-perm="hospitals" onclick="openView('hospital-approvals', this)"><span>✅ Hospital Approvals</span></button>
+                <button type="button" class="nav-item" data-view="hospital-accounts" data-perm="hospitals" onclick="openView('hospital-accounts', this)"><span>🏥 Accounts &amp; Closures</span></button>
+                <button type="button" class="nav-item" data-view="license-verification" data-perm="hospitals" onclick="openView('license-verification', this)"><span>📜 License Verification</span></button>
+                <button type="button" class="nav-item" data-view="hospital-reports" data-perm="hospitals" onclick="openView('hospital-reports', this)"><span>📦 Reports &amp; Backups</span></button>
+            </div>
+        </div>
+
+        <!-- 3. Patient Administration -->
+        <div class="acc-group">
+            <button type="button" class="acc-head" onclick="toggleAcc(this)">
+                <span>3. Patient Administration</span><span class="acc-chev">▶</span>
+            </button>
+            <div class="acc-body">
+                <button type="button" class="nav-item" data-view="patient-accounts" data-perm="patients" onclick="openView('patient-accounts', this)"><span>👥 Patient Accounts</span></button>
+                <button type="button" class="nav-item" data-view="support-requests" data-perm="support" onclick="openView('support-requests', this)"><span>🎫 Support Tickets Queue</span></button>
+                <button type="button" class="nav-item" data-view="fraud-monitoring" onclick="openView('fraud-monitoring', this)"><span>🕵️ Fraud &amp; Abuse Monitor</span></button>
+            </div>
+        </div>
+
+        <!-- 4. Offers & Campaign Management -->
+        <div class="acc-group">
+            <button type="button" class="acc-head" onclick="toggleAcc(this)">
+                <span>4. Offers &amp; Campaigns</span><span class="acc-chev">▶</span>
+            </button>
+            <div class="acc-body">
+                <button type="button" class="nav-item" data-view="create-offer" data-perm="offers" onclick="openView('create-offer', this)"><span>➕ Create Q-Arovia Offer</span></button>
+                <button type="button" class="nav-item" data-view="approve-offers" data-perm="offers" onclick="openView('approve-offers', this)"><span>📝 Approve Hospital Offers</span></button>
+                <button type="button" class="nav-item" data-view="joint-offers" data-perm="offers" onclick="openView('joint-offers', this)"><span>🤝 Manage Joint Offers</span></button>
+                <button type="button" class="nav-item" data-view="bank-campaigns" data-perm="offers" onclick="openView('bank-campaigns', this)"><span>🏦 Bank Campaigns</span></button>
+                <button type="button" class="nav-item" data-view="promo-budget" data-perm="offers" onclick="openView('promo-budget', this)"><span>📉 Promo Budget Ledger</span></button>
+            </div>
+        </div>
+
+        <!-- 5. Financial Management -->
+        <div class="acc-group">
+            <button type="button" class="acc-head" onclick="toggleAcc(this)">
+                <span>5. Financial Management</span><span class="acc-chev">▶</span>
+            </button>
+            <div class="acc-body">
+                <button type="button" class="nav-item" data-view="revenue-dashboard" data-perm="finance" onclick="openView('revenue-dashboard', this)"><span>💰 Revenue Dashboard</span></button>
+                <button type="button" class="nav-item" data-view="commission-mgmt" data-perm="finance" onclick="openView('commission-mgmt', this)"><span>⚖️ Commission Settings</span></button>
+                <button type="button" class="nav-item" data-view="hospital-settlements" data-perm="finance" onclick="openView('hospital-settlements', this)"><span>🏦 Hospital Settlements</span></button>
+                <button type="button" class="nav-item" data-view="refund-reconciliation" data-perm="finance" onclick="openView('refund-reconciliation', this)"><span>🔄 Refund &amp; Reconciliation</span></button>
+                <button type="button" class="nav-item" data-view="tax-ledger" data-perm="finance" onclick="openView('tax-ledger', this)"><span>📑 Tax &amp; Ledger Reports</span></button>
+            </div>
+        </div>
+
+        <!-- 6. Operations -->
+        <div class="acc-group">
+            <button type="button" class="acc-head" onclick="toggleAcc(this)">
+                <span>6. Operations</span><span class="acc-chev">▶</span>
+            </button>
+            <div class="acc-body">
+                <button type="button" class="nav-item" data-view="tokens-monitor" data-perm="operations" onclick="openView('tokens-monitor', this)"><span>🎫 Appointments &amp; Tokens</span></button>
+                <button type="button" class="nav-item" data-view="broadcasts" data-perm="operations" onclick="openView('broadcasts', this)"><span>📢 Notifications &amp; Broadcasts</span></button>
+                <button type="button" class="nav-item" data-view="platform-settings" data-perm="operations" onclick="openView('platform-settings', this)"><span>⚙️ Platform &amp; Alert Settings</span></button>
+            </div>
+        </div>
+
+        <!-- 7. Support & Security -->
+        <div class="acc-group open">
+            <button type="button" class="acc-head" onclick="toggleAcc(this)">
+                <span>7. Support &amp; Security</span><span class="acc-chev">▶</span>
+            </button>
+            <div class="acc-body">
+                <button type="button" class="nav-item" data-view="admin-users" data-perm="admin_users" onclick="openView('admin-users', this)"><span>🔐 Admin Users &amp; RBAC</span></button>
+                <button type="button" class="nav-item" data-view="audit-logs" onclick="openView('audit-logs', this)"><span>🛡️ Audit Logs</span></button>
+                <button type="button" class="nav-item" data-view="activity-logs" onclick="openView('activity-logs', this)"><span>📡 API Logs &amp; Sessions</span></button>
+                <button type="button" class="nav-item" onclick="adminSignOutAll()"><span>🚪 Logout</span></button>
+            </div>
+        </div>
+    </aside>
+
+    <main class="main-panel" id="mainPanel">
+        <div class="empty-box">Loading Admin Control Center...</div>
+    </main>
+</div>
+
+<script>
+(function () {
+    const REMOTE_API = "https://carepath-3q9q.onrender.com";
+    const LOCAL_API = "http://127.0.0.1:8000";
+    const API = (localStorage.getItem("qarovia_api") || REMOTE_API).replace(/\/+$/, "");
+
+    let ACTOR = {
+        admin_id: null,
+        admin_role: localStorage.getItem("adminSubRole") || "superadmin",
+        permissions: (function () {
+            try { return JSON.parse(localStorage.getItem("adminPermissions") || '["*"]'); }
+            catch (_) { return ["*"]; }
+        })()
+    };
+
+    function getToken() {
+        return localStorage.getItem("adminToken") || sessionStorage.getItem("adminToken") || "";
+    }
+
+    function esc(v) {
+        return String(v == null ? "" : v)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+    }
+
+    function fmtInr(v) {
+        const n = Number(v || 0);
+        return "₹" + n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function hasPerm(perm) {
+        if (!perm) return true;
+        if (ACTOR.admin_role === "superadmin") return true;
+        const p = Array.isArray(ACTOR.permissions) ? ACTOR.permissions : [];
+        return p.includes("*") || p.includes(perm);
+    }
+
+    async function apiFetch(path, opts = {}) {
+        const token = getToken();
+        const headers = Object.assign(
+            { "Content-Type": "application/json" },
+            token ? { Authorization: "Bearer " + token } : {},
+            opts.headers || {}
+        );
+        const res = await fetch(API + path, Object.assign({}, opts, { headers }));
+        const txt = await res.text();
+        let data = {};
+        try { data = txt ? JSON.parse(txt) : {}; } catch (_) { data = { detail: txt }; }
+        if (res.status === 401) {
+            alert("Admin session expired. Please sign in again.");
+            window.adminSignOutAll();
+            throw new Error("Unauthorized");
+        }
+        if (!res.ok) {
+            throw new Error(data.detail || data.message || "Request failed (" + res.status + ")");
+        }
+        return data;
+    }
+
+    window.toggleAcc = function (btn) {
+        btn.parentElement.classList.toggle("open");
+    };
+
+    window.toggleMobileSidebar = function () {
+        document.getElementById("sidebarNav").classList.toggle("open-mobile");
+    };
+
+    window.adminSignOutAll = function () {
+        const tok = getToken();
+        const ref = localStorage.getItem("adminRefreshToken");
+        if (tok) {
+            fetch(API + "/auth/logout", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok },
+                body: JSON.stringify({ refresh_token: ref || null }),
+                keepalive: true
+            }).catch(function () {});
+        }
+        ["adminLoggedIn", "adminEmail", "adminRole", "adminToken", "adminRefreshToken", "adminSubRole", "adminName", "adminPermissions"].forEach(function (k) {
+            localStorage.removeItem(k);
+        });
+        window.location.replace("index.html");
+    };
+
+    function applyNavPermissions() {
+        document.getElementById("actorName").textContent = localStorage.getItem("adminName") || "Administrator";
+        document.getElementById("actorEmail").textContent = localStorage.getItem("adminEmail") || "admin@qarovia";
+        document.getElementById("actorRoleBadge").textContent = (ACTOR.admin_role || "superadmin").toUpperCase();
+
+        document.querySelectorAll(".nav-item[data-perm]").forEach(function (el) {
+            const p = el.getAttribute("data-perm");
+            const existing = el.querySelector(".lock-badge");
+            if (!hasPerm(p)) {
+                el.classList.add("locked");
+                if (!existing) {
+                    const b = document.createElement("span");
+                    b.className = "lock-badge";
+                    b.textContent = "Locked";
+                    el.appendChild(b);
+                }
+            } else {
+                el.classList.remove("locked");
+                if (existing) existing.remove();
+            }
+        });
+    }
+
+    function setPanel(title, subtitle, bodyHtml) {
+        const panel = document.getElementById("mainPanel");
+        panel.innerHTML =
+            '<div class="panel-head">' +
+                '<div><h2>' + esc(title) + '</h2><p>' + esc(subtitle) + '</p></div>' +
+                '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+                    '<a class="btn btn-outline btn-sm" href="dashboard.html">Dashboard</a>' +
+                '</div>' +
+            '</div>' +
+            bodyHtml;
+    }
+
+    window.openView = async function (viewId, btnEl) {
+        document.querySelectorAll(".nav-item").forEach(function (n) { n.classList.remove("active"); });
+        if (btnEl) btnEl.classList.add("active");
+        if (window.innerWidth <= 960) {
+            document.getElementById("sidebarNav").classList.remove("open-mobile");
+        }
+
+        const permNeeded = btnEl ? btnEl.getAttribute("data-perm") : null;
+        if (permNeeded && !hasPerm(permNeeded)) {
+            setPanel("Access Restricted (RBAC)", "Role enforcement active",
+                '<div class="alert-box alert-err">Your administrator role (<strong>' + esc(ACTOR.admin_role) + '</strong>) does not have the <code>' + esc(permNeeded) + '</code> permission. Contact a SuperAdmin to update your role.</div>');
+            return;
+        }
+
+        setPanel("Loading...", "Fetching live platform data from Q-Arovia backend", '<div class="empty-box">Loading...</div>');
+
+        try {
+            if (viewId === "platform-metrics") await renderPlatformMetrics();
+            else if (viewId === "system-health") await renderSystemHealth();
+            else if (viewId === "live-monitor") await renderLiveMonitor();
+            else if (viewId === "hospital-approvals") await renderHospitalApprovals();
+            else if (viewId === "hospital-accounts") await renderHospitalAccountsAndClosures();
+            else if (viewId === "license-verification") await renderLicenseVerification();
+            else if (viewId === "hospital-reports") await renderHospitalReports();
+            else if (viewId === "patient-accounts") await renderPatientAccounts();
+            else if (viewId === "support-requests") await renderSupportRequests();
+            else if (viewId === "fraud-monitoring") await renderFraudMonitor();
+            else if (viewId === "create-offer") await renderCreateOfferView();
+            else if (viewId === "approve-offers") await renderOffersByFilter("PENDING", "Approve Hospital Offers");
+            else if (viewId === "joint-offers") await renderOffersByFilter("JOINT", "Manage Joint Offers");
+            else if (viewId === "bank-campaigns") await renderBankCampaigns();
+            else if (viewId === "promo-budget") await renderPromoBudget();
+            else if (viewId === "revenue-dashboard") await renderRevenueDashboard();
+            else if (viewId === "commission-mgmt") await renderCommissionMgmt();
+            else if (viewId === "hospital-settlements") await renderHospitalSettlements();
+            else if (viewId === "refund-reconciliation") await renderRefundReconciliation();
+            else if (viewId === "tax-ledger") await renderTaxLedger();
+            else if (viewId === "tokens-monitor") await renderTokensMonitor();
+            else if (viewId === "broadcasts") await renderBroadcasts();
+            else if (viewId === "platform-settings") await renderPlatformSettings();
+            else if (viewId === "admin-users") await renderAdminUsers();
+            else if (viewId === "audit-logs") await renderAuditLogs();
+            else if (viewId === "activity-logs") await renderActivityLogsAndSessions();
+        } catch (err) {
+            setPanel("Error Loading Section", viewId, '<div class="alert-box alert-err">' + esc(err.message) + '</div>');
+        }
+    };
+
+    // --------------------------------------------------------
+    // 1. PLATFORM OVERVIEW
+    // --------------------------------------------------------
+    async function renderPlatformMetrics() {
+        const res = await apiFetch("/admin/control-center/summary");
+        if (res.actor) {
+            ACTOR = res.actor;
+            applyNavPermissions();
+        }
+        const s = res.stats || {};
+        setPanel("Platform Metrics", "Real-time counts across Q-Arovia Web & Mobile APIs",
+            '<div class="kpi-grid">' +
+                kpi("Patients", s.patients || 0, "Registered accounts", "#2563eb") +
+                kpi("Hospitals", s.hospitals || 0, (s.pending_hospitals || 0) + " pending • " + (s.suspended_hospitals || 0) + " suspended", "#0891b2") +
+                kpi("Doctors", s.doctors || 0, "Active OPD roster", "#7c3aed") +
+                kpi("Total Tokens", s.tokens || 0, (s.active_queue_tokens || 0) + " active in queue", "#16a34a") +
+                kpi("Open Support Tickets", s.open_tickets || 0, "Patient & Hospital desk", "#d97706") +
+                kpi("Closure Requests", s.pending_closure_requests || 0, "Awaiting Admin review", "#dc2626") +
+                kpi("Pending Offers", s.pending_offers || 0, "Hospital promos awaiting signoff", "#e11d48") +
+                kpi("API Activity Logs", s.api_activity_logs || 0, "State: " + (s.system_health || "OPERATIONAL"), "#0f172a") +
+            '</div>' +
+            '<div class="card"><h3>Quick Control Shortcuts</h3>' +
+                '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+                    '<button class="btn btn-primary btn-sm" onclick="openView(\'hospital-accounts\')">Review Suspension &amp; Closures</button>' +
+                    '<button class="btn btn-warning btn-sm" onclick="openView(\'support-requests\')">Open Support Queue</button>' +
+                    '<button class="btn btn-success btn-sm" onclick="openView(\'revenue-dashboard\')">View Financial Reconciliation</button>' +
+                    '<button class="btn btn-outline btn-sm" onclick="openView(\'admin-users\')">Manage Admin RBAC</button>' +
+                '</div>' +
+            '</div>'
+        );
+    }
+
+    async function renderSystemHealth() {
+        const t0 = performance.now();
+        const health = await apiFetch("/health");
+        const ms = Math.round(performance.now() - t0);
+        const sum = await apiFetch("/admin/control-center/summary");
+        setPanel("System Health", "Backend & database operational verification",
+            '<div class="kpi-grid">' +
+                kpi("API Status", (health.status || "healthy").toUpperCase(), "Endpoint: " + API, "#16a34a") +
+                kpi("Round-Trip Latency", ms + " ms", "Live FastAPI health check", "#2563eb") +
+                kpi("System State", (sum.stats && sum.stats.system_health) || "OPERATIONAL", "Database connected", "#0891b2") +
+            '</div>' +
+            '<div class="card"><h3>Health Diagnostics Payload</h3><pre style="font-size:12px;background:#f8fafc;padding:12px;border-radius:8px;overflow:auto;">' + esc(JSON.stringify(health, null, 2)) + '</pre></div>'
+        );
+    }
+
+    async function renderLiveMonitor() {
+        const data = await apiFetch("/admin/tokens");
+        const tokens = (data.tokens || data || []).slice(0, 25);
+        const active = tokens.filter(function (t) { return ["waiting", "serving"].includes(String(t.status || "").toLowerCase()); });
+        setPanel("Live Operations Monitor", "Real-time token queue & active appointments",
+            '<div class="alert-box alert-ok">Showing ' + active.length + ' waiting/serving tokens among latest ' + tokens.length + ' appointments. <a href="online-users.html" style="font-weight:800;">View Live Online Users →</a></div>' +
+            renderTokenTable(tokens)
+        );
+    }
+
+    // --------------------------------------------------------
+    // 2. HOSPITAL ADMINISTRATION
+    // --------------------------------------------------------
+    async function renderHospitalApprovals() {
+        const res = await apiFetch("/admin/hospitals");
+        const list = res.hospitals || res || [];
+        const pending = list.filter(function (h) { return String(h.approval_status || "").toUpperCase() === "PENDING"; });
+        const rows = pending.length ? pending : list;
+        const html = '<div class="table-wrap"><table><thead><tr><th>Hospital</th><th>City / Email</th><th>Certificate</th><th>Approval</th><th>Actions</th></tr></thead><tbody>' +
+            rows.map(function (h) {
+                const certOk = h.certificate_verification_status === "VERIFIED";
+                return '<tr>' +
+                    '<td><strong>' + esc(h.name) + '</strong><br><small>ID #' + esc(h.id) + '</small></td>' +
+                    '<td>' + esc(h.city || "—") + '<br><small>' + esc(h.email) + '</small></td>' +
+                    '<td><span class="pill ' + (certOk ? "pill-ok" : "pill-warn") + '">' + esc(h.certificate_verification_status || "PENDING") + '</span></td>' +
+                    '<td><span class="pill ' + (h.approval_status === "APPROVED" ? "pill-ok" : "pill-warn") + '">' + esc(h.approval_status || "PENDING") + '</span></td>' +
+                    '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                        (!certOk ? '<button class="btn btn-outline btn-sm" onclick="verifyHospitalCert(' + Number(h.id) + ')">Verify Cert</button>' : '') +
+                        (h.approval_status !== "APPROVED" ? '<button class="btn btn-success btn-sm" onclick="approveHosp(' + Number(h.id) + ')">Approve</button>' : '') +
+                        '<a class="btn btn-outline btn-sm" href="hospitals.html">Full Review</a>' +
+                    '</div></td>' +
+                '</tr>';
+            }).join("") +
+            '</tbody></table></div>';
+        setPanel("Hospital Approvals", (pending.length) + " pending approvals • " + list.length + " total hospitals", html);
+    }
+
+    window.verifyHospitalCert = async function (hid) {
+        try {
+            await apiFetch("/admin/hospitals/" + hid + "/certificate/verify", {
+                method: "PUT",
+                body: JSON.stringify({ status: "VERIFIED", remarks: "Verified in Admin Control Center" })
+            });
+            openView("hospital-approvals");
+        } catch (e) { alert(e.message); }
+    };
+
+    window.approveHosp = async function (hid) {
+        try {
+            await apiFetch("/admin/hospitals/" + hid + "/approve", { method: "PUT" });
+            openView("hospital-approvals");
+        } catch (e) { alert(e.message); }
+    };
+
+    async function renderHospitalAccountsAndClosures() {
+        const [hRes, cRes] = await Promise.all([
+            apiFetch("/admin/hospitals"),
+            apiFetch("/admin/hospital-closure-requests")
+        ]);
+        const hospitals = hRes.hospitals || hRes || [];
+        const reqs = cRes.requests || [];
+
+        const closureHtml = '<div class="card"><h3>Pending &amp; Recent Hospital Closure Requests (' + reqs.length + ')</h3>' +
+            (reqs.length ? '<div class="table-wrap"><table><thead><tr><th>Hospital</th><th>Reason</th><th>Active Tokens</th><th>Status</th><th>Review</th></tr></thead><tbody>' +
+                reqs.map(function (r) {
+                    return '<tr>' +
+                        '<td><strong>' + esc(r.hospital_name) + '</strong> (#' + esc(r.hospital_id) + ')</td>' +
+                        '<td>' + esc(r.reason) + '</td>' +
+                        '<td>' + esc(r.affected_active_tokens) + '</td>' +
+                        '<td><span class="pill ' + (r.status === "PENDING" ? "pill-warn" : (r.status === "APPROVED" ? "pill-ok" : "pill-bad")) + '">' + esc(r.status) + '</span></td>' +
+                        '<td>' + (r.status === "PENDING"
+                            ? '<button class="btn btn-success btn-sm" onclick="reviewClosure(' + r.id + ', \'APPROVE\')">Approve Closure</button> ' +
+                              '<button class="btn btn-danger btn-sm" onclick="reviewClosure(' + r.id + ', \'REJECT\')">Reject</button>'
+                            : esc(r.status)) + '</td>' +
+                    '</tr>';
+                }).join("") + '</tbody></table></div>'
+            : '<div class="empty-box">No hospital account closure requests pending.</div>') +
+        '</div>';
+
+        const hospHtml = '<div class="card"><h3>Hospital Accounts &amp; Suspension Control (' + hospitals.length + ')</h3>' +
+            '<div id="hospOverviewBox"></div>' +
+            '<div class="table-wrap"><table><thead><tr><th>Hospital</th><th>Account Status</th><th>Approval</th><th>Actions</th></tr></thead><tbody>' +
+            hospitals.map(function (h) {
+                const st = String(h.account_status || "ACTIVE").toUpperCase();
+                return '<tr>' +
+                    '<td><strong>' + esc(h.name) + '</strong><br><small>' + esc(h.email) + ' • ' + esc(h.city || "—") + '</small></td>' +
+                    '<td><span class="pill ' + (st === "ACTIVE" ? "pill-ok" : "pill-bad") + '">' + esc(st) + '</span></td>' +
+                    '<td><span class="pill pill-info">' + esc(h.approval_status || "PENDING") + '</span></td>' +
+                    '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                        '<button class="btn btn-outline btn-sm" onclick="inspectHospital(' + Number(h.id) + ')">Overview</button>' +
+                        (st === "ACTIVE"
+                            ? '<button class="btn btn-danger btn-sm" onclick="suspendHospital(' + Number(h.id) + ')">Suspend</button>'
+                            : '<button class="btn btn-success btn-sm" onclick="restoreHospital(' + Number(h.id) + ')">Restore</button>') +
+                    '</div></td>' +
+                '</tr>';
+            }).join("") +
+            '</tbody></table></div></div>';
+
+        setPanel("Hospital Accounts & Closures", "Manage hospital status, branches overview, suspension & closure approvals", closureHtml + hospHtml);
+    }
+
+    window.inspectHospital = async function (hid) {
+        try {
+            const ov = await apiFetch("/admin/hospitals/" + hid + "/overview");
+            const p = ov.performance || {};
+            const box = document.getElementById("hospOverviewBox");
+            box.innerHTML = '<div class="alert-box alert-ok">' +
+                '<strong>' + esc(ov.hospital.name) + '</strong> — Doctors: ' + esc(p.doctors_count) +
+                ' | Branches: ' + esc((ov.branches || []).length) +
+                ' | Staff: ' + esc((ov.staff || []).length) +
+                ' | Paid Tokens: ' + esc(p.paid_tokens) +
+                ' | Net Settlement: ' + fmtInr(p.net_settlement) +
+                '</div>';
+        } catch (e) { alert(e.message); }
+    };
+
+    window.suspendHospital = async function (hid) {
+        const reason = prompt("Reason for suspending this hospital account:", "Compliance audit hold");
+        if (!reason) return;
+        try {
+            await apiFetch("/admin/hospitals/" + hid + "/suspend", { method: "POST", body: JSON.stringify({ reason: reason }) });
+            openView("hospital-accounts");
+        } catch (e) { alert(e.message); }
+    };
+
+    window.restoreHospital = async function (hid) {
+        try {
+            await apiFetch("/admin/hospitals/" + hid + "/restore", { method: "POST" });
+            openView("hospital-accounts");
+        } catch (e) { alert(e.message); }
+    };
+
+    window.reviewClosure = async function (reqId, action) {
+        const remarks = prompt("Admin review remarks for " + action + ":", action === "APPROVE" ? "Approved safely after reconciliation" : "Rejected - active queues pending");
+        if (remarks === null) return;
+        try {
+            await apiFetch("/admin/hospital-closure-requests/" + reqId + "/review", {
+                method: "POST",
+                body: JSON.stringify({ action: action, remarks: remarks || "Reviewed by Admin" })
+            });
+            openView("hospital-accounts");
+        } catch (e) { alert(e.message); }
+    };
+
+    async function renderLicenseVerification() {
+        const res = await apiFetch("/admin/hospitals");
+        const hospitals = res.hospitals || res || [];
+        setPanel("License Verification", "Clinical registration numbers, certificate status & expiry monitoring",
+            '<div style="margin-bottom:12px;"><a class="btn btn-primary btn-sm" href="hospitals.html">Open Full Document Verifier →</a></div>' +
+            '<div class="table-wrap"><table><thead><tr><th>Hospital</th><th>Registration No.</th><th>Certificate Status</th><th>Expiry Date</th></tr></thead><tbody>' +
+            hospitals.map(function (h) {
+                return '<tr>' +
+                    '<td><strong>' + esc(h.name) + '</strong></td>' +
+                    '<td>' + esc(h.license_number || "Not provided") + '</td>' +
+                    '<td><span class="pill ' + (h.certificate_verification_status === "VERIFIED" ? "pill-ok" : "pill-warn") + '">' + esc(h.certificate_verification_status || "PENDING") + '</span></td>' +
+                    '<td>' + esc(h.license_expiry_date || "—") + '</td>' +
+                '</tr>';
+            }).join("") +
+            '</tbody></table></div>'
+        );
+    }
+
+    async function renderHospitalReports() {
+        const [sRes, oRes] = await Promise.all([
+            apiFetch("/admin/settlements"),
+            apiFetch("/admin/offers/hospital-reports").catch(function () { return { reports: [] }; })
+        ]);
+        const settlements = sRes.settlements || sRes || [];
+        const reps = oRes.reports || [];
+        setPanel("Hospital Reports & Backups", "Financial settlements, promo deductions & hospital ZIP backups",
+            '<div style="margin-bottom:14px;display:flex;gap:8px;flex-wrap:wrap;">' +
+                '<a class="btn btn-primary btn-sm" href="hospital-backups.html">Open Hospital Backups Manager →</a>' +
+                '<a class="btn btn-outline btn-sm" href="payments.html">Open Payout Ledger →</a>' +
+            '</div>' +
+            '<div class="card"><h3>Recent Settlements (' + settlements.length + ')</h3>' +
+                (settlements.length ? '<div class="table-wrap"><table><thead><tr><th>Hospital</th><th>Amount</th><th>UTR / Reference</th><th>Date</th></tr></thead><tbody>' +
+                    settlements.slice(0, 20).map(function (x) {
+                        return '<tr><td>' + esc(x.hospital_name || x.hospital_id) + '</td><td><strong>' + fmtInr(x.amount) + '</strong></td><td>' + esc(x.utr_number || x.reference || "—") + '</td><td>' + esc(x.created_at || x.settled_at || "—") + '</td></tr>';
+                    }).join("") + '</tbody></table></div>'
+                : '<div class="empty-box">No recorded hospital settlements yet.</div>') +
+            '</div>' +
+            '<div class="card"><h3>Offer Funding Breakdown by Hospital (' + reps.length + ')</h3>' +
+                (reps.length ? '<pre style="font-size:12px;overflow:auto;">' + esc(JSON.stringify(reps.slice(0, 15), null, 2)) + '</pre>' : '<div class="empty-box">No hospital offer campaign reports yet.</div>') +
+            '</div>'
+        );
+    }
+
+    // --------------------------------------------------------
+    // 3. PATIENT ADMINISTRATION
+    // --------------------------------------------------------
+    async function renderPatientAccounts() {
+        const res = await apiFetch("/admin/patients");
+        const patients = res.patients || res || [];
+        setPanel("Patient Accounts", "Privacy-safe account directory (medical records remain strictly patient-private)",
+            '<div class="table-wrap"><table><thead><tr><th>Patient</th><th>Phone / Email</th><th>Status</th><th>Tokens</th><th>Action</th></tr></thead><tbody>' +
+            patients.map(function (p) {
+                const st = String(p.account_status || "ACTIVE").toUpperCase();
+                return '<tr>' +
+                    '<td><strong>' + esc(p.full_name || p.name || ("Patient #" + p.id)) + '</strong></td>' +
+                    '<td>' + esc(p.phone || "—") + '<br><small>' + esc(p.email || "—") + '</small></td>' +
+                    '<td><span class="pill ' + (st === "ACTIVE" ? "pill-ok" : "pill-bad") + '">' + esc(st) + '</span></td>' +
+                    '<td>' + esc(p.total_tokens_booked || 0) + '</td>' +
+                    '<td>' + (st === "ACTIVE"
+                        ? '<button class="btn btn-danger btn-sm" onclick="togglePatientStatus(' + Number(p.id) + ', \'SUSPENDED\')">Suspend</button>'
+                        : '<button class="btn btn-success btn-sm" onclick="togglePatientStatus(' + Number(p.id) + ', \'ACTIVE\')">Restore</button>') +
+                    '</td>' +
+                '</tr>';
+            }).join("") +
+            '</tbody></table></div>'
+        );
+    }
+
+    window.togglePatientStatus = async function (pid, nextStatus) {
+        const reason = nextStatus === "SUSPENDED" ? (prompt("Suspension reason:", "Suspicious abuse activity") || "") : "Restored by Admin";
+        if (nextStatus === "SUSPENDED" && !reason) return;
+        try {
+            await apiFetch("/admin/patients/" + pid + "/status?status=" + encodeURIComponent(nextStatus), {
+                method: "PATCH",
+                body: JSON.stringify({ reason: reason })
+            });
+            openView("patient-accounts");
+        } catch (e) { alert(e.message); }
+    };
+
+    async function renderSupportRequests() {
+        const res = await apiFetch("/admin/support/tickets");
+        const tickets = res.tickets || [];
+        setPanel("Support Tickets Queue", "Unified Patient & Hospital support escalations",
+            (tickets.length ? '<div class="table-wrap"><table><thead><tr><th>Ticket</th><th>Requester</th><th>Subject</th><th>Status</th><th>Actions</th></tr></thead><tbody>' +
+                tickets.map(function (t) {
+                    const who = t.requester_role === "hospital" ? ("Hospital #" + t.hospital_id) : ("Patient #" + t.patient_id);
+                    return '<tr>' +
+                        '<td><strong>' + esc(t.ticket_number) + '</strong><br><small>' + esc(t.category) + '</small></td>' +
+                        '<td><span class="pill pill-info">' + esc(t.requester_role) + '</span><br><small>' + esc(who) + '</small></td>' +
+                        '<td><strong>' + esc(t.subject) + '</strong><br><small>' + esc(t.description) + '</small></td>' +
+                        '<td><span class="pill ' + (t.status === "RESOLVED" ? "pill-ok" : "pill-warn") + '">' + esc(t.status) + '</span></td>' +
+                        '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                            '<button class="btn btn-primary btn-sm" onclick="replyTicket(' + Number(t.id) + ')">Reply</button>' +
+                            (t.status !== "RESOLVED" ? '<button class="btn btn-success btn-sm" onclick="resolveTicket(' + Number(t.id) + ', \'RESOLVED\')">Resolve</button>' : '<button class="btn btn-outline btn-sm" onclick="resolveTicket(' + Number(t.id) + ', \'REOPENED\')">Reopen</button>') +
+                        '</div></td>' +
+                    '</tr>';
+                }).join("") +
+            '</tbody></table></div>' : '<div class="empty-box">No support tickets logged yet.</div>')
+        );
+    }
+
+    window.replyTicket = async function (tid) {
+        const msg = prompt("Reply message to requester:");
+        if (!msg) return;
+        try {
+            await apiFetch("/admin/support/tickets/" + tid + "/reply", { method: "POST", body: JSON.stringify({ message: msg }) });
+            openView("support-requests");
+        } catch (e) { alert(e.message); }
+    };
+
+    window.resolveTicket = async function (tid, st) {
+        try {
+            await apiFetch("/admin/support/tickets/" + tid + "/status", { method: "PATCH", body: JSON.stringify({ status: st, remarks: "Updated via Admin Control Center" }) });
+            openView("support-requests");
+        } catch (e) { alert(e.message); }
+    };
+
+    async function renderFraudMonitor() {
+        const [logsRes, redRes] = await Promise.all([
+            apiFetch("/admin/activity-logs?limit=40"),
+            apiFetch("/admin/offers/redemptions").catch(function () { return { redemptions: [] }; })
+        ]);
+        const logs = logsRes.logs || [];
+        const errs = logs.filter(function (l) { return Number(l.status_code) >= 400; });
+        const reds = redRes.redemptions || [];
+        setPanel("Fraud & Abuse Monitor", "Mutating request anomalies, blocked calls (4xx/5xx) & coupon redemption spikes",
+            '<div class="kpi-grid">' +
+                kpi("Recent Mutating Calls", logs.length, "Tracked across all portals", "#2563eb") +
+                kpi("Error / Denied Calls", errs.length, "HTTP 4xx/5xx responses", "#dc2626") +
+                kpi("Coupon Redemptions", reds.length, "Recent discount redemptions", "#7c3aed") +
+            '</div>' +
+            '<div class="card"><h3>Recent Denied / Suspicious Mutating Requests (' + errs.length + ')</h3>' +
+                (errs.length ? '<div class="table-wrap"><table><thead><tr><th>Actor</th><th>Endpoint</th><th>Status</th><th>IP</th><th>When</th></tr></thead><tbody>' +
+                    errs.slice(0, 20).map(function (l) {
+                        return '<tr><td>' + esc(l.actor_role + ":" + (l.actor_id || "?")) + '</td><td><code>' + esc(l.method + " " + l.path) + '</code></td><td><span class="pill pill-bad">' + esc(l.status_code) + '</span></td><td>' + esc(l.ip_address || "—") + '</td><td>' + esc(l.created_at) + '</td></tr>';
+                    }).join("") + '</tbody></table></div>'
+                : '<div class="empty-box">Zero anomalous 4xx/5xx mutating calls detected cleanly.</div>') +
+            '</div>'
+        );
+    }
+
+    // --------------------------------------------------------
+    // 4. OFFERS & CAMPAIGN MANAGEMENT
+    // --------------------------------------------------------
+    async function renderCreateOfferView() {
+        setPanel("Create Q-Arovia Offer", "Launch a platform-funded promo code or jump to the full Campaign Builder",
+            '<div class="alert-box alert-ok">For multi-rule Joint Splits, Bank Bin rules &amp; scheduling, use the full <a href="offers.html" style="font-weight:800;">Offers &amp; Discounts Console →</a></div>' +
+            '<form class="card" onsubmit="event.preventDefault(); quickCreateOffer();">' +
+                '<h3>Quick Q-Arovia Promo Code</h3>' +
+                '<div class="form-grid">' +
+                    '<div class="field"><label>Title</label><input id="qoTitle" required placeholder="e.g. Zero-Wait Welcome ₹50 Off"></div>' +
+                    '<div class="field"><label>Coupon Code</label><input id="qoCode" required placeholder="e.g. WELCOME50" style="text-transform:uppercase;"></div>' +
+                    '<div class="field"><label>Discount Type</label><select id="qoType"><option value="FLAT">Flat (₹)</option><option value="PERCENT">Percentage (%)</option></select></div>' +
+                    '<div class="field"><label>Discount Value</label><input id="qoVal" type="number" step="0.01" min="1" required value="25"></div>' +
+                    '<div class="field"><label>Min Order Amount (₹)</label><input id="qoMin" type="number" step="0.01" min="0" value="100"></div>' +
+                    '<div class="field"><label>Max Discount Cap (₹)</label><input id="qoMax" type="number" step="0.01" min="0" value="50"></div>' +
+                '</div>' +
+                '<div style="margin-top:12px;"><button class="btn btn-primary" type="submit">Publish Q-Arovia Offer</button></div>' +
+            '</form>'
+        );
+    }
+
+    window.quickCreateOffer = async function () {
+        try {
+            await apiFetch("/admin/offers", {
+                method: "POST",
+                body: JSON.stringify({
+                    title: document.getElementById("qoTitle").value.trim(),
+                    code: document.getElementById("qoCode").value.trim().toUpperCase(),
+                    funding_type: "PLATFORM",
+                    discount_type: document.getElementById("qoType").value,
+                    discount_value: Number(document.getElementById("qoVal").value),
+                    min_order_amount: Number(document.getElementById("qoMin").value || 0),
+                    max_discount_cap: Number(document.getElementById("qoMax").value || 0)
+                })
+            });
+            alert("Q-Arovia offer published!");
+            openView("promo-budget");
+        } catch (e) { alert(e.message); }
+    };
+
+    async function renderOffersByFilter(filterKey, heading) {
+        const res = await apiFetch("/admin/offers");
+        const all = res.offers || [];
+        const items = all.filter(function (o) {
+            if (filterKey === "PENDING") return String(o.approval_status || "").toUpperCase() === "PENDING";
+            return String(o.funding_type || "").toUpperCase() === filterKey;
+        });
+        setPanel(heading, "Centralized Q-Arovia Offer & Discount Engine",
+            '<div style="margin-bottom:12px;"><a class="btn btn-primary btn-sm" href="offers.html">Open Full Offers Console →</a></div>' +
+            (items.length ? '<div class="table-wrap"><table><thead><tr><th>Title / Code</th><th>Funding</th><th>Value</th><th>Approval</th><th>Actions</th></tr></thead><tbody>' +
+                items.map(function (o) {
+                    return '<tr>' +
+                        '<td><strong>' + esc(o.title) + '</strong><br><code>' + esc(o.code || "AUTO") + '</code></td>' +
+                        '<td><span class="pill pill-info">' + esc(o.funding_type) + '</span></td>' +
+                        '<td>' + esc(o.discount_type) + " " + esc(o.discount_value) + '</td>' +
+                        '<td><span class="pill ' + (o.approval_status === "APPROVED" ? "pill-ok" : "pill-warn") + '">' + esc(o.approval_status) + '</span></td>' +
+                        '<td>' + (o.approval_status === "PENDING"
+                            ? '<button class="btn btn-success btn-sm" onclick="approveAdminOffer(' + o.id + ')">Approve</button> ' +
+                              '<button class="btn btn-danger btn-sm" onclick="rejectAdminOffer(' + o.id + ')">Reject</button>'
+                            : '<a class="btn btn-outline btn-sm" href="offers.html">Edit</a>') +
+                        '</td>' +
+                    '</tr>';
+                }).join("") + '</tbody></table></div>'
+            : '<div class="empty-box">No matching offers found for filter ' + esc(filterKey) + '.</div>')
+        );
+    }
+
+    window.approveAdminOffer = async function (oid) {
+        try {
+            await apiFetch("/admin/offers/" + oid + "/approve", { method: "POST", body: JSON.stringify({ notes: "Approved in Control Center" }) });
+            openView("approve-offers");
+        } catch (e) { alert(e.message); }
+    };
+    window.rejectAdminOffer = async function (oid) {
+        const notes = prompt("Rejection reason:", "Margin compliance review needed");
+        if (!notes) return;
+        try {
+            await apiFetch("/admin/offers/" + oid + "/reject", { method: "POST", body: JSON.stringify({ notes: notes }) });
+            openView("approve-offers");
+        } catch (e) { alert(e.message); }
+    };
+
+    async function renderBankCampaigns() {
+        const [oRes, bRes] = await Promise.all([
+            apiFetch("/admin/offers"),
+            apiFetch("/admin/offers/bank-sponsorships").catch(function () { return { sponsorships: [] }; })
+        ]);
+        const banks = (oRes.offers || []).filter(function (o) { return o.funding_type === "BANK"; });
+        const spon = bRes.sponsorships || [];
+        setPanel("Bank Campaigns & BIN Sponsorships", "Bank/UPI/Card co-funded healthcare discounts",
+            '<div style="margin-bottom:12px;"><a class="btn btn-primary btn-sm" href="offers.html">Configure Bank Sponsorships →</a></div>' +
+            '<div class="card"><h3>Bank Campaigns (' + banks.length + ') &amp; Settlement Records (' + spon.length + ')</h3>' +
+                (banks.length ? '<pre style="font-size:12px;overflow:auto;">' + esc(JSON.stringify(banks, null, 2)) + '</pre>' : '<div class="empty-box">No bank-funded offers configured yet.</div>') +
+            '</div>'
+        );
+    }
+
+    async function renderPromoBudget() {
+        const [ov, an] = await Promise.all([
+            apiFetch("/admin/offers/overview"),
+            apiFetch("/admin/offers/analytics").catch(function () { return {}; })
+        ]);
+        const summary = ov.overview || ov || {};
+        setPanel("Promotional Budget Tracking", "Platform vs Hospital vs Bank discount expense accountability",
+            '<div class="kpi-grid">' +
+                kpi("Total Offers", summary.total_offers || 0, "All funding sources", "#2563eb") +
+                kpi("Active Campaigns", summary.active_offers || 0, "Live at checkout", "#16a34a") +
+                kpi("Platform Discount Expense", fmtInr(summary.platform_discount_total || 0), "Borne by Q-Arovia", "#e11d48") +
+                kpi("Hospital Discount Expense", fmtInr(summary.hospital_discount_total || 0), "Deducted from hospital share", "#0891b2") +
+            '</div>' +
+            '<div class="card"><h3>Analytics Breakdown</h3><pre style="font-size:12px;background:#f8fafc;padding:12px;border-radius:8px;overflow:auto;">' + esc(JSON.stringify(an, null, 2)) + '</pre></div>'
+        );
+    }
+
+    // --------------------------------------------------------
+    // 5. FINANCIAL MANAGEMENT
+    // --------------------------------------------------------
+    async function renderRevenueDashboard() {
+        const [rec, an] = await Promise.all([
+            apiFetch("/admin/finance/reconciliation"),
+            apiFetch("/admin/analytics").catch(function () { return {}; })
+        ]);
+        const r = rec.reconciliation || {};
+        setPanel("Revenue Dashboard & Reconciliation", "Immutable financial totals directly from paid tokens & settlements",
+            '<div class="kpi-grid">' +
+                kpi("Total Collected", fmtInr(r.total_collected), (r.paid_tokens || 0) + " paid tokens", "#16a34a") +
+                kpi("Platform Fees", fmtInr(r.platform_fees_collected), "Direct platform fee", "#2563eb") +
+                kpi("Commission Earned", fmtInr(r.commission_earned), "Hospital margin share", "#7c3aed") +
+                kpi("Hospital Liability", fmtInr(r.outstanding_hospital_liability), "Accrued " + fmtInr(r.hospital_share_accrued) + " - Settled " + fmtInr(r.hospital_settled_payouts), "#d97706") +
+                kpi("Platform Discounts", fmtInr(r.platform_funded_discounts), "Q-Arovia promo burn", "#e11d48") +
+                kpi("Failed Refunds", r.failed_refunds_pending || 0, "Require manual attention", "#dc2626") +
+            '</div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;"><a class="btn btn-primary btn-sm" href="payments.html">Open Full Payout Ledger →</a></div>'
+        );
+    }
+
+    async function renderCommissionMgmt() {
+        const cfg = await apiFetch("/admin/contact-settings");
+        setPanel("Commission & Fee Settings", "Platform fees & commission rules across all hospitals",
+            '<div class="card"><h3>Current Platform Configuration</h3><pre style="font-size:12px;background:#f8fafc;padding:12px;border-radius:8px;overflow:auto;">' + esc(JSON.stringify(cfg, null, 2)) + '</pre>' +
+            '<div style="margin-top:12px;"><a class="btn btn-primary btn-sm" href="contact-settings.html">Edit Fees &amp; Ad Pricing →</a></div></div>'
+        );
+    }
+
+    async function renderHospitalSettlements() {
+        const res = await apiFetch("/admin/settlements");
+        const rows = res.settlements || res || [];
+        setPanel("Hospital Settlements", "Completed hospital payout transfers & UTR logs",
+            '<div style="margin-bottom:12px;"><a class="btn btn-primary btn-sm" href="payments.html">Disburse Settlement / Record UTR →</a></div>' +
+            (rows.length ? '<div class="table-wrap"><table><thead><tr><th>Hospital</th><th>Amount</th><th>UTR</th><th>Date</th></tr></thead><tbody>' +
+                rows.map(function (s) {
+                    return '<tr><td><strong>' + esc(s.hospital_name || s.hospital_id) + '</strong></td><td>' + fmtInr(s.amount) + '</td><td>' + esc(s.utr_number || "—") + '</td><td>' + esc(s.created_at || "—") + '</td></tr>';
+                }).join("") + '</tbody></table></div>'
+            : '<div class="empty-box">No hospital settlements disbursed yet.</div>')
+        );
+    }
+
+    async function renderRefundReconciliation() {
+        const [fRes, rRes] = await Promise.all([
+            apiFetch("/admin/failed-refunds"),
+            apiFetch("/admin/finance/reconciliation")
+        ]);
+        const failed = fRes.failed_refunds || fRes || [];
+        const r = rRes.reconciliation || {};
+        setPanel("Refund & Reconciliation", "Failed refund queue and gateway balance cross-check",
+            '<div class="alert-box ' + (failed.length ? "alert-warn" : "alert-ok") + '">' +
+                'Failed refunds pending: <strong>' + failed.length + '</strong> | Outstanding Hospital Payable: <strong>' + fmtInr(r.outstanding_hospital_liability) + '</strong>' +
+            '</div>' +
+            (failed.length ? '<pre style="font-size:12px;background:#f8fafc;padding:12px;border-radius:8px;overflow:auto;">' + esc(JSON.stringify(failed, null, 2)) + '</pre>' : '<div class="empty-box">No failed refunds pending reconciliation.</div>')
+        );
+    }
+
+    async function renderTaxLedger() {
+        const res = await apiFetch("/admin/ledger");
+        const rows = res.ledger || res.entries || res || [];
+        window._cachedLedgerRows = Array.isArray(rows) ? rows : [];
+        setPanel("Tax & Ledger Reports", "Auditable hospital & platform financial ledger",
+            '<div style="margin-bottom:12px;"><button class="btn btn-primary btn-sm" onclick="downloadLedgerCsv()">⬇ Export Ledger CSV</button></div>' +
+            (window._cachedLedgerRows.length ? '<div class="table-wrap"><table><thead><tr><th>Hospital / ID</th><th>Gross</th><th>Commission</th><th>Hospital Share</th><th>Settled / Balance</th></tr></thead><tbody>' +
+                window._cachedLedgerRows.slice(0, 40).map(function (x) {
+                    return '<tr><td><strong>' + esc(x.hospital_name || ("Hospital #" + (x.hospital_id || x.id))) + '</strong></td><td>' + fmtInr(x.gross_collected || x.total_collected || 0) + '</td><td>' + fmtInr(x.commission_total || 0) + '</td><td>' + fmtInr(x.hospital_share || 0) + '</td><td>' + fmtInr(x.pending_balance != null ? x.pending_balance : (x.settled_amount || 0)) + '</td></tr>';
+                }).join("") + '</tbody></table></div>'
+            : '<div class="empty-box">No ledger rows available yet.</div>')
+        );
+    }
+
+    window.downloadLedgerCsv = function () {
+        const rows = window._cachedLedgerRows || [];
+        if (!rows.length) { alert("No ledger rows to export."); return; }
+        const keys = Object.keys(rows[0]);
+        const csv = [keys.join(",")].concat(rows.map(function (r) {
+            return keys.map(function (k) { return '"' + String(r[k] == null ? "" : r[k]).replace(/"/g, '""') + '"'; }).join(",");
+        })).join("\n");
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "qarovia_admin_ledger.csv";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    };
+
+    // --------------------------------------------------------
+    // 6. OPERATIONS
+    // --------------------------------------------------------
+    async function renderTokensMonitor() {
+        const res = await apiFetch("/admin/tokens");
+        const tokens = (res.tokens || res || []).slice(0, 50);
+        setPanel("Appointments & Tokens Monitor", "Platform-wide OPD queue & payment oversight",
+            '<div style="margin-bottom:12px;"><a class="btn btn-primary btn-sm" href="tokens.html">Open Full Tokens Filter Page →</a></div>' +
+            renderTokenTable(tokens)
+        );
+    }
+
+    function renderTokenTable(tokens) {
+        if (!tokens.length) return '<div class="empty-box">No tokens recorded yet.</div>';
+        return '<div class="table-wrap"><table><thead><tr><th>Token</th><th>Patient / Hospital</th><th>Status</th><th>Payment</th><th>Final Fee</th></tr></thead><tbody>' +
+            tokens.map(function (t) {
+                return '<tr>' +
+                    '<td><strong>#' + esc(t.token_number || t.id) + '</strong><br><small>' + esc(t.appointment_date || "Today") + '</small></td>' +
+                    '<td>' + esc(t.patient_name || "Patient #" + t.patient_id) + '<br><small>' + esc(t.hospital_name || "Hospital #" + t.hospital_id) + '</small></td>' +
+                    '<td><span class="pill pill-info">' + esc(t.status) + '</span></td>' +
+                    '<td><span class="pill ' + (t.payment_status === "paid" ? "pill-ok" : "pill-warn") + '">' + esc(t.payment_status) + '</span></td>' +
+                    '<td>' + fmtInr(t.final_amount != null ? t.final_amount : (t.fee || 0)) + '</td>' +
+                '</tr>';
+            }).join("") +
+        '</tbody></table></div>';
+    }
+
+    async function renderBroadcasts() {
+        const res = await apiFetch("/admin/broadcasts");
+        const list = res.broadcasts || res || [];
+        setPanel("Notifications & Broadcasts", "Real-time announcements across Patient & Hospital portals",
+            '<form class="card" onsubmit="event.preventDefault(); publishBroadcast();">' +
+                '<h3>Publish New Broadcast</h3>' +
+                '<div class="form-grid">' +
+                    '<div class="field"><label>Title</label><input id="bcTitle" required placeholder="Scheduled Maintenance Window"></div>' +
+                    '<div class="field"><label>Audience</label><select id="bcAud"><option value="all">All Users</option><option value="patient">Patients Only</option><option value="hospital">Hospitals Only</option></select></div>' +
+                    '<div class="field"><label>Severity</label><select id="bcType"><option value="info">Info</option><option value="warning">Warning</option><option value="critical">Critical</option><option value="success">Success</option></select></div>' +
+                    '<div class="field"><label>Expires (Hours)</label><input id="bcExp" type="number" min="1" max="720" value="24"></div>' +
+                '</div>' +
+                '<div class="field" style="margin-top:10px;"><label>Message</label><textarea id="bcMsg" rows="2" required placeholder="Announcement details..."></textarea></div>' +
+                '<div style="margin-top:10px;display:flex;gap:8px;"><button class="btn btn-primary" type="submit">Broadcast Now</button><a class="btn btn-outline" href="broadcasts.html">Full Broadcast Console</a></div>' +
+            '</form>' +
+            '<div class="card"><h3>Recent Broadcasts (' + list.length + ')</h3>' +
+                (list.length ? '<div class="table-wrap"><table><thead><tr><th>Title</th><th>Audience</th><th>State</th><th>Toggle</th></tr></thead><tbody>' +
+                    list.map(function (b) {
+                        return '<tr><td><strong>' + esc(b.title) + '</strong><br><small>' + esc(b.message) + '</small></td><td>' + esc(b.target_audience) + '</td><td><span class="pill ' + (b.is_active ? "pill-ok" : "pill-mute") + '">' + (b.is_active ? "ACTIVE" : "INACTIVE") + '</span></td><td><button class="btn btn-outline btn-sm" onclick="toggleBroadcast(' + b.id + ')">Toggle</button></td></tr>';
+                    }).join("") + '</tbody></table></div>'
+                : '<div class="empty-box">No broadcasts published yet.</div>') +
+            '</div>'
+        );
+    }
+
+    window.publishBroadcast = async function () {
+        try {
+            await apiFetch("/admin/broadcasts", {
+                method: "POST",
+                body: JSON.stringify({
+                    title: document.getElementById("bcTitle").value.trim(),
+                    message: document.getElementById("bcMsg").value.trim(),
+                    target_audience: document.getElementById("bcAud").value,
+                    banner_type: document.getElementById("bcType").value,
+                    expires_in_hours: Number(document.getElementById("bcExp").value || 24),
+                    is_dismissible: true
+                })
+            });
+            openView("broadcasts");
+        } catch (e) { alert(e.message); }
+    };
+
+    window.toggleBroadcast = async function (bid) {
+        try {
+            await apiFetch("/admin/broadcasts/" + bid + "/toggle", { method: "PUT" });
+            openView("broadcasts");
+        } catch (e) { alert(e.message); }
+    };
+
+    async function renderPlatformSettings() {
+        const res = await apiFetch("/admin/preferences");
+        const p = res.preferences || {};
+        setPanel("Platform & Alert Settings", "Per-admin operational notification preferences & platform config",
+            '<form class="card" onsubmit="event.preventDefault(); saveAdminPrefs();">' +
+                '<h3>Admin Alert Preferences</h3>' +
+                '<div class="form-grid">' +
+                    '<div class="field"><label>Preferred Language</label><select id="apLang">' +
+                        ['en', 'hi', 'te', 'ta', 'kn', 'ml'].map(function (l) {
+                            return '<option value="' + l + '"' + (p.preferred_language === l ? ' selected' : '') + '>' + l.toUpperCase() + '</option>';
+                        }).join("") +
+                    '</select></div>' +
+                    '<div class="field"><label>High-Value Offer Alerts</label><select id="apOffer"><option value="true"' + (p.alert_on_high_value_offer ? ' selected' : '') + '>Enabled</option><option value="false"' + (!p.alert_on_high_value_offer ? ' selected' : '') + '>Disabled</option></select></div>' +
+                    '<div class="field"><label>Failed Refund Alerts</label><select id="apRefund"><option value="true"' + (p.alert_on_failed_refund ? ' selected' : '') + '>Enabled</option><option value="false"' + (!p.alert_on_failed_refund ? ' selected' : '') + '>Disabled</option></select></div>' +
+                    '<div class="field"><label>Suspension Alerts</label><select id="apSusp"><option value="true"' + (p.alert_on_suspension ? ' selected' : '') + '>Enabled</option><option value="false"' + (!p.alert_on_suspension ? ' selected' : '') + '>Disabled</option></select></div>' +
+                '</div>' +
+                '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-primary" type="submit">Save Preferences</button><a class="btn btn-outline" href="contact-settings.html">Open Dynamic Fees &amp; Contact Settings →</a></div>' +
+            '</form>'
+        );
+    }
+
+    window.saveAdminPrefs = async function () {
+        try {
+            await apiFetch("/admin/preferences", {
+                method: "PUT",
+                body: JSON.stringify({
+                    preferred_language: document.getElementById("apLang").value,
+                    alert_on_high_value_offer: document.getElementById("apOffer").value === "true",
+                    alert_on_failed_refund: document.getElementById("apRefund").value === "true",
+                    alert_on_suspension: document.getElementById("apSusp").value === "true"
+                })
+            });
+            alert("Admin alert preferences saved.");
+        } catch (e) { alert(e.message); }
+    };
+
+    // --------------------------------------------------------
+    // 7. SUPPORT & SECURITY (RBAC, AUDIT LOGS, SESSIONS)
+    // --------------------------------------------------------
+    async function renderAdminUsers() {
+        const res = await apiFetch("/admin/users");
+        const admins = res.admins || [];
+        const isSuper = ACTOR.admin_role === "superadmin";
+        setPanel("Admin Users & Roles (RBAC)", "Create sub-administrators & enforce least-privilege modules",
+            (!isSuper ? '<div class="alert-box alert-warn">View-only mode: Only a SuperAdmin can create or modify administrator roles.</div>' :
+            '<form class="card" onsubmit="event.preventDefault(); createAdminSubUser();">' +
+                '<h3>Add Sub-Administrator Account</h3>' +
+                '<div class="form-grid">' +
+                    '<div class="field"><label>Full Name</label><input id="auName" required placeholder="e.g. Priya Sharma"></div>' +
+                    '<div class="field"><label>Email</label><input id="auEmail" type="email" required placeholder="ops@qarovia.in"></div>' +
+                    '<div class="field"><label>Initial Password</label><input id="auPass" type="password" minlength="8" required placeholder="Min 8 characters"></div>' +
+                    '<div class="field"><label>RBAC Role</label><select id="auRole"><option value="ops_admin">Operations Admin</option><option value="finance_admin">Finance Admin</option><option value="support_admin">Support Admin</option><option value="superadmin">SuperAdmin</option></select></div>' +
+                '</div>' +
+                '<div style="margin-top:12px;"><button class="btn btn-primary" type="submit">Create Admin User</button></div>' +
+            '</form>') +
+            '<div class="table-wrap"><table><thead><tr><th>Admin</th><th>Role</th><th>Permissions</th><th>Status</th><th>Action</th></tr></thead><tbody>' +
+            admins.map(function (a) {
+                return '<tr>' +
+                    '<td><strong>' + esc(a.name) + '</strong><br><small>' + esc(a.email) + '</small></td>' +
+                    '<td><span class="pill pill-info">' + esc(a.role) + '</span></td>' +
+                    '<td><code>' + esc((a.permissions || []).join(", ")) + '</code></td>' +
+                    '<td><span class="pill ' + (a.is_active ? "pill-ok" : "pill-bad") + '">' + (a.is_active ? "ACTIVE" : "DISABLED") + '</span></td>' +
+                    '<td>' + (isSuper && a.id !== ACTOR.admin_id
+                        ? '<button class="btn btn-' + (a.is_active ? "danger" : "success") + ' btn-sm" onclick="toggleAdminActive(' + a.id + ', ' + (!a.is_active) + ')">' + (a.is_active ? "Disable" : "Enable") + '</button>'
+                        : '—') +
+                    '</td>' +
+                '</tr>';
+            }).join("") +
+            '</tbody></table></div>'
+        );
+    }
+
+    window.createAdminSubUser = async function () {
+        try {
+            await apiFetch("/admin/users", {
+                method: "POST",
+                body: JSON.stringify({
+                    name: document.getElementById("auName").value.trim(),
+                    email: document.getElementById("auEmail").value.trim().toLowerCase(),
+                    password: document.getElementById("auPass").value,
+                    role: document.getElementById("auRole").value
+                })
+            });
+            openView("admin-users");
+        } catch (e) { alert(e.message); }
+    };
+
+    window.toggleAdminActive = async function (aid, activeState) {
+        try {
+            await apiFetch("/admin/users/" + aid, {
+                method: "PATCH",
+                body: JSON.stringify({ is_active: Boolean(activeState) })
+            });
+            openView("admin-users");
+        } catch (e) { alert(e.message); }
+    };
+
+    async function renderAuditLogs() {
+        const res = await apiFetch("/admin/audit-logs");
+        const logs = res.logs || res.audit_logs || res || [];
+        setPanel("Immutable Audit Logs", "All administrative actions recorded across the Q-Arovia governance database",
+            (logs.length ? '<div class="table-wrap"><table><thead><tr><th>Actor</th><th>Action</th><th>Target</th><th>Details</th><th>Timestamp</th></tr></thead><tbody>' +
+                logs.slice(0, 80).map(function (l) {
+                    return '<tr><td>' + esc(l.actor || l.admin_email || "admin") + '</td><td><strong>' + esc(l.action) + '</strong></td><td>' + esc((l.entity_type || "") + " #" + (l.entity_id || "")) + '</td><td>' + esc(l.details || "—") + '</td><td>' + esc(l.created_at) + '</td></tr>';
+                }).join("") + '</tbody></table></div>'
+            : '<div class="empty-box">No audit log entries recorded yet.</div>')
+        );
+    }
+
+    async function renderActivityLogsAndSessions() {
+        const [aRes, sRes] = await Promise.all([
+            apiFetch("/admin/activity-logs?limit=50"),
+            apiFetch("/auth/sessions").catch(function () { return { sessions: [] }; })
+        ]);
+        const logs = aRes.logs || [];
+        const sessions = sRes.sessions || [];
+        setPanel("API Activity Logs & Active Sessions", "Live portal request tracking & JWT session revocation controls",
+            '<div class="card"><h3>Active Admin Sessions (' + sessions.length + ') ' +
+                '<button class="btn btn-danger btn-sm" style="margin-left:8px;" onclick="revokeAllSessions()">Logout All Devices</button></h3>' +
+                (sessions.length ? '<div class="table-wrap"><table><thead><tr><th>Device / IP</th><th>Expires</th><th>Action</th></tr></thead><tbody>' +
+                    sessions.map(function (s) {
+                        return '<tr><td>' + esc(s.user_agent || "Browser Session") + '<br><small>' + esc(s.ip_address || "") + '</small></td><td>' + esc(s.expires_at || "Active") + '</td><td><button class="btn btn-outline btn-sm" onclick="revokeOneSession(' + Number(s.id) + ')">Revoke</button></td></tr>';
+                    }).join("") + '</tbody></table></div>'
+                : '<div class="empty-box">No active session metadata returned.</div>') +
+            '</div>' +
+            '<div class="card"><h3>Recent Mutating API Activity (' + logs.length + ')</h3>' +
+                (logs.length ? '<div class="table-wrap"><table><thead><tr><th>Actor</th><th>Method &amp; Path</th><th>Status</th><th>Latency</th><th>When</th></tr></thead><tbody>' +
+                    logs.map(function (l) {
+                        return '<tr><td>' + esc(l.actor_role + ":" + (l.actor_id || "?")) + '</td><td><code>' + esc(l.method + " " + l.path) + '</code></td><td><span class="pill ' + (l.status_code < 400 ? "pill-ok" : "pill-bad") + '">' + esc(l.status_code) + '</span></td><td>' + esc(l.duration_ms) + ' ms</td><td>' + esc(l.created_at) + '</td></tr>';
+                    }).join("") + '</tbody></table></div>'
+                : '<div class="empty-box">No mutating portal API logs captured yet.</div>') +
+            '</div>'
+        );
+    }
+
+    window.revokeOneSession = async function (sid) {
+        try {
+            await apiFetch("/auth/sessions/" + sid, { method: "DELETE" });
+            openView("activity-logs");
+        } catch (e) { alert(e.message); }
+    };
+
+    window.revokeAllSessions = async function () {
+        if (!confirm("Revoke every active admin session and log out?")) return;
+        try {
+            await apiFetch("/auth/logout-all", { method: "POST" });
+            window.adminSignOutAll();
+        } catch (e) { alert(e.message); }
+    };
+
+    function kpi(label, val, sub, color) {
+        return '<div class="kpi-card" style="border-top-color:' + color + ';">' +
+            '<div class="kpi-label">' + esc(label) + '</div>' +
+            '<div class="kpi-val">' + esc(val) + '</div>' +
+            '<div class="kpi-sub">' + esc(sub) + '</div>' +
+        '</div>';
+    }
+
+    // Boot
+    applyNavPermissions();
+    openView("platform-metrics", document.querySelector('.nav-item[data-view="platform-metrics"]'));
+})();
+</script>
+</body>
+</html>

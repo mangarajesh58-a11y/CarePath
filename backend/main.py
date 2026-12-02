@@ -140,6 +140,12 @@ from models import (
     SupportMessage,
     NotificationPreference,
     PatientNotification,
+    HospitalBranch,
+    HospitalStaff,
+    HospitalSetting,
+    HospitalAnnouncement,
+    ApiActivityLog,
+    AdminSystemPreference,
 )
 from fee_service import (
     calculate_dynamic_fees,
@@ -159,6 +165,11 @@ from offer_routes import build_offer_router
 from account_center_routes import (
     build_account_center_router,
     award_consultation_rewards_and_referral,
+)
+from unified_centers_routes import (
+    build_unified_centers_router,
+    check_hospital_perm,
+    ADMIN_ROLE_DEFAULTS,
 )
 from fastapi.responses import FileResponse, Response, JSONResponse
 
@@ -417,7 +428,7 @@ def get_document_auth_user(
         raise HTTPException(status_code=401, detail="Invalid or expired authentication token.")
 
 
-def create_access_token(user_id: int, role: str) -> str:
+def create_access_token(user_id: int, role: str, extra_claims: Optional[dict] = None) -> str:
     if not JWT_SECRET_KEY:
         raise HTTPException(
             status_code=500,
@@ -437,6 +448,10 @@ def create_access_token(user_id: int, role: str) -> str:
         "role": role,
         "exp": expire,
     }
+    if extra_claims:
+        for k, v in extra_claims.items():
+            if k not in ("sub", "role", "exp"):
+                payload[k] = v
 
     return jwt.encode(
         payload,
@@ -507,9 +522,10 @@ def create_user_session(
     user_id: int,
     role: str,
     request: Optional[Request] = None,
+    extra_claims: Optional[dict] = None,
 ) -> tuple[str, str, UserSession]:
     """Issues a new short-lived access token and rotatable refresh token with session tracking (QA-AUTH-001)."""
-    access_token = create_access_token(user_id=user_id, role=role)
+    access_token = create_access_token(user_id=user_id, role=role, extra_claims=extra_claims)
     raw_refresh_token = secrets.token_urlsafe(48)
     token_hash = hash_refresh_token(raw_refresh_token)
 
@@ -754,6 +770,10 @@ def get_current_user(
         return {
             "user_id": int(user_id),
             "role": role,
+            "staff_id": payload.get("staff_id"),
+            "staff_role": payload.get("staff_role"),
+            "admin_role": payload.get("admin_role"),
+            "permissions": payload.get("permissions"),
         }
 
     except jwt.ExpiredSignatureError:
@@ -1046,7 +1066,8 @@ app.add_middleware(
 
 @app.middleware("http")
 async def add_security_headers_middleware(request: Request, call_next):
-    """Applies defensive HTTP security headers to all responses (QA-SEC-005)."""
+    """Applies defensive HTTP security headers and logs mutating API activity (QA-SEC-005)."""
+    started = time.perf_counter()
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
@@ -1054,6 +1075,39 @@ async def add_security_headers_middleware(request: Request, call_next):
     response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
     response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Permissions-Policy"] = "camera=(self), microphone=(self), geolocation=(self)"
+
+    req_path = request.url.path or ""
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and req_path.startswith(
+        ("/admin/", "/hospital/", "/hospital-staff/", "/patient/", "/patients/", "/hospitals/", "/payments/", "/auth/")
+    ):
+        try:
+            actor_role, actor_id = None, None
+            auth_h = request.headers.get("authorization") or ""
+            if auth_h.lower().startswith("bearer ") and JWT_SECRET_KEY:
+                raw_t = auth_h.split(" ", 1)[1].strip()
+                dec = jwt.decode(raw_t, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
+                actor_role = dec.get("role")
+                sub = dec.get("sub")
+                actor_id = int(sub) if sub and str(sub).isdigit() else None
+            dur_ms = round((time.perf_counter() - started) * 1000.0, 2)
+            s_log = SessionLocal()
+            try:
+                s_log.add(
+                    ApiActivityLog(
+                        actor_role=actor_role,
+                        actor_id=actor_id,
+                        method=request.method[:16],
+                        path=req_path[:255],
+                        status_code=int(response.status_code),
+                        ip_address=(request.client.host if request.client else "unknown")[:64],
+                        duration_ms=dur_ms,
+                    )
+                )
+                s_log.commit()
+            finally:
+                s_log.close()
+        except Exception:
+            pass
     return response
 
 def is_trusted_cors_origin(origin: Optional[str]) -> bool:
@@ -5270,6 +5324,8 @@ def reset_doctor_queue(
 ):
     """Resets the token counter for a specific doctor on a given date (authorized hospital or admin only)."""
     user_role = current_user.get("role")
+    if user_role == "hospital":
+        check_hospital_perm(current_user, "finance")
     auth_user_id = current_user.get("user_id")
 
     if user_role == "hospital":
@@ -5643,6 +5699,12 @@ def patient_login(
         raise HTTPException(
             status_code=401,
             detail="Invalid email/phone or password",
+        )
+
+    if getattr(patient, "account_status", "ACTIVE") == "SUSPENDED":
+        raise HTTPException(
+            status_code=403,
+            detail="Your account is temporarily suspended. Please contact Q-Arovia support.",
         )
 
     access_token, refresh_token, session = create_user_session(
@@ -6790,10 +6852,10 @@ def hospital_login(
             detail="Invalid hospital email or password",
         )
 
-    if getattr(hospital, "is_deleted", False):
+    if getattr(hospital, "is_deleted", False) or getattr(hospital, "account_status", "ACTIVE") in ("SUSPENDED", "DEACTIVATED"):
         raise HTTPException(
             status_code=403,
-            detail="This hospital account has been deleted or deactivated. Please contact Q-Arovia administrator.",
+            detail="This hospital account has been suspended, deleted, or deactivated. Please contact Q-Arovia administrator.",
         )
 
     access_token, refresh_token, session = create_user_session(
@@ -6848,10 +6910,10 @@ def hospital_google_login(
             ),
         )
 
-    if getattr(hospital, "is_deleted", False):
+    if getattr(hospital, "is_deleted", False) or getattr(hospital, "account_status", "ACTIVE") in ("SUSPENDED", "DEACTIVATED"):
         raise HTTPException(
             status_code=403,
-            detail="This hospital account has been deleted or deactivated. Please contact Q-Arovia administrator.",
+            detail="This hospital account has been suspended, deleted, or deactivated. Please contact Q-Arovia administrator.",
         )
 
     hospital.google_id = (
@@ -12112,7 +12174,7 @@ def get_admin_patient_dossier(
             "hospital_address": hospital.address if hospital else "—",
             "department": t.department,
             "doctor": t.doctor,
-            "doctor_room_number": t.doctor_room_number or t.room_number or "—",
+            "doctor_room_number": getattr(t, "doctor_room_number", None) or t.room_number or "—",
             "booking_type": t.booking_type or "ONLINE",
             "token_fee": float(t.token_fee or 0),
             "platform_fee": float(t.platform_fee or 0),
@@ -12182,11 +12244,23 @@ def admin_login(
             detail="Invalid admin credentials",
         )
 
+    if not getattr(admin, "is_active", True):
+        raise HTTPException(status_code=403, detail="Administrator account is deactivated.")
+
+    a_role = getattr(admin, "role", "superadmin") or "superadmin"
+    a_perms = (
+        json.loads(admin.permissions_json)
+        if getattr(admin, "permissions_json", None)
+        else ADMIN_ROLE_DEFAULTS.get(a_role, ["*"])
+    )
+    admin.last_login_at = datetime.utcnow()
+
     access_token, refresh_token, session = create_user_session(
         db=db,
         user_id=admin.id,
         role="admin",
         request=request,
+        extra_claims={"admin_role": a_role, "permissions": a_perms},
     )
 
     return {
@@ -12198,7 +12272,10 @@ def admin_login(
         "expires_in": JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         "admin": {
             "id": admin.id,
+            "name": admin.name,
             "email": admin.email,
+            "role": a_role,
+            "permissions": a_perms,
         },
     }
 
@@ -13647,6 +13724,8 @@ def get_hospital_collection_summary(
     - Monthly history list (per month)
     """
     user_role = current_user.get("role")
+    if user_role == "hospital":
+        check_hospital_perm(current_user, "finance")
     auth_user_id = current_user.get("user_id")
 
     if user_role == "hospital":
@@ -18243,6 +18322,20 @@ app.include_router(
         allocate_token_number=allocate_token_number,
         token_to_dict=token_to_dict,
         send_qarovia_email=send_qarovia_email,
+    )
+)
+
+app.include_router(
+    build_unified_centers_router(
+        get_db=get_db,
+        require_role=require_role,
+        hash_password=hash_password,
+        verify_password=verify_password,
+        create_user_session=create_user_session,
+        check_login_rate_limit=check_login_rate_limit,
+        log_admin_action=log_admin_action,
+        hospital_to_dict=hospital_to_dict,
+        token_to_dict=token_to_dict,
     )
 )
 
