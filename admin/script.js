@@ -320,6 +320,12 @@ async function adminLogin() {
             );
         }
 
+        if (data.admin) {
+            localStorage.setItem("adminSubRole", data.admin.role || "superadmin");
+            localStorage.setItem("adminName", data.admin.name || "Administrator");
+            localStorage.setItem("adminPermissions", JSON.stringify(data.admin.permissions || ["*"]));
+        }
+
         showLoginMessage(
             "Login successful! Opening dashboard...",
             "success"
@@ -446,6 +452,12 @@ async function handleGoogleLogin(response) {
             );
         }
 
+        if (data.admin) {
+            localStorage.setItem("adminSubRole", data.admin.role || "superadmin");
+            localStorage.setItem("adminName", data.admin.name || "Administrator");
+            localStorage.setItem("adminPermissions", JSON.stringify(data.admin.permissions || ["*"]));
+        }
+
         showLoginMessage(
             "Google login successful. Opening dashboard...",
             "success"
@@ -498,25 +510,32 @@ function showLoginMessage(
 // =====================================================
 
 function adminLogout() {
-    localStorage.removeItem(
-        "adminLoggedIn"
-    );
+    try {
+        const tok = localStorage.getItem("adminToken");
+        const ref = localStorage.getItem("adminRefreshToken");
+        if (tok) {
+            fetch(`${API}/auth/logout`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${tok}`,
+                },
+                body: JSON.stringify({ refresh_token: ref || null }),
+                keepalive: true,
+            }).catch(() => {});
+        }
+    } catch (_) {}
 
-    localStorage.removeItem(
-        "adminEmail"
-    );
+    localStorage.removeItem("adminLoggedIn");
+    localStorage.removeItem("adminEmail");
+    localStorage.removeItem("adminRole");
+    localStorage.removeItem("adminToken");
+    localStorage.removeItem("adminRefreshToken");
+    localStorage.removeItem("adminSubRole");
+    localStorage.removeItem("adminName");
+    localStorage.removeItem("adminPermissions");
 
-    localStorage.removeItem(
-        "adminRole"
-    );
-
-    localStorage.removeItem(
-        "adminToken"
-    );
-
-    window.location.replace(
-        "index.html"
-    );
+    window.location.replace("index.html");
 }
 
 // =====================================================

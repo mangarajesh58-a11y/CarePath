@@ -1,1806 +1,889 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <meta name="theme-color" content="#0284c7">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet">
-
-    <title>Hospital Profile - Q-Arovia</title>
-
-    <link rel="stylesheet" href="style.css">
-
-    <style>
-        :root {
-            --primary: #0284c7;
-            --primary-dark: #0369a1;
-            --safe-top: env(safe-area-inset-top, 0px);
-            --safe-bottom: env(safe-area-inset-bottom, 0px);
-            --slate-50: #f8fafc;
-            --slate-100: #f1f5f9;
-            --slate-200: #e2e8f0;
-            --slate-300: #cbd5e1;
-            --slate-400: #94a3b8;
-            --slate-500: #64748b;
-            --slate-600: #475569;
-            --slate-700: #334155;
-            --slate-800: #1e293b;
-            --slate-900: #0f172a;
-        }
-
-        body {
-            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
-            padding-bottom: calc(var(--safe-bottom) + 84px) !important;
-            background: #f8fafc;
-            color: #1e293b;
-            -webkit-font-smoothing: antialiased;
-        }
-
-        /* Mobile App Header */
-        .mobile-app-header {
-            position: sticky;
-            top: 0;
-            z-index: 100;
-            background: rgba(255, 255, 255, 0.96);
-            backdrop-filter: blur(18px);
-            -webkit-backdrop-filter: blur(18px);
-            border-bottom: 1px solid rgba(226, 232, 240, 0.9);
-            padding: 10px 14px;
-            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
-            width: 100%;
-        }
-
-        .mobile-app-bar-inner {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 10px;
-            max-width: 1100px;
-            margin: 0 auto;
-        }
-
-        .app-brand-left {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            min-width: 0;
-            flex: 1;
-        }
-
-        .app-back-btn {
-            width: 36px;
-            height: 36px;
-            border-radius: 10px;
-            background: #f1f5f9;
-            color: #334155;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            text-decoration: none;
-            flex-shrink: 0;
-            transition: all 0.2s;
-            border: 1px solid #e2e8f0;
-        }
-
-        .app-back-btn:hover {
-            background: #e2e8f0;
-            color: #0284c7;
-        }
-
-        .app-brand-avatar {
-            width: 38px;
-            height: 38px;
-            border-radius: 12px;
-            background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            box-shadow: 0 3px 10px rgba(2, 132, 199, 0.25);
-            color: #ffffff;
-            font-size: 19px;
-            flex-shrink: 0;
-        }
-
-        .app-title-group {
-            min-width: 0;
-            flex: 1;
-        }
-
-        .app-page-title {
-            font-size: 15.5px;
-            font-weight: 800;
-            color: #0f172a;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            line-height: 1.2;
-            letter-spacing: -0.3px;
-        }
-
-        .app-hospital-subtitle {
-            display: flex;
-            align-items: center;
-            gap: 5px;
-            font-size: 11px;
-            color: #64748b;
-            font-weight: 600;
-            margin-top: 1px;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .header-actions {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            flex-shrink: 0;
-        }
-
-        .btn-header-save {
-            background: #0284c7;
-            color: #ffffff;
-            border: none;
-            padding: 8px 14px;
-            border-radius: 8px;
-            font-size: 13px;
-            font-weight: 700;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            box-shadow: 0 2px 6px rgba(2, 132, 199, 0.3);
-            transition: background 0.2s;
-        }
-
-        .btn-header-save:hover {
-            background: #0369a1;
-        }
-
-        .btn-header-logout {
-            background: #fef2f2;
-            color: #ef4444;
-            border: 1px solid #fecaca;
-            padding: 7px 12px;
-            border-radius: 8px;
-            font-size: 12px;
-            font-weight: 700;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-
-        .btn-header-logout:hover {
-            background: #fee2e2;
-        }
-
-        .page-container {
-            max-width: 1000px;
-            margin: 20px auto;
-            padding: 0 16px;
-        }
-
-        .form-card {
-            background: #ffffff;
-            border: 1px solid #e2e8f0;
-            border-radius: 16px;
-            padding: 24px;
-            box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
-            margin-bottom: 24px;
-        }
-
-        .form-section-title {
-            font-size: 16.5px;
-            font-weight: 800;
-            color: #0f172a;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            margin-bottom: 16px;
-            padding-bottom: 10px;
-            border-bottom: 1.5px solid #f1f5f9;
-        }
-
-        .status-banner-card {
-            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-            color: #ffffff;
-            border-radius: 16px;
-            padding: 20px 24px;
-            margin-bottom: 24px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: 16px;
-            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.15);
-        }
-
-        .status-badges-group {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            flex-wrap: wrap;
-        }
-
-        .status-pill {
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-            padding: 4px 12px;
-            border-radius: 999px;
-            font-size: 12px;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.3px;
-        }
-
-        .pill-approved {
-            background: #dcfce7;
-            color: #15803d;
-            border: 1px solid #86efac;
-        }
-
-        .pill-pending {
-            background: #fef3c7;
-            color: #b45309;
-            border: 1px solid #fde68a;
-        }
-
-        .pill-rejected {
-            background: #fee2e2;
-            color: #b91c1c;
-            border: 1px solid #fca5a5;
-        }
-
-        .pill-published {
-            background: #e0f2fe;
-            color: #0369a1;
-            border: 1px solid #bae6fd;
-        }
-
-        .pill-unpublished {
-            background: #f1f5f9;
-            color: #475569;
-            border: 1px solid #cbd5e1;
-        }
-
-        .form-grid-2 {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 16px;
-            margin-bottom: 14px;
-        }
-
-        .form-grid-3 {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 16px;
-            margin-bottom: 14px;
-        }
-
-        .field-group {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-        }
-
-        .field-group label {
-            font-size: 12.5px;
-            font-weight: 700;
-            color: #475569;
-            margin: 0;
-        }
-
-        .field-group input,
-        .field-group textarea,
-        .field-group select {
-            width: 100%;
-            padding: 10px 12px;
-            border: 1px solid #cbd5e1;
-            border-radius: 8px;
-            font-size: 13.5px;
-            font-family: inherit;
-            background: #ffffff;
-            color: #0f172a;
-            box-sizing: border-box;
-            transition: border-color 0.2s;
-        }
-
-        .field-group input:focus,
-        .field-group textarea:focus {
-            outline: none;
-            border-color: #0284c7;
-            box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.12);
-        }
-
-        .field-group input[readonly] {
-            background: #f8fafc;
-            color: #64748b;
-            cursor: not-allowed;
-            border-color: #e2e8f0;
-        }
-
-        .tag-badge {
-            display: inline-block;
-            background: #f0fdf4;
-            color: #166534;
-            border: 1px solid #bbf7d0;
-            padding: 4px 10px;
-            border-radius: 6px;
-            font-size: 12px;
-            font-weight: 700;
-            margin: 0 6px 6px 0;
-        }
-
-        .dept-tag {
-            background: #eff6ff;
-            color: #1d4ed8;
-            border: 1px solid #bfdbfe;
-            padding: 5px 12px;
-            border-radius: 999px;
-            font-size: 12.5px;
-            font-weight: 700;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            margin: 0 8px 8px 0;
-        }
-
-        /* Doctor mini card */
-        .doctor-card {
-            background: #ffffff;
-            border: 1px solid #e2e8f0;
-            border-radius: 12px;
-            padding: 14px 16px;
-            margin-bottom: 10px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            transition: all 0.2s;
-        }
-
-        .doctor-card:hover {
-            border-color: #cbd5e1;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.03);
-        }
-
-        .doctor-info-left {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            min-width: 0;
-            flex: 1;
-        }
-
-        .doc-avatar {
-            width: 44px;
-            height: 44px;
-            border-radius: 10px;
-            background: #f1f5f9;
-            object-fit: cover;
-            border: 1px solid #e2e8f0;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 20px;
-            flex-shrink: 0;
-        }
-
-        .btn-view-cert {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            background: #0284c7;
-            color: #ffffff;
-            border: none;
-            padding: 8px 16px;
-            border-radius: 8px;
-            font-size: 13px;
-            font-weight: 700;
-            cursor: pointer;
-            text-decoration: none;
-            transition: background 0.2s;
-        }
-
-        .btn-view-cert:hover {
-            background: #0369a1;
-        }
-
-        /* Bottom Dock */
-        .mobile-bottom-dock {
-            position: fixed;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            z-index: 999;
-            background: rgba(255, 255, 255, 0.96);
-            backdrop-filter: blur(20px);
-            -webkit-backdrop-filter: blur(20px);
-            border-top: 1px solid rgba(226, 232, 240, 0.9);
-            padding: 6px 10px calc(var(--safe-bottom) + 6px) 10px;
-            box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.06);
-            display: flex;
-            justify-content: space-around;
-            align-items: center;
-        }
-
-        .dock-item {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 3px;
-            text-decoration: none;
-            color: #64748b;
-            font-size: 10.5px;
-            font-weight: 700;
-            padding: 5px 8px;
-            border-radius: 10px;
-            transition: all 0.2s ease;
-        }
-
-        .dock-item.active {
-            color: #0284c7;
-            background: #f0f9ff;
-        }
-
-        .dock-icon {
-            font-size: 19px;
-            line-height: 1;
-        }
-
-        @media (max-width: 768px) {
-            .page-container > header {
-                display: none !important;
-            }
-            .page-container {
-                padding: 10px 12px !important;
-                margin: 0 auto !important;
-            }
-            .form-card {
-                padding: 16px !important;
-                border-radius: 14px !important;
-            }
-            .form-grid-2, .form-grid-3 {
-                grid-template-columns: 1fr !important;
-                gap: 12px !important;
-            }
-            .status-banner-card {
-                padding: 16px !important;
-                flex-direction: column;
-                align-items: flex-start;
-                gap: 12px;
-            }
-        }
-
-        @media (min-width: 769px) {
-            .mobile-app-header {
-                display: none !important;
-            }
-        }
-    </style>
-
-    <script src="./qarovia-instant-nav.js"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#2563eb">
+  <title>Q-Arovia — Hospital Management Center</title>
+  <link rel="icon" type="image/png" href="qarovia-ai-small.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="./qarovia-instant-nav.js"></script>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --success: #059669;
+      --warning: #d97706;
+      --danger: #dc2626;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: calc(84px + var(--safe-bottom));
+      min-height: 100vh;
+    }
+    .topbar {
+      position: sticky; top: 0; z-index: 60;
+      background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 16px;
+    }
+    .topbar-inner {
+      max-width: 1240px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .back-btn {
+      width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface-alt); color: var(--text); font-size: 18px; font-weight: 800;
+      display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
+    }
+    .shell { max-width: 1240px; margin: 0 auto; padding: 16px; }
+    .hero-card {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #0284c7 100%);
+      color: #fff; border-radius: 20px; padding: 20px; margin-bottom: 18px;
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
+    }
+    .hero-left { display: flex; align-items: center; gap: 14px; }
+    .h-avatar {
+      width: 68px; height: 68px; border-radius: 16px; background: rgba(255,255,255,0.16);
+      border: 2px solid rgba(255,255,255,0.45); display: flex; align-items: center; justify-content: center;
+      font-size: 28px; overflow: hidden; flex-shrink: 0;
+    }
+    .h-avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+    .p-green { background: #dcfce7; color: #166534; }
+    .p-amber { background: #fef3c7; color: #92400e; }
+    .p-red { background: #fee2e2; color: #991b1b; }
+    .p-blue { background: #dbeafe; color: #1e40af; }
+    .hc-grid { display: grid; grid-template-columns: 300px 1fr; gap: 18px; align-items: start; }
+    .sidebar {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 12px;
+      box-shadow: 0 4px 12px rgba(15,23,42,0.04);
+    }
+    .acc-grp { margin-bottom: 8px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+    .acc-grp:last-child { border-bottom: none; }
+    .acc-head {
+      width: 100%; background: none; border: none; color: var(--muted); font-size: 11.5px; font-weight: 800;
+      text-transform: uppercase; letter-spacing: 0.6px; padding: 9px 8px; display: flex;
+      justify-content: space-between; cursor: pointer;
+    }
+    .acc-items { display: flex; flex-direction: column; gap: 3px; }
+    .acc-items.collapsed { display: none; }
+    .m-btn {
+      width: 100%; min-height: 40px; text-align: left; background: transparent; border: none;
+      border-radius: 9px; padding: 8px 10px; font-size: 13px; font-weight: 600; color: var(--text);
+      display: flex; align-items: center; justify-content: space-between; cursor: pointer;
+    }
+    .m-btn:hover { background: var(--surface-alt); }
+    .m-btn.active { background: var(--primary); color: #fff; font-weight: 700; }
+    .m-btn.locked { opacity: 0.45; cursor: not-allowed; }
+    .ws {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 22px;
+      min-height: 520px; box-shadow: 0 4px 14px rgba(15,23,42,0.04);
+    }
+    .ws-head {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+      gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 16px;
+    }
+    .ws-head h2 { margin: 0; font-size: 19px; font-weight: 800; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .fg { display: flex; flex-direction: column; gap: 5px; }
+    .fg label { font-size: 12px; font-weight: 700; color: var(--muted); }
+    .fg input, .fg select, .fg textarea {
+      min-height: 42px; padding: 9px 11px; border-radius: 9px; border: 1.5px solid var(--border);
+      background: var(--surface-alt); font-size: 13.5px; font-family: inherit;
+    }
+    .btn {
+      min-height: 42px; padding: 9px 16px; border-radius: 9px; border: none; font-weight: 700;
+      font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+      gap: 6px; text-decoration: none;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-soft { background: var(--surface-alt); color: var(--text); border: 1.5px solid var(--border); }
+    .btn-sm { min-height: 34px; padding: 6px 11px; font-size: 12px; }
+    .cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+    .item-card { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+    .toast { position: fixed; top: 72px; right: 16px; z-index: 9999; padding: 12px 18px; border-radius: 10px; font-weight: 700; font-size: 13px; box-shadow: 0 10px 24px rgba(0,0,0,0.18); display: none; }
+    .mobile-back-chip { display: none; margin-bottom: 12px; }
+    .mobile-bottom-dock {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 60; background: var(--surface);
+      border-top: 1px solid var(--border); display: flex; justify-content: space-around;
+      padding: 8px 6px calc(8px + var(--safe-bottom));
+    }
+    .dock-item { text-decoration: none; color: var(--muted); font-size: 11px; font-weight: 700; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .dock-item.active { color: var(--primary); }
+    @media (max-width: 900px) {
+      .hc-grid { grid-template-columns: 1fr; }
+      .hc-grid.mobile-view-mode .sidebar { display: none; }
+      .hc-grid:not(.mobile-view-mode) .ws { display: none; }
+      .hc-grid.mobile-view-mode .mobile-back-chip { display: inline-flex; }
+    }
+  </style>
 </head>
-
 <body>
-
-    <!-- MOBILE NATIVE APP HEADER -->
-    <header class="mobile-app-header">
-        <div class="mobile-app-bar-inner">
-            <div class="app-brand-left">
-                <a href="dashboard.html" class="app-back-btn" aria-label="Back to Dashboard">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-                </a>
-                <div class="app-brand-avatar">🏥</div>
-                <div class="app-title-group">
-                    <div class="app-page-title">Hospital Profile</div>
-                    <div class="app-hospital-subtitle" id="topHospitalName">Q-Arovia Partner</div>
-                </div>
-            </div>
-            <div class="header-actions">
-                <button type="button" class="btn-header-save" onclick="saveProfile()" title="Save Profile">
-                    <span>Save</span>
-                </button>
-                <button type="button" class="btn-header-logout" onclick="hospitalLogout()" title="Logout">
-                    Logout
-                </button>
-            </div>
-        </div>
-    </header>
-
-    <div class="page-container">
-
-        <!-- DESKTOP HEADER -->
-        <header style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 20px;">
-            <div>
-                <h1 style="font-size:24px; font-weight:800; color:#0f172a; margin:0;">🏥 Hospital Profile & Settings</h1>
-                <p style="color:#64748b; font-size:14px; margin:4px 0 0;">Manage registration details, doctors, OPD hours, and payment account</p>
-            </div>
-            <div style="display:flex; gap:10px;">
-                <button type="button" onclick="saveProfile()" style="background:#0284c7; color:white; border:none; padding:10px 20px; border-radius:8px; font-weight:700; cursor:pointer;">
-                    💾 Save Changes
-                </button>
-                <button type="button" class="logout" onclick="hospitalLogout()" style="background:#fee2e2; color:#ef4444; border:1px solid #fca5a5; padding:10px 16px; border-radius:8px; font-weight:700; cursor:pointer;">
-                    Logout
-                </button>
-            </div>
-        </header>
-
-        <!-- STATUS OVERVIEW BANNER -->
-        <div class="status-banner-card">
-            <div>
-                <div style="font-size:12px; color:#94a3b8; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:4px;">
-                    Hospital Verification & System Status
-                </div>
-                <h2 id="bannerHospitalName" style="margin:0; font-size:20px; font-weight:800; color:#ffffff;">
-                    Loading hospital...
-                </h2>
-                <div style="font-size:13px; color:#cbd5e1; margin-top:4px;">
-                    Hospital ID: <strong id="bannerHospitalId">--</strong> | City: <strong id="bannerHospitalCity">--</strong>
-                </div>
-            </div>
-            <div class="status-badges-group">
-                <span id="badgeApproval" class="status-pill pill-pending">⏳ PENDING APPROVAL</span>
-                <span id="badgePublished" class="status-pill pill-unpublished">UNPUBLISHED</span>
-                <span id="badgeTokenFee" class="status-pill" style="background:rgba(2,132,199,0.25); color:#38bdf8; border:1px solid rgba(56,189,248,0.4);">
-                    OPD Fee: ₹0
-                </span>
-            </div>
-        </div>
-
-        <!-- MESSAGE ALERT BOX -->
-        <div id="message" role="status" aria-live="polite" style="display:none; margin-bottom:20px; padding:14px 18px; border-radius:10px; font-weight:600; font-size:14px;"></div>
-
-        <!-- SECTION 1: PHOTO & BRANDING -->
-        <div class="form-card">
-            <div class="form-section-title">
-                <span>🖼️</span> Hospital Cover Photo & Logo
-            </div>
-            <p style="margin:0 0 14px; color:#64748b; font-size:13.5px;">
-                Upload a high-quality building or reception photo to help patients recognize your hospital premises.
-            </p>
-            <div style="display:flex; align-items:flex-start; gap:20px; flex-wrap:wrap;">
-                <div>
-                    <img id="hospitalPhotoPreview" alt="Hospital cover preview" style="display:none; width:220px; height:140px; object-fit:cover; border-radius:10px; border:1px solid #cbd5e1; background:#f1f5f9;">
-                    <div id="hospitalPhotoPlaceholder" style="width:220px; height:140px; border-radius:10px; border:2px dashed #cbd5e1; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#94a3b8; font-size:12px; background:#f8fafc;">
-                        <span style="font-size:32px; margin-bottom:4px;">🏥</span>
-                        No photo uploaded
-                    </div>
-                </div>
-                <div style="flex:1; min-width:240px;">
-                    <input type="file" id="hospitalPhotoFile" accept="image/jpeg,image/png,image/webp" style="margin-bottom:10px; display:block; font-size:13px;">
-                    <button type="button" onclick="uploadHospitalPhoto()" style="background:#0284c7; color:white; border:none; padding:9px 16px; border-radius:8px; font-weight:700; cursor:pointer; font-size:13px;">
-                        📷 Upload Photo
-                    </button>
-                    <p id="hospitalPhotoMessage" role="status" style="margin-top:8px; font-size:13px;"></p>
-                </div>
-            </div>
-        </div>
-
-        <!-- SECTION 2: HOSPITAL DETAILS & CONTACT -->
-        <div class="form-card">
-            <div class="form-section-title">
-                <span>🏥</span> Hospital Details & Contact Information
-            </div>
-
-            <div class="form-grid-2">
-                <div class="field-group">
-                    <label for="profileName">Hospital Name *</label>
-                    <input type="text" id="profileName" placeholder="Enter official hospital name">
-                </div>
-                <div class="field-group">
-                    <label for="profileEmail">Hospital Email (Login ID - Readonly)</label>
-                    <input type="email" id="profileEmail" readonly title="Email cannot be changed directly">
-                </div>
-            </div>
-
-            <div class="form-grid-3">
-                <div class="field-group">
-                    <label for="profilePhone">Contact / Reception Phone *</label>
-                    <input type="tel" id="profilePhone" placeholder="Enter 10-digit mobile or telephone">
-                </div>
-                <div class="field-group">
-                    <label for="profileAmbulancePhone">Emergency / Ambulance Phone</label>
-                    <input type="tel" id="profileAmbulancePhone" placeholder="e.g. 108 or hospital helpline">
-                </div>
-                <div class="field-group">
-                    <label for="profileCity">City / District *</label>
-                    <input type="text" id="profileCity" placeholder="e.g. Mumbai, Pune">
-                </div>
-            </div>
-
-            <div class="field-group" style="margin-bottom:14px;">
-                <label for="profileAddress">Complete Physical Address *</label>
-                <textarea id="profileAddress" rows="3" placeholder="Enter full address, street, landmark, pincode"></textarea>
-            </div>
-
-            <div class="field-group">
-                <label for="profileDescription">Hospital Description & Overview</label>
-                <textarea id="profileDescription" rows="3" placeholder="Brief description of hospital specialties, multi-specialty care, facilities..."></textarea>
-            </div>
-        </div>
-
-        <!-- SECTION 3: REGISTRATION & LICENSING -->
-        <div class="form-card">
-            <div class="form-section-title">
-                <span>📋</span> Clinical Establishment Registration & Licensing
-            </div>
-
-            <div class="form-grid-3">
-                <div class="field-group">
-                    <label for="profileRegNumber">Hospital Registration Number</label>
-                    <input type="text" id="profileRegNumber" placeholder="e.g. MH-HOSP-2024-889">
-                </div>
-                <div class="field-group">
-                    <label for="profileIssuingAuthority">Issuing Authority / State Council</label>
-                    <input type="text" id="profileIssuingAuthority" placeholder="e.g. Directorate of Health Services">
-                </div>
-                <div class="field-group">
-                    <label for="profileLicense">License ID / Clinical License</label>
-                    <input type="text" id="profileLicense" placeholder="e.g. LIC-499120">
-                </div>
-            </div>
-        </div>
-
-        <!-- SECTION 4: OPD, TIMINGS & CAPACITY -->
-        <div class="form-card">
-            <div class="form-section-title">
-                <span>⏰</span> OPD Timings, Consultation Fees & Token Settings
-            </div>
-
-            <div class="form-grid-2">
-                <div class="field-group">
-                    <label for="profileTokenFee">Standard OPD Token Fee (₹) *</label>
-                    <input type="number" id="profileTokenFee" min="0" step="1" placeholder="e.g. 50">
-                    <small style="color:#64748b; font-size:11.5px;">Applied to online bookings for this hospital</small>
-                </div>
-                <div class="field-group">
-                    <label for="profileDailyTokenLimit">Daily Token Limit / Capacity</label>
-                    <input type="number" id="profileDailyTokenLimit" min="1" max="1000" placeholder="e.g. 150">
-                    <small style="color:#64748b; font-size:11.5px;">Max patients accommodated per day</small>
-                </div>
-            </div>
-
-            <div class="form-grid-2" style="margin-top:10px;">
-                <div class="field-group">
-                    <label for="profileOpeningTime">Hospital Opening Time</label>
-                    <input type="time" id="profileOpeningTime" value="09:00">
-                </div>
-                <div class="field-group">
-                    <label for="profileClosingTime">Hospital Closing Time</label>
-                    <input type="time" id="profileClosingTime" value="21:00">
-                </div>
-            </div>
-
-            <div style="background:#fefce8; border:1.5px solid #fde047; border-radius:12px; padding:16px; margin-top:16px;">
-                <div style="font-weight:800; font-size:14px; color:#854d0e; margin-bottom:6px; display:flex; align-items:center; gap:6px;">
-                    <span>🍱</span> OPD Lunch / Duty Break Timing
-                </div>
-                <p style="margin:0 0 12px; font-size:12.5px; color:#713f12; line-height:1.4;">
-                    During break hours, patient app displays <strong>"OPD On Break"</strong> while allowing token booking for subsequent slots.
-                </p>
-                <div class="form-grid-2">
-                    <div class="field-group">
-                        <label for="profileBreakStartTime" style="color:#713f12;">Break Start Time</label>
-                        <input type="time" id="profileBreakStartTime" value="13:00">
-                    </div>
-                    <div class="field-group">
-                        <label for="profileBreakEndTime" style="color:#713f12;">Break End Time</label>
-                        <input type="time" id="profileBreakEndTime" value="14:00">
-                    </div>
-                </div>
-            </div>
-
-            <div class="form-grid-2" style="margin-top:16px;">
-                <div class="field-group">
-                    <label for="profileLatitude">Hospital Latitude (GPS)</label>
-                    <input type="number" step="0.000001" id="profileLatitude" placeholder="e.g. 19.0760">
-                </div>
-                <div class="field-group">
-                    <label for="profileLongitude">Hospital Longitude (GPS)</label>
-                    <input type="number" step="0.000001" id="profileLongitude" placeholder="e.g. 72.8777">
-                </div>
-            </div>
-        </div>
-
-        <!-- SECTION 5: CERTIFICATE & DOCUMENTS -->
-        <div class="form-card">
-            <div class="form-section-title">
-                <span>📄</span> Uploaded Certificates & Clinical Compliance
-            </div>
-
-            <!-- Locked Certificate Container (Shown if already submitted) -->
-            <div id="certificateLockedContainer" style="display:none; padding:18px; background:#f0fdf4; border:1px solid #86efac; border-radius:12px;">
-                <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
-                    <div style="display:flex; align-items:center; gap:12px;">
-                        <div style="font-size:32px;">📑</div>
-                        <div>
-                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                                <strong style="color:#166534; font-size:15px;" id="lockedCertFileName">Clinical Establishment Certificate</strong>
-                                <span id="lockedCertStatusBadge" class="status-pill pill-approved">✓ VERIFIED</span>
-                            </div>
-                            <div id="lockedCertTime" style="font-size:12px; color:#15803d; margin-top:3px;">Uploaded with registration</div>
-                        </div>
-                    </div>
-                    <div>
-                        <button type="button" class="btn-view-cert" onclick="viewHospitalCertificate()">
-                            📄 View / Download Certificate
-                        </button>
-                    </div>
-                </div>
-                <div style="margin-top:12px; padding:10px 12px; background:#dcfce7; border-radius:8px; font-size:12px; color:#14532d; line-height:1.4;">
-                    🔒 <strong>Regulatory Compliance:</strong> To prevent unauthorized modifications, submitted clinical licenses are permanently locked. Contact Q-Arovia Support for amendments.
-                </div>
-            </div>
-
-            <!-- Upload Area (Shown ONLY when certificate has NOT been uploaded yet) -->
-            <div id="certificateUploadArea">
-                <p style="margin:0 0 12px; color:#64748b; font-size:13.5px;">
-                    Upload your official hospital establishment license or registration certificate (PDF, JPG, PNG up to 10 MB).
-                </p>
-                <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px;">
-                    <button type="button" onclick="openCertCameraModal('hospitalCertificateFile', 'profileCertPreviewBox')" style="background:#0284c7; color:white; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:13px; font-weight:600; display:inline-flex; align-items:center; gap:6px;">
-                        📸 Scan with Camera
-                    </button>
-                    <span style="font-size:12px; color:#64748b;">or select file:</span>
-                </div>
-                <input type="file" id="hospitalCertificateFile" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" style="margin-bottom:10px; display:block; width:100%;">
-                <div id="profileCertPreviewBox" style="display:none; margin:10px 0; padding:10px 12px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; font-size:13px; color:#166534;"></div>
-                <button type="button" id="uploadCertButton" onclick="uploadHospitalCertificate()" style="background:#0284c7; color:white; border:none; padding:9px 18px; border-radius:8px; font-weight:700; cursor:pointer;">
-                    📄 Submit Certificate
-                </button>
-            </div>
-            <p id="hospitalCertificateMessage" role="status" style="margin-top:10px; font-size:13.5px;"></p>
-        </div>
-
-        <!-- SECTION 6: DEPARTMENTS & DOCTORS (DYNAMIC FROM BACKEND) -->
-        <div class="form-card">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
-                <div class="form-section-title" style="margin:0; border:none; padding:0;">
-                    <span>👨‍⚕️</span> Departments & Registered Doctors
-                </div>
-                <a href="doctors.html" style="background:#f1f5f9; color:#0284c7; border:1px solid #cbd5e1; padding:7px 14px; border-radius:8px; font-size:12.5px; font-weight:700; text-decoration:none; display:inline-flex; align-items:center; gap:5px;">
-                    ⚙️ Manage Doctors
-                </a>
-            </div>
-
-            <!-- Active Departments list -->
-            <div style="margin-bottom:18px;">
-                <div style="font-size:12px; font-weight:700; color:#475569; text-transform:uppercase; margin-bottom:8px;">
-                    Active Departments & Specialties:
-                </div>
-                <div id="departmentsContainer">
-                    <span style="font-size:13px; color:#94a3b8;">Loading departments...</span>
-                </div>
-            </div>
-
-            <!-- Doctors list -->
-            <div style="font-size:12px; font-weight:700; color:#475569; text-transform:uppercase; margin-bottom:8px;">
-                Registered Hospital Doctors:
-            </div>
-            <div id="doctorsListContainer">
-                <div style="text-align:center; padding:20px; color:#94a3b8; font-size:13px;">Loading doctors...</div>
-            </div>
-        </div>
-
-        <!-- SECTION 7: PAYMENT SETTLEMENT ACCOUNT -->
-        <div class="form-card">
-            <div class="form-section-title">
-                <span>💳</span> Hospital Settlement & Bank Account
-            </div>
-            <p style="margin:0 0 16px; color:#64748b; font-size:13.5px;">
-                Bank or UPI account where patient OPD consultation fees are settled.
-            </p>
-
-            <div class="form-grid-2">
-                <div class="field-group">
-                    <label for="paymentAccountName">Account Holder Name *</label>
-                    <input type="text" id="paymentAccountName" placeholder="Enter bank account holder name" autocomplete="off">
-                </div>
-                <div class="field-group">
-                    <label for="paymentUpi">UPI ID (Optional)</label>
-                    <input type="text" id="paymentUpi" placeholder="e.g. hospital@upi" autocomplete="off">
-                </div>
-            </div>
-
-            <div class="form-grid-2">
-                <div class="field-group">
-                    <label for="paymentAccountNumber">Bank Account Number *</label>
-                    <input type="password" id="paymentAccountNumber" placeholder="Enter bank account number" inputmode="numeric" autocomplete="off">
-                </div>
-                <div class="field-group">
-                    <label for="paymentConfirmAccountNumber">Confirm Bank Account Number *</label>
-                    <input type="password" id="paymentConfirmAccountNumber" placeholder="Re-enter bank account number" inputmode="numeric" autocomplete="off">
-                </div>
-            </div>
-
-            <div class="form-grid-2">
-                <div class="field-group">
-                    <label for="paymentIfsc">IFSC Code *</label>
-                    <input type="text" id="paymentIfsc" placeholder="Example: SBIN0001234" maxlength="11" style="text-transform:uppercase;" autocomplete="off">
-                </div>
-                <div class="field-group">
-                    <label>Settlement Status</label>
-                    <div id="paymentAccountStatus" style="padding:10px 12px; border-radius:8px; background:#f8fafc; border:1px solid #cbd5e1; font-size:13px; color:#475569; display:flex; align-items:center; justify-content:space-between;">
-                        <span>Account Status:</span>
-                        <strong id="paymentAccountStatusValue" style="color:#0284c7;">NOT_ADDED</strong>
-                    </div>
-                </div>
-            </div>
-
-            <button type="button" id="savePaymentAccountButton" onclick="savePaymentAccount()" style="margin-top:14px; background:#0f172a; color:white; border:none; padding:11px 20px; border-radius:8px; font-weight:700; cursor:pointer; width:100%; font-size:14px;">
-                💳 Save Payment Account Details
-            </button>
-        </div>
-
-        <!-- SECTION 8: PLANNED CLOSURES / HOLIDAYS -->
-        <div class="form-card">
-            <div class="form-section-title">
-                <span>📅</span> Planned Closures & Public Holidays
-            </div>
-            <p style="font-size:13px; color:#64748b; line-height:1.5; margin-bottom:14px;">
-                <strong>Notice Policy:</strong> Closures must be scheduled between <strong>3 to 10 days</strong> in advance. Any booked patient tokens on scheduled closure dates are automatically cancelled with a 100% refund.
-            </p>
-
-            <div style="display:grid; grid-template-columns:1fr 2fr auto; gap:10px; align-items:end; margin-bottom:14px;">
-                <div>
-                    <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Closure Date</label>
-                    <input type="date" id="closureDateInput" style="width:100%; padding:9px 12px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
-                </div>
-                <div>
-                    <label style="font-size:12px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Reason / Occasion</label>
-                    <input type="text" id="closureReasonInput" placeholder="e.g. Annual Maintenance, National Holiday" style="width:100%; padding:9px 12px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
-                </div>
-                <div>
-                    <button type="button" onclick="submitHospitalClosure()" style="background:#0284c7; color:white; border:none; padding:10px 18px; border-radius:6px; font-weight:700; cursor:pointer;">
-                        + Add Closure
-                    </button>
-                </div>
-            </div>
-
-            <div id="closuresList">
-                <p style="font-size:13px; color:#94a3b8;">Loading upcoming closures...</p>
-            </div>
-        </div>
-
-        <!-- SAVE ALL BUTTON -->
-        <div style="display:flex; gap:12px; margin-bottom:30px;">
-            <button type="button" onclick="saveProfile()" style="flex:1; background:#0284c7; color:white; border:none; padding:14px; border-radius:10px; font-weight:800; font-size:15px; cursor:pointer; box-shadow:0 4px 14px rgba(2,132,199,0.3);">
-                💾 Save Hospital Profile Changes
-            </button>
-            <button type="button" class="back-button" onclick="goDashboard()" style="background:#f1f5f9; color:#334155; border:1px solid #cbd5e1; padding:14px 20px; border-radius:10px; font-weight:700; cursor:pointer;">
-                ← Back
-            </button>
-        </div>
-
+<header class="topbar">
+  <div class="topbar-inner">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <a href="dashboard.html" class="back-btn" aria-label="Back to Dashboard">←</a>
+      <img src="qarovia-ai-small.png" alt="Q-Arovia" style="width:32px;height:32px;border-radius:8px;">
+      <div>
+        <div style="font-weight:800;font-size:16px;">Hospital Management Center</div>
+        <div style="font-size:11.5px;color:var(--muted);" id="topActorSub">Q-Arovia Partner Network</div>
+      </div>
     </div>
-
-    <!-- CAMERA SCANNER MODAL -->
-    <div id="certCameraModal" style="display:none; position:fixed; inset:0; z-index:99999; background:rgba(0,0,0,0.85); align-items:center; justify-content:center; padding:16px;">
-        <div style="background:#1e293b; color:#fff; border-radius:16px; width:100%; max-width:520px; overflow:hidden; box-shadow:0 25px 50px -12px rgba(0,0,0,0.7); display:flex; flex-direction:column; position:relative;">
-            <div style="padding:14px 18px; border-bottom:1px solid #334155; display:flex; justify-content:space-between; align-items:center;">
-                <h4 style="margin:0; font-size:16px; font-weight:700; color:#f8fafc; display:flex; align-items:center; gap:8px;">
-                    📸 Camera Scanner
-                </h4>
-                <button type="button" onclick="closeCertCamera()" style="background:transparent; border:none; color:#94a3b8; font-size:24px; cursor:pointer; line-height:1; padding:0 4px;" aria-label="Close">&times;</button>
-            </div>
-            
-            <div style="position:relative; width:100%; background:#090d16; min-height:280px; display:flex; align-items:center; justify-content:center; overflow:hidden;">
-                <video id="certCameraVideo" autoplay playsinline muted style="width:100%; max-height:360px; object-fit:cover; display:block;"></video>
-                <canvas id="certCameraCanvas" style="display:none;"></canvas>
-                <img id="certCameraSnapshot" style="display:none; width:100%; max-height:360px; object-fit:contain; background:#000;" alt="Captured Certificate">
-                
-                <div id="certCameraGuide" style="position:absolute; inset:20px; border:2px dashed rgba(255,255,255,0.75); border-radius:12px; pointer-events:none; display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 9999px rgba(0,0,0,0.25);">
-                    <span style="background:rgba(0,0,0,0.7); color:#fff; font-size:12px; font-weight:600; padding:6px 14px; border-radius:20px; letter-spacing:0.3px;">Position certificate within frame</span>
-                </div>
-
-                <div id="certCameraStatus" style="display:none; position:absolute; inset:16px; margin:auto; max-height:180px; padding:18px; text-align:center; color:#f87171; font-size:13px; background:rgba(15,23,42,0.95); border:1px solid #ef4444; border-radius:12px; flex-direction:column; justify-content:center; align-items:center; z-index:10;"></div>
-            </div>
-
-            <div style="padding:14px 18px; background:#1e293b; display:flex; gap:10px; justify-content:flex-end; align-items:center; border-top:1px solid #334155;">
-                <button type="button" onclick="closeCertCamera()" style="padding:9px 16px; background:#334155; color:#cbd5e1; border:none; border-radius:8px; cursor:pointer; font-size:13px; font-weight:600;">Cancel</button>
-                <button type="button" id="certCamCaptureBtn" onclick="captureCertSnapshot()" style="padding:9px 20px; background:#0284c7; color:#fff; border:none; border-radius:8px; cursor:pointer; font-size:13px; font-weight:600; display:inline-flex; align-items:center; gap:6px;">📸 Capture Photo</button>
-                <button type="button" id="certCamRetakeBtn" onclick="retakeCertSnapshot()" style="display:none; padding:9px 16px; background:#475569; color:#fff; border:none; border-radius:8px; cursor:pointer; font-size:13px; font-weight:600;">🔄 Retake</button>
-                <button type="button" id="certCamUseBtn" onclick="useCertSnapshot()" style="display:none; padding:9px 20px; background:#16a34a; color:#fff; border:none; border-radius:8px; cursor:pointer; font-size:13px; font-weight:600;">✓ Use This Photo</button>
-            </div>
-        </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <span id="actorRolePill" class="pill p-blue">OWNER</span>
+      <button type="button" class="btn btn-danger btn-sm" onclick="hospitalLogout()">Logout</button>
     </div>
-
-    <!-- NATIVE MOBILE BOTTOM NAVIGATION DOCK -->
-    <nav class="mobile-bottom-dock" aria-label="Mobile Navigation">
-        <a href="dashboard.html" class="dock-item">
-            <span class="dock-icon">🏠</span>
-            <span>Call</span>
-        </a>
-        <a href="token-queue.html" class="dock-item">
-            <span class="dock-icon">🎟️</span>
-            <span>Queue</span>
-        </a>
-        <a href="doctors.html" class="dock-item">
-            <span class="dock-icon">👨‍⚕️</span>
-            <span>Doctors</span>
-        </a>
-        <a href="patients.html" class="dock-item">
-            <span class="dock-icon">👥</span>
-            <span>Patients</span>
-        </a>
-        <a href="ads.html" class="dock-item">
-            <span class="dock-icon">📢</span>
-            <span>Ads</span>
-        </a>
-        <a href="profile.html" class="dock-item active">
-            <span class="dock-icon">🏥</span>
-            <span>Profile</span>
-        </a>
-    </nav>
-
-    <script>
-        const API_URL = "https://carepath-3q9q.onrender.com";
-        const hospitalId = localStorage.getItem("hospital_id");
-        const hospitalToken = localStorage.getItem("hospitalToken");
-
-        if (!hospitalId || !hospitalToken) {
-            alert("Your hospital session is missing or expired. Please login again.");
-            window.location.replace("index.html");
-        }
-
-        function getHospitalAuthHeaders(extraHeaders = {}) {
-            const token = localStorage.getItem("hospitalToken");
-            if (!token) {
-                handleAuthenticationFailure();
-                return extraHeaders;
-            }
-            return {
-                ...extraHeaders,
-                "Authorization": `Bearer ${token}`
-            };
-        }
-
-        function clearHospitalSession() {
-            [
-                "hospitalToken",
-                "hospital_id",
-                "hospital_name",
-                "hospital_email",
-                "hospital_token_fee",
-                "hospital_approval_status",
-                "hospital_is_published",
-                "hospital_latitude",
-                "hospital_longitude",
-                "hospital_logged_in",
-                "hospital"
-            ].forEach(key => localStorage.removeItem(key));
-        }
-
-        function handleAuthenticationFailure() {
-            clearHospitalSession();
-            alert("Your hospital session has expired. Please login again.");
-            window.location.replace("index.html");
-        }
-
-        async function parseResponse(response) {
-            let data = {};
-            try {
-                data = await response.json();
-            } catch {
-                data = {};
-            }
-            if (response.status === 401) {
-                handleAuthenticationFailure();
-                throw new Error("Authentication required. Please login again.");
-            }
-            if (response.status === 403) {
-                throw new Error(data.detail || "You do not have permission to perform this action.");
-            }
-            if (!response.ok) {
-                throw new Error(data.detail || "Request failed.");
-            }
-            return data;
-        }
-
-        function escapeHtml(str) {
-            if (!str) return "";
-            return String(str)
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;")
-                .replace(/"/g, "&quot;")
-                .replace(/'/g, "&#039;");
-        }
-
-        /* ==================================
-           LOAD PROFILE
-        ================================== */
-        async function loadProfile() {
-            if (!hospitalId || !hospitalToken) return;
-
-            try {
-                const response = await fetch(`${API_URL}/hospitals/${hospitalId}`, {
-                    method: "GET",
-                    headers: getHospitalAuthHeaders()
-                });
-                const hospital = await parseResponse(response);
-
-                // Populate Header & Banners
-                document.getElementById("profileName").value = hospital.name || "";
-                document.getElementById("profileEmail").value = hospital.email || "";
-                document.getElementById("profilePhone").value = hospital.phone || "";
-                document.getElementById("profileCity").value = hospital.city || "";
-                document.getElementById("profileAddress").value = hospital.address || "";
-                document.getElementById("profileDescription").value = hospital.description || "";
-
-                document.getElementById("profileRegNumber").value = hospital.registration_number || "";
-                document.getElementById("profileIssuingAuthority").value = hospital.issuing_authority || "";
-                document.getElementById("profileLicense").value = hospital.license_id || "";
-
-                document.getElementById("profileTokenFee").value = hospital.token_fee != null ? hospital.token_fee : 50;
-                document.getElementById("profileDailyTokenLimit").value = hospital.daily_token_limit || 150;
-                document.getElementById("profileAmbulancePhone").value = hospital.ambulance_phone || "";
-
-                document.getElementById("profileOpeningTime").value = hospital.opening_time || "09:00";
-                document.getElementById("profileClosingTime").value = hospital.closing_time || "21:00";
-                document.getElementById("profileBreakStartTime").value = hospital.break_start_time || "13:00";
-                document.getElementById("profileBreakEndTime").value = hospital.break_end_time || "14:00";
-
-                document.getElementById("profileLatitude").value = hospital.latitude != null ? hospital.latitude : "";
-                document.getElementById("profileLongitude").value = hospital.longitude != null ? hospital.longitude : "";
-
-                // Top / Banner UI
-                const topHospName = document.getElementById("topHospitalName");
-                if (topHospName && hospital.name) topHospName.textContent = hospital.name;
-                const bannerName = document.getElementById("bannerHospitalName");
-                if (bannerName) bannerName.textContent = hospital.name || "Hospital Profile";
-                const bannerId = document.getElementById("bannerHospitalId");
-                if (bannerId) bannerId.textContent = `#${hospital.id}`;
-                const bannerCity = document.getElementById("bannerHospitalCity");
-                if (bannerCity) bannerCity.textContent = hospital.city || "Not set";
-
-                // Status Badges
-                const badgeApproval = document.getElementById("badgeApproval");
-                if (badgeApproval) {
-                    const st = (hospital.approval_status || "PENDING").toUpperCase();
-                    if (st === "APPROVED") {
-                        badgeApproval.textContent = "✓ APPROVED";
-                        badgeApproval.className = "status-pill pill-approved";
-                    } else if (st === "REJECTED") {
-                        badgeApproval.textContent = "✗ REJECTED";
-                        badgeApproval.className = "status-pill pill-rejected";
-                    } else {
-                        badgeApproval.textContent = "⏳ PENDING APPROVAL";
-                        badgeApproval.className = "status-pill pill-pending";
-                    }
-                }
-
-                const badgePublished = document.getElementById("badgePublished");
-                if (badgePublished) {
-                    if (hospital.is_published) {
-                        badgePublished.textContent = "✓ PUBLISHED";
-                        badgePublished.className = "status-pill pill-published";
-                    } else {
-                        badgePublished.textContent = "UNPUBLISHED";
-                        badgePublished.className = "status-pill pill-unpublished";
-                    }
-                }
-
-                const badgeFee = document.getElementById("badgeTokenFee");
-                if (badgeFee) {
-                    badgeFee.textContent = `OPD Fee: ₹${hospital.token_fee != null ? hospital.token_fee : 0}`;
-                }
-
-                // Hospital Photo
-                const photoPreview = document.getElementById("hospitalPhotoPreview");
-                const photoPlaceholder = document.getElementById("hospitalPhotoPlaceholder");
-                if (hospital.image_url) {
-                    const src = hospital.image_url.startsWith("http") ? hospital.image_url : `${API_URL}${hospital.image_url}`;
-                    photoPreview.src = src;
-                    photoPreview.style.display = "block";
-                    if (photoPlaceholder) photoPlaceholder.style.display = "none";
-                } else {
-                    photoPreview.style.display = "none";
-                    if (photoPlaceholder) photoPlaceholder.style.display = "flex";
-                }
-
-                // Certificate UI
-                updateCertificateUI(hospital);
-
-                // Payment Account
-                const paymentStatus = hospital.payment_account_status || "NOT_ADDED";
-                const paymentStatusVal = document.getElementById("paymentAccountStatusValue");
-                if (paymentStatusVal) paymentStatusVal.textContent = paymentStatus;
-                if (hospital.payment_account_name) {
-                    document.getElementById("paymentAccountName").value = hospital.payment_account_name;
-                }
-                if (hospital.payment_ifsc) {
-                    document.getElementById("paymentIfsc").value = hospital.payment_ifsc;
-                }
-                if (hospital.payment_upi) {
-                    document.getElementById("paymentUpi").value = hospital.payment_upi;
-                }
-
-                // Load Closures
-                loadHospitalClosuresList();
-
-                // Load Doctors & Departments
-                loadHospitalDoctorsAndDepartments();
-
-            } catch (error) {
-                console.error("LOAD PROFILE ERROR:", error);
-                showMessage(error.message, false);
-            }
-        }
-
-        /* ==================================
-           LOAD DOCTORS & DEPARTMENTS
-        ================================== */
-        async function loadHospitalDoctorsAndDepartments() {
-            const deptsContainer = document.getElementById("departmentsContainer");
-            const docsContainer = document.getElementById("doctorsListContainer");
-
-            try {
-                const res = await fetch(`${API_URL}/hospitals/${hospitalId}/doctors`, {
-                    headers: getHospitalAuthHeaders()
-                });
-                if (!res.ok) throw new Error("Could not load doctor details.");
-                const doctors = await res.json();
-
-                if (!doctors || doctors.length === 0) {
-                    if (deptsContainer) deptsContainer.innerHTML = "<span style='font-size:13px; color:#64748b;'>No departments configured yet. Add doctors to activate departments.</span>";
-                    if (docsContainer) docsContainer.innerHTML = "<div style='text-align:center; padding:16px; background:#f8fafc; border-radius:10px; color:#64748b; font-size:13px;'>No doctors registered yet. <a href='doctors.html' style='color:#0284c7; font-weight:700;'>Click here to add doctors</a>.</div>";
-                    return;
-                }
-
-                // Extract unique departments
-                const departmentsSet = new Set();
-                doctors.forEach(doc => {
-                    if (doc.department && doc.department.trim()) {
-                        departmentsSet.add(doc.department.trim());
-                    }
-                });
-
-                if (deptsContainer) {
-                    if (departmentsSet.size > 0) {
-                        deptsContainer.innerHTML = Array.from(departmentsSet).map(d => `
-                            <span class="dept-tag">🏥 ${escapeHtml(d)}</span>
-                        `).join("");
-                    } else {
-                        deptsContainer.innerHTML = "<span style='font-size:13px; color:#64748b;'>General OPD</span>";
-                    }
-                }
-
-                if (docsContainer) {
-                    docsContainer.innerHTML = doctors.map(doc => {
-                        const isAvail = doc.is_available !== false;
-                        const fee = doc.token_fee != null ? doc.token_fee : (doc.effective_fee != null ? doc.effective_fee : "--");
-                        const photo = doc.photo_base64 || (doc.image_url ? (doc.image_url.startsWith("http") ? doc.image_url : `${API_URL}${doc.image_url}`) : null);
-                        return `
-                            <div class="doctor-card">
-                                <div class="doctor-info-left">
-                                    ${photo ? `<img src="${photo}" class="doc-avatar" alt="Dr. ${escapeHtml(doc.name)}">` : `<div class="doc-avatar">👨‍⚕️</div>`}
-                                    <div>
-                                        <div style="font-weight:800; font-size:14px; color:#0f172a; display:flex; align-items:center; gap:8px;">
-                                            <span>Dr. ${escapeHtml(doc.name)}</span>
-                                            <span style="font-size:11px; padding:2px 8px; border-radius:999px; font-weight:700; ${isAvail ? 'background:#dcfce7; color:#15803d;' : 'background:#fee2e2; color:#b91c1c;'}">
-                                                ${isAvail ? '🟢 On Duty' : '🔴 Off Duty'}
-                                            </span>
-                                        </div>
-                                        <div style="font-size:12px; color:#64748b; margin-top:2px;">
-                                            <strong>${escapeHtml(doc.department || 'General')}</strong> • ${escapeHtml(doc.specialization || 'Consultant')} • Room: ${escapeHtml(doc.room_number || 'OPD')}
-                                        </div>
-                                    </div>
-                                </div>
-                                <div style="text-align:right; flex-shrink:0;">
-                                    <div style="font-size:13px; font-weight:800; color:#0f172a;">Fee: ₹${fee}</div>
-                                    <div style="font-size:11px; color:#64748b;">${doc.experience_years ? doc.experience_years + ' yrs exp' : 'OPD Doctor'}</div>
-                                </div>
-                            </div>
-                        `;
-                    }).join("");
-                }
-
-            } catch (err) {
-                console.warn("Doctors load warning:", err);
-                if (deptsContainer) deptsContainer.innerHTML = "<span style='font-size:13px; color:#64748b;'>General OPD</span>";
-                if (docsContainer) docsContainer.innerHTML = "<div style='color:#ef4444; font-size:13px; padding:10px;'>Could not load doctors list.</div>";
-            }
-        }
-
-        /* ==================================
-           SAVE PROFILE
-        ================================== */
-        async function saveProfile() {
-            const data = {
-                name: document.getElementById("profileName").value.trim(),
-                phone: document.getElementById("profilePhone").value.trim(),
-                city: document.getElementById("profileCity").value.trim(),
-                address: document.getElementById("profileAddress").value.trim(),
-                description: document.getElementById("profileDescription").value.trim(),
-
-                registration_number: document.getElementById("profileRegNumber").value.trim(),
-                issuing_authority: document.getElementById("profileIssuingAuthority").value.trim(),
-                license_id: document.getElementById("profileLicense").value.trim(),
-
-                token_fee: parseInt(document.getElementById("profileTokenFee").value) || 0,
-                daily_token_limit: parseInt(document.getElementById("profileDailyTokenLimit").value) || 150,
-                ambulance_phone: document.getElementById("profileAmbulancePhone").value.trim(),
-
-                opening_time: document.getElementById("profileOpeningTime").value,
-                closing_time: document.getElementById("profileClosingTime").value,
-                break_start_time: document.getElementById("profileBreakStartTime").value,
-                break_end_time: document.getElementById("profileBreakEndTime").value,
-
-                latitude: document.getElementById("profileLatitude").value ? parseFloat(document.getElementById("profileLatitude").value) : null,
-                longitude: document.getElementById("profileLongitude").value ? parseFloat(document.getElementById("profileLongitude").value) : null
-            };
-
-            if (!data.name) return showMessage("Hospital name is required.", false);
-            if (!data.phone) return showMessage("Contact phone number is required.", false);
-            if (!data.city) return showMessage("City is required.", false);
-
-            try {
-                const response = await fetch(`${API_URL}/hospitals/${hospitalId}`, {
-                    method: "PUT",
-                    headers: getHospitalAuthHeaders({ "Content-Type": "application/json" }),
-                    body: JSON.stringify(data)
-                });
-
-                const result = await parseResponse(response);
-
-                // Update local storage name
-                if (data.name) localStorage.setItem("hospital_name", data.name);
-
-                // Update top subtitle & banner
-                const topHospName = document.getElementById("topHospitalName");
-                if (topHospName) topHospName.textContent = data.name;
-                const bannerName = document.getElementById("bannerHospitalName");
-                if (bannerName) bannerName.textContent = data.name;
-                const bannerFee = document.getElementById("badgeTokenFee");
-                if (bannerFee) bannerFee.textContent = `OPD Fee: ₹${data.token_fee}`;
-
-                showMessage(result.message || "Hospital profile updated successfully.", true);
-            } catch (error) {
-                console.error("SAVE PROFILE ERROR:", error);
-                showMessage(error.message, false);
-            }
-        }
-
-        /* ==================================
-           SAVE PAYMENT ACCOUNT
-        ================================== */
-        async function savePaymentAccount() {
-            const accountName = document.getElementById("paymentAccountName").value.trim();
-            const accountNumber = document.getElementById("paymentAccountNumber").value.trim();
-            const confirmAccountNumber = document.getElementById("paymentConfirmAccountNumber").value.trim();
-            const ifsc = document.getElementById("paymentIfsc").value.trim().toUpperCase();
-            const upi = document.getElementById("paymentUpi").value.trim();
-
-            if (!accountName) return showMessage("Enter account holder name.", false);
-            if (accountNumber !== confirmAccountNumber) return showMessage("Bank account numbers do not match.", false);
-            if (!accountNumber && !upi) return showMessage("Enter bank account details or UPI ID.", false);
-            if (accountNumber && !ifsc) return showMessage("Enter IFSC code for the bank account.", false);
-            if (accountNumber && accountNumber.length < 6) return showMessage("Enter a valid bank account number.", false);
-
-            const data = {
-                account_name: accountName,
-                account_number: accountNumber,
-                ifsc: ifsc,
-                upi: upi
-            };
-
-            const button = document.getElementById("savePaymentAccountButton");
-            if (button) {
-                button.disabled = true;
-                button.textContent = "Saving...";
-            }
-
-            try {
-                const response = await fetch(`${API_URL}/hospitals/${hospitalId}/payment-account`, {
-                    method: "PUT",
-                    headers: getHospitalAuthHeaders({ "Content-Type": "application/json" }),
-                    body: JSON.stringify(data)
-                });
-                const result = await parseResponse(response);
-                const status = result.payment_account_status || "PENDING_VERIFICATION";
-                const paymentStatusVal = document.getElementById("paymentAccountStatusValue");
-                if (paymentStatusVal) paymentStatusVal.textContent = status;
-
-                showMessage("Payment account submitted successfully. It is now pending verification.", true);
-                document.getElementById("paymentAccountNumber").value = "";
-                document.getElementById("paymentConfirmAccountNumber").value = "";
-            } catch (error) {
-                console.error("SAVE PAYMENT ACCOUNT ERROR:", error);
-                showMessage(error.message, false);
-            } finally {
-                if (button) {
-                    button.disabled = false;
-                    button.textContent = "💳 Save Payment Account Details";
-                }
-            }
-        }
-
-        /* ==================================
-           MESSAGE ALERT
-        ================================== */
-        function showMessage(message, success) {
-            const element = document.getElementById("message");
-            if (!element) return;
-            element.textContent = String(message || "");
-            element.style.display = "block";
-            element.style.background = success ? "#dcfce7" : "#fee2e2";
-            element.style.color = success ? "#166534" : "#991b1b";
-            element.style.border = success ? "1px solid #86efac" : "1px solid #fca5a5";
-            window.scrollTo({ top: 0, behavior: "smooth" });
-        }
-
-        /* ==================================
-           UPLOAD HOSPITAL PHOTO
-        ================================== */
-        async function uploadHospitalPhoto() {
-            const input = document.getElementById("hospitalPhotoFile");
-            const message = document.getElementById("hospitalPhotoMessage");
-            const preview = document.getElementById("hospitalPhotoPreview");
-            const placeholder = document.getElementById("hospitalPhotoPlaceholder");
-            const file = input && input.files ? input.files[0] : null;
-
-            if (!file) {
-                if (message) {
-                    message.textContent = "Please select an image file first.";
-                    message.style.color = "#dc2626";
-                }
-                return;
-            }
-
-            if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-                if (message) {
-                    message.textContent = "Choose a JPG, PNG, or WEBP image.";
-                    message.style.color = "#dc2626";
-                }
-                return;
-            }
-
-            if (file.size > 5 * 1024 * 1024) {
-                if (message) {
-                    message.textContent = "Photo must be 5 MB or smaller.";
-                    message.style.color = "#dc2626";
-                }
-                return;
-            }
-
-            const formData = new FormData();
-            formData.append("photo", file);
-            if (message) {
-                message.textContent = "Uploading photo...";
-                message.style.color = "#0284c7";
-            }
-
-            try {
-                const response = await fetch(`${API_URL}/hospitals/${hospitalId}/photo`, {
-                    method: "POST",
-                    headers: getHospitalAuthHeaders(),
-                    body: formData
-                });
-                const data = await parseResponse(response);
-                const hospital = data.hospital || data;
-
-                if (preview && hospital.image_url) {
-                    preview.src = hospital.image_url.startsWith("http") ? hospital.image_url : `${API_URL}${hospital.image_url}`;
-                    preview.style.display = "block";
-                    if (placeholder) placeholder.style.display = "none";
-                }
-
-                if (message) {
-                    message.textContent = "✓ Hospital photo uploaded successfully.";
-                    message.style.color = "#16a34a";
-                }
-                if (input) input.value = "";
-            } catch (error) {
-                console.error("PHOTO UPLOAD ERROR:", error);
-                if (message) {
-                    message.textContent = error.message || "Unable to upload hospital photo.";
-                    message.style.color = "#dc2626";
-                }
-            }
-        }
-
-        /* ==================================
-           CERTIFICATE UI & VIEWING
-        ================================== */
-        function updateCertificateUI(hospital) {
-            if (!hospital) return;
-            const certUploaded = Boolean(
-                hospital.certificate_uploaded ||
-                hospital.license_certificate ||
-                hospital.certificate_uploaded_at ||
-                hospital.certificate_base64
-            );
-
-            const uploadArea = document.getElementById("certificateUploadArea");
-            const lockedContainer = document.getElementById("certificateLockedContainer");
-
-            if (certUploaded) {
-                if (uploadArea) uploadArea.style.display = "none";
-                if (lockedContainer) {
-                    lockedContainer.style.display = "block";
-                    const fileNameElem = document.getElementById("lockedCertFileName");
-                    if (fileNameElem) {
-                        fileNameElem.textContent = hospital.certificate_original_name || hospital.license_certificate || "Hospital Clinical License";
-                    }
-                    const statusBadge = document.getElementById("lockedCertStatusBadge");
-                    if (statusBadge) {
-                        const st = (hospital.certificate_verification_status || "PENDING").toUpperCase();
-                        if (st === "VERIFIED") {
-                            statusBadge.textContent = "✓ VERIFIED";
-                            statusBadge.className = "status-pill pill-approved";
-                        } else if (st === "REJECTED") {
-                            statusBadge.textContent = "✗ REJECTED";
-                            statusBadge.className = "status-pill pill-rejected";
-                        } else {
-                            statusBadge.textContent = "⏳ PENDING VERIFICATION";
-                            statusBadge.className = "status-pill pill-pending";
-                        }
-                    }
-                    const timeElem = document.getElementById("lockedCertTime");
-                    if (timeElem) {
-                        if (hospital.certificate_uploaded_at) {
-                            try {
-                                const d = new Date(hospital.certificate_uploaded_at);
-                                timeElem.textContent = `Submitted on: ${d.toLocaleDateString()} at ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-                            } catch (e) {
-                                timeElem.textContent = "Submitted with hospital registration";
-                            }
-                        } else {
-                            timeElem.textContent = "Submitted with hospital registration";
-                        }
-                    }
-                }
-            } else {
-                if (uploadArea) uploadArea.style.display = "block";
-                if (lockedContainer) lockedContainer.style.display = "none";
-            }
-        }
-
-        async function viewHospitalCertificate() {
-            try {
-                const token = localStorage.getItem("hospitalToken");
-                if (!token) return alert("Session expired. Please log in again.");
-
-                const res = await fetch(`${API_URL}/hospitals/${hospitalId}/certificate`, {
-                    headers: { Authorization: `Bearer ${token}` }
-                });
-                if (!res.ok) {
-                    const err = await res.json().catch(() => ({}));
-                    throw new Error(err.detail || "Unable to retrieve certificate.");
-                }
-                const blob = await res.blob();
-                const objUrl = URL.createObjectURL(blob);
-                window.open(objUrl, "_blank");
-            } catch (err) {
-                alert("Certificate Error: " + err.message);
-            }
-        }
-
-        async function uploadHospitalCertificate() {
-            const fileInput = document.getElementById("hospitalCertificateFile");
-            const message = document.getElementById("hospitalCertificateMessage");
-            if (!fileInput || !fileInput.files || !fileInput.files[0]) {
-                if (message) {
-                    message.textContent = "Please choose or capture a certificate file first.";
-                    message.style.color = "#dc2626";
-                }
-                return;
-            }
-
-            const file = fileInput.files[0];
-            const formData = new FormData();
-            formData.append("certificate", file);
-
-            const uploadBtn = document.getElementById("uploadCertButton");
-            if (uploadBtn) {
-                uploadBtn.disabled = true;
-                uploadBtn.textContent = "Submitting...";
-            }
-            if (message) {
-                message.textContent = "Uploading certificate securely...";
-                message.style.color = "#0284c7";
-            }
-
-            try {
-                const token = localStorage.getItem("hospitalToken");
-                const res = await fetch(`${API_URL}/hospitals/${hospitalId}/certificate`, {
-                    method: "POST",
-                    headers: { Authorization: `Bearer ${token}` },
-                    body: formData
-                });
-                const data = await res.json();
-                if (!res.ok) {
-                    throw new Error(data.detail || "Unable to upload certificate.");
-                }
-
-                updateCertificateUI({
-                    certificate_uploaded: true,
-                    certificate_original_name: file.name,
-                    certificate_verification_status: "PENDING",
-                    certificate_uploaded_at: new Date().toISOString()
-                });
-
-                if (message) {
-                    message.textContent = "✓ Certificate uploaded and locked for verification!";
-                    message.style.color = "#16a34a";
-                }
-            } catch (err) {
-                if (message) {
-                    message.textContent = err.message || "Unable to upload certificate.";
-                    message.style.color = "#dc2626";
-                }
-            } finally {
-                if (uploadBtn) {
-                    uploadBtn.disabled = false;
-                    uploadBtn.textContent = "📄 Submit Certificate";
-                }
-            }
-        }
-
-        // File input change preview
-        const profileCertFileInput = document.getElementById("hospitalCertificateFile");
-        if (profileCertFileInput) {
-            profileCertFileInput.addEventListener("change", function () {
-                const previewElem = document.getElementById("profileCertPreviewBox");
-                if (this.files && this.files[0] && previewElem) {
-                    const f = this.files[0];
-                    previewElem.style.display = "block";
-                    const isImg = f.type.startsWith("image/");
-                    previewElem.innerHTML = `
-                        <div style="display:flex; align-items:center; gap:10px;">
-                            ${isImg ? `<img src="${URL.createObjectURL(f)}" style="width:48px; height:48px; object-fit:cover; border-radius:6px; border:1px solid #94a3b8;">` : `<span style="font-size:24px;">📄</span>`}
-                            <div>
-                                <strong style="color:#166534; font-size:13px;">✓ Document Selected:</strong>
-                                <div style="font-size:12px; color:#475569;">${escapeHtml(f.name)} (${Math.round(f.size / 1024)} KB)</div>
-                            </div>
-                        </div>
-                    `;
-                }
-            });
-        }
-
-        /* ==================================
-           HOSPITAL CLOSURES MANAGEMENT
-        ================================== */
-        async function loadHospitalClosuresList() {
-            const listEl = document.getElementById("closuresList");
-            if (!listEl) return;
-            try {
-                const res = await fetch(`${API_URL}/hospitals/${hospitalId}/closures`, {
-                    headers: getHospitalAuthHeaders()
-                });
-                if (!res.ok) return;
-                const closures = await res.json();
-                if (!closures || closures.length === 0) {
-                    listEl.innerHTML = "<p style='font-size: 13px; color: #64748b; margin: 0;'>No upcoming closures scheduled. Hospital is operating per regular hours.</p>";
-                    return;
-                }
-                listEl.innerHTML = closures.map(c => `
-                    <div style="display: flex; justify-content: space-between; align-items: center; background: #f8fafc; padding: 10px 14px; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 8px;">
-                        <div>
-                            <strong style="color: #0f172a; font-size: 14px;">📅 ${escapeHtml(c.closure_date)}</strong>
-                            <span style="color: #64748b; font-size: 13px; margin-left: 8px;">(${escapeHtml(c.reason || 'Closed')})</span>
-                        </div>
-                        <button type="button" onclick="cancelHospitalClosure(${c.id})" style="background: #fee2e2; color: #ef4444; border: 1px solid #fecaca; padding: 5px 10px; border-radius: 4px; font-size: 12px; cursor: pointer; font-weight:700;">
-                            Remove
-                        </button>
-                    </div>
-                `).join("");
-            } catch(err) {
-                console.warn("Could not load closures:", err);
-            }
-        }
-
-        async function submitHospitalClosure() {
-            const dateInput = document.getElementById("closureDateInput");
-            const reasonInput = document.getElementById("closureReasonInput");
-            if (!dateInput || !dateInput.value) {
-                alert("Please select a closure date.");
-                return;
-            }
-
-            try {
-                const res = await fetch(`${API_URL}/hospitals/${hospitalId}/closures`, {
-                    method: "POST",
-                    headers: getHospitalAuthHeaders({ "Content-Type": "application/json" }),
-                    body: JSON.stringify({
-                        closure_date: dateInput.value.trim(),
-                        reason: (reasonInput ? reasonInput.value : "").trim() || "Hospital Holiday"
-                    })
-                });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.detail || "Unable to schedule closure.");
-                alert("✓ " + (data.message || "Closure scheduled successfully."));
-                if (reasonInput) reasonInput.value = "";
-                loadHospitalClosuresList();
-            } catch(err) {
-                alert("⚠️ " + err.message);
-            }
-        }
-
-        async function cancelHospitalClosure(closureId) {
-            if (!confirm("Are you sure you want to remove this scheduled closure?")) return;
-            try {
-                const res = await fetch(`${API_URL}/hospitals/${hospitalId}/closures/${closureId}`, {
-                    method: "DELETE",
-                    headers: getHospitalAuthHeaders()
-                });
-                if (!res.ok) throw new Error("Failed to delete closure.");
-                alert("Closure removed.");
-                loadHospitalClosuresList();
-            } catch(err) {
-                alert(err.message);
-            }
-        }
-
-        /* ==================================
-           CAMERA SCANNER CONTROLLER
-        ================================== */
-        let certCameraStream = null;
-        let activeCertInputId = null;
-        let activeCertPreviewId = null;
-        let capturedCertBlob = null;
-
-        async function openCertCameraModal(targetInputId, previewContainerId) {
-            activeCertInputId = targetInputId;
-            activeCertPreviewId = previewContainerId;
-            capturedCertBlob = null;
-
-            const modal = document.getElementById("certCameraModal");
-            const video = document.getElementById("certCameraVideo");
-            const canvas = document.getElementById("certCameraCanvas");
-            const snapshot = document.getElementById("certCameraSnapshot");
-            const statusBox = document.getElementById("certCameraStatus");
-            const guide = document.getElementById("certCameraGuide");
-            const captureBtn = document.getElementById("certCamCaptureBtn");
-            const retakeBtn = document.getElementById("certCamRetakeBtn");
-            const useBtn = document.getElementById("certCamUseBtn");
-
-            if (!modal) return;
-            modal.style.display = "flex";
-            if (snapshot) snapshot.style.display = "none";
-            if (canvas) canvas.style.display = "none";
-            if (video) video.style.display = "block";
-            if (guide) guide.style.display = "flex";
-            if (captureBtn) captureBtn.style.display = "inline-flex";
-            if (retakeBtn) retakeBtn.style.display = "none";
-            if (useBtn) useBtn.style.display = "none";
-
-            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                if (statusBox) {
-                    statusBox.style.display = "flex";
-                    statusBox.innerHTML = `
-                        <div style="font-size:24px; margin-bottom:6px;">⚠️</div>
-                        <strong style="color:#f87171; font-size:14px;">Camera Access Not Supported</strong>
-                        <p style="margin:6px 0 0; color:#cbd5e1; font-size:12px;">Direct camera access requires HTTPS or a supported browser. Please choose an image or document from device files.</p>
-                    `;
-                }
-                if (captureBtn) captureBtn.style.display = "none";
-                return;
-            }
-
-            try {
-                certCameraStream = await navigator.mediaDevices.getUserMedia({
-                    video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-                    audio: false
-                });
-                if (video) {
-                    video.srcObject = certCameraStream;
-                    await video.play();
-                }
-                if (statusBox) statusBox.style.display = "none";
-            } catch (err) {
-                console.error("Camera access error:", err);
-                if (statusBox) {
-                    statusBox.style.display = "flex";
-                    statusBox.innerHTML = `
-                        <div style="font-size:24px; margin-bottom:6px;">🔒</div>
-                        <strong style="color:#f87171; font-size:14px;">Camera Permission Not Granted</strong>
-                        <p style="margin:6px 0 0; color:#cbd5e1; font-size:12px;">Please allow camera permissions or select a file using the file picker.</p>
-                    `;
-                }
-                if (captureBtn) captureBtn.style.display = "none";
-            }
-        }
-
-        function captureCertSnapshot() {
-            const video = document.getElementById("certCameraVideo");
-            const canvas = document.getElementById("certCameraCanvas");
-            const snapshot = document.getElementById("certCameraSnapshot");
-            const guide = document.getElementById("certCameraGuide");
-            const captureBtn = document.getElementById("certCamCaptureBtn");
-            const retakeBtn = document.getElementById("certCamRetakeBtn");
-            const useBtn = document.getElementById("certCamUseBtn");
-
-            if (!video || !canvas || !snapshot) return;
-            canvas.width = video.videoWidth || 1280;
-            canvas.height = video.videoHeight || 720;
-            const ctx = canvas.getContext("2d");
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-            canvas.toBlob((blob) => {
-                if (!blob) return;
-                capturedCertBlob = blob;
-                snapshot.src = URL.createObjectURL(blob);
-                snapshot.style.display = "block";
-                video.style.display = "none";
-                if (guide) guide.style.display = "none";
-                if (captureBtn) captureBtn.style.display = "none";
-                if (retakeBtn) retakeBtn.style.display = "inline-flex";
-                if (useBtn) useBtn.style.display = "inline-flex";
-            }, "image/jpeg", 0.92);
-        }
-
-        function retakeCertSnapshot() {
-            capturedCertBlob = null;
-            const video = document.getElementById("certCameraVideo");
-            const snapshot = document.getElementById("certCameraSnapshot");
-            const guide = document.getElementById("certCameraGuide");
-            const captureBtn = document.getElementById("certCamCaptureBtn");
-            const retakeBtn = document.getElementById("certCamRetakeBtn");
-            const useBtn = document.getElementById("certCamUseBtn");
-
-            if (snapshot) snapshot.style.display = "none";
-            if (video) video.style.display = "block";
-            if (guide) guide.style.display = "flex";
-            if (captureBtn) captureBtn.style.display = "inline-flex";
-            if (retakeBtn) retakeBtn.style.display = "none";
-            if (useBtn) useBtn.style.display = "none";
-        }
-
-        function useCertSnapshot() {
-            if (!capturedCertBlob || !activeCertInputId) {
-                closeCertCamera();
-                return;
-            }
-            const filename = `certificate_scan_${Date.now()}.jpg`;
-            const file = new File([capturedCertBlob], filename, { type: "image/jpeg", lastModified: Date.now() });
-            const fileInput = document.getElementById(activeCertInputId);
-            if (fileInput) {
-                try {
-                    const dt = new DataTransfer();
-                    dt.items.add(file);
-                    fileInput.files = dt.files;
-                    fileInput.dispatchEvent(new Event("change", { bubbles: true }));
-                } catch (err) {
-                    console.warn("DataTransfer not supported:", err);
-                }
-            }
-            closeCertCamera();
-        }
-
-        function closeCertCamera() {
-            if (certCameraStream) {
-                try {
-                    certCameraStream.getTracks().forEach(t => t.stop());
-                } catch (e) {}
-                certCameraStream = null;
-            }
-            const modal = document.getElementById("certCameraModal");
-            if (modal) modal.style.display = "none";
-            const video = document.getElementById("certCameraVideo");
-            if (video) video.srcObject = null;
-        }
-
-        function hospitalLogout() {
-            clearHospitalSession();
-            window.location.replace("index.html");
-        }
-
-        function goDashboard() {
-            window.location.href = "dashboard.html";
-        }
-
-        // Initialize
-        loadProfile();
-    </script>
-
+  </div>
+</header>
+
+<div id="hcToast" class="toast" role="status" aria-live="polite"></div>
+
+<div class="shell">
+  <section class="hero-card">
+    <div class="hero-left">
+      <div class="h-avatar">
+        <img id="heroHospImg" src="" alt="Hospital Photo" style="display:none;">
+        <span id="heroHospEmoji">🏥</span>
+      </div>
+      <div>
+        <h2 id="heroHospName" style="margin:0;font-size:20px;font-weight:800;">Loading Hospital...</h2>
+        <div style="font-size:12.5px;opacity:0.85;margin-top:4px;" id="heroHospMeta">ID: — • City: —</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+          <span id="heroApprovalPill" class="pill p-amber">PENDING</span>
+          <span id="heroPubPill" class="pill p-blue">PUBLISHED</span>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      <div style="background:rgba(255,255,255,0.14);padding:8px 14px;border-radius:12px;text-align:center;">
+        <div style="font-size:11px;opacity:0.8;">Branches</div><strong id="kBranches">0</strong>
+      </div>
+      <div style="background:rgba(255,255,255,0.14);padding:8px 14px;border-radius:12px;text-align:center;">
+        <div style="font-size:11px;opacity:0.8;">Doctors</div><strong id="kDoctors">0</strong>
+      </div>
+      <div style="background:rgba(255,255,255,0.14);padding:8px 14px;border-radius:12px;text-align:center;">
+        <div style="font-size:11px;opacity:0.8;">Staff</div><strong id="kStaff">0</strong>
+      </div>
+      <div style="background:rgba(255,255,255,0.14);padding:8px 14px;border-radius:12px;text-align:center;">
+        <div style="font-size:11px;opacity:0.8;">Tokens</div><strong id="kTokens">0</strong>
+      </div>
+    </div>
+  </section>
+
+  <div class="hc-grid" id="hcGrid">
+    <aside class="sidebar">
+      <!-- 1. HOSPITAL MANAGEMENT -->
+      <div class="acc-grp">
+        <button type="button" class="acc-head" onclick="toggleGrp('g-mgmt')"><span>Hospital Management</span><span>▾</span></button>
+        <div class="acc-items" id="g-mgmt">
+          <button class="m-btn active" data-k="info" onclick="openHMenu('info')"><span>🏥 Hospital Information</span></button>
+          <button class="m-btn" data-k="branches" data-perm="settings" onclick="openHMenu('branches')"><span>📍 Branches &amp; Locations</span></button>
+          <button class="m-btn" data-k="verification" onclick="openHMenu('verification')"><span>📜 Verification &amp; Documents</span></button>
+          <button class="m-btn" data-k="doctors" data-perm="doctors" onclick="openHMenu('doctors')"><span>🩺 Doctors Management</span></button>
+          <button class="m-btn" data-k="staff" data-perm="staff" onclick="openHMenu('staff')"><span>👥 Staff &amp; Permissions</span></button>
+          <button class="m-btn" data-k="rooms" data-perm="settings" onclick="openHMenu('rooms')"><span>🚪 OPD Rooms &amp; Departments</span></button>
+          <button class="m-btn" data-k="hours" data-perm="settings" onclick="openHMenu('hours')"><span>🕒 Hospital Working Hours</span></button>
+          <button class="m-btn" data-k="contact" data-perm="settings" onclick="openHMenu('contact')"><span>📞 Contact Information</span></button>
+          <button class="m-btn" data-k="photos" data-perm="settings" onclick="openHMenu('photos')"><span>🖼️ Photos &amp; Facilities</span></button>
+        </div>
+      </div>
+
+      <!-- 2. OPD & OPERATIONS -->
+      <div class="acc-grp">
+        <button type="button" class="acc-head" onclick="toggleGrp('g-opd')"><span>OPD &amp; Operations</span><span>▾</span></button>
+        <div class="acc-items" id="g-opd">
+          <button class="m-btn" data-k="schedules" data-perm="doctors" onclick="openHMenu('schedules')"><span>📆 OPD Schedules</span></button>
+          <button class="m-btn" data-k="queue_settings" data-perm="settings" onclick="openHMenu('queue_settings')"><span>🎫 Token &amp; Queue Settings</span></button>
+          <button class="m-btn" data-k="duty" data-perm="doctors" onclick="openHMenu('duty')"><span>✅ Doctor Duty &amp; Availability</span></button>
+          <button class="m-btn" data-k="patients" data-perm="patients" onclick="openHMenu('patients')"><span>🧑‍🤝‍🧑 Patient Management</span></button>
+          <button class="m-btn" data-k="inquiries" data-perm="support" onclick="openHMenu('inquiries')"><span>💬 Patient Inquiries &amp; Direct Desk</span></button>
+          <button class="m-btn" data-k="tokens" data-perm="queue" onclick="openHMenu('tokens')"><span>🎟️ Token History</span></button>
+          <button class="m-btn" data-k="collection" data-perm="finance" onclick="openHMenu('collection')"><span>📊 OPD Collection Reports</span></button>
+          <button class="m-btn" data-k="announcements" data-perm="queue" onclick="openHMenu('announcements')"><span>📢 Hospital Announcements</span></button>
+        </div>
+      </div>
+
+      <!-- 3. GROWTH & PROMOTIONS -->
+      <div class="acc-grp">
+        <button type="button" class="acc-head" onclick="toggleGrp('g-growth')"><span>Growth &amp; Promotions</span><span>▾</span></button>
+        <div class="acc-items" id="g-growth">
+          <button class="m-btn" data-k="offers" data-perm="offers" onclick="openHMenu('offers')"><span>🎁 Offers &amp; Joint Campaigns</span></button>
+          <button class="m-btn" data-k="ads" data-perm="offers" onclick="openHMenu('ads')"><span>📺 Advertisements &amp; Promotions</span></button>
+          <button class="m-btn" data-k="performance" data-perm="offers" onclick="openHMenu('performance')"><span>📈 Campaign &amp; Acquisition Analytics</span></button>
+        </div>
+      </div>
+
+      <!-- 4. FINANCE -->
+      <div class="acc-grp">
+        <button type="button" class="acc-head" onclick="toggleGrp('g-fin')"><span>Finance</span><span>▾</span></button>
+        <div class="acc-items" id="g-fin">
+          <button class="m-btn" data-k="earnings" data-perm="finance" onclick="openHMenu('earnings')"><span>💰 Earnings, Bank &amp; Settlements</span></button>
+          <button class="m-btn" data-k="pay_history" data-perm="finance" onclick="openHMenu('pay_history')"><span>💳 Payment History</span></button>
+          <button class="m-btn" data-k="commission" data-perm="finance" onclick="openHMenu('commission')"><span>⚖️ Commission, Fees &amp; Discounts</span></button>
+          <button class="m-btn" data-k="refunds" data-perm="finance" onclick="openHMenu('refunds')"><span>↩️ Refund History</span></button>
+          <button class="m-btn" data-k="statements" data-perm="finance" onclick="openHMenu('statements')"><span>🧾 Invoices &amp; Financial Statements</span></button>
+        </div>
+      </div>
+
+      <!-- 5. SUPPORT & SETTINGS -->
+      <div class="acc-grp">
+        <button type="button" class="acc-head" onclick="toggleGrp('g-sup')"><span>Support &amp; Settings</span><span>▾</span></button>
+        <div class="acc-items" id="g-sup">
+          <button class="m-btn" data-k="support" data-perm="support" onclick="openHMenu('support')"><span>❓ Q-Arovia Support &amp; Tickets</span></button>
+          <button class="m-btn" data-k="notifications" onclick="openHMenu('notifications')"><span>🔔 Notifications</span></button>
+          <button class="m-btn" data-k="security" onclick="openHMenu('security')"><span>🔐 Security, Sessions &amp; Deactivation</span></button>
+          <button class="m-btn" data-k="language" data-perm="settings" onclick="openHMenu('language')"><span>🌐 Language Preferences</span></button>
+          <button class="m-btn" data-k="logout" onclick="hospitalLogout()" style="color:var(--danger);"><span>🚪 Logout</span></button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="ws">
+      <button type="button" class="btn btn-soft btn-sm mobile-back-chip" onclick="document.getElementById('hcGrid').classList.remove('mobile-view-mode')">← Back to Menus</button>
+      <div id="hWsBody">Loading hospital center...</div>
+    </main>
+  </div>
+</div>
+
+<nav class="mobile-bottom-dock">
+  <a href="dashboard.html" class="dock-item"><span>🏠</span><span>Call</span></a>
+  <a href="token-queue.html" class="dock-item"><span>🎟️</span><span>Queue</span></a>
+  <a href="doctors.html" class="dock-item"><span>🩺</span><span>Doctors</span></a>
+  <a href="offers.html" class="dock-item"><span>🎁</span><span>Offers</span></a>
+  <a href="profile.html" class="dock-item active"><span>⚙️</span><span>Center</span></a>
+</nav>
+
+<script src="script.js"></script>
+<script>
+const H_API = (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost")
+  ? "http://127.0.0.1:8000"
+  : (typeof API !== "undefined" && API ? API : "https://carepath-3q9q.onrender.com");
+
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+const inr = (n) => "₹" + Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+let centerData = null;
+
+function hToken() { return localStorage.getItem("hospitalToken") || ""; }
+function hToast(msg, ok = true) {
+  const el = document.getElementById("hcToast");
+  el.style.display = "block";
+  el.style.background = ok ? "#dcfce7" : "#fee2e2";
+  el.style.color = ok ? "#166534" : "#991b1b";
+  el.textContent = msg;
+  setTimeout(() => { el.style.display = "none"; }, 4500);
+}
+
+async function hFetch(path, opts = {}) {
+  const headers = { Authorization: `Bearer ${hToken()}`, ...(opts.headers || {}) };
+  if (!(opts.body instanceof FormData) && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+  const res = await fetch(`${H_API}${path}`, { ...opts, headers });
+  if (res.status === 401) { window.location.replace("index.html"); return {}; }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `Error (${res.status})`);
+  return data;
+}
+
+function hasPerm(perm) {
+  if (!perm) return true;
+  const perms = centerData?.actor?.permissions || ["*"];
+  return perms.includes("*") || perms.includes(perm);
+}
+
+function toggleGrp(id) { document.getElementById(id)?.classList.toggle("collapsed"); }
+
+async function loadCenterSummary() {
+  if (!hToken()) { window.location.replace("index.html"); return; }
+  try {
+    centerData = await hFetch("/hospital/center/summary");
+    const h = centerData.hospital || {};
+    const c = centerData.counts || {};
+    const a = centerData.actor || {};
+    document.getElementById("heroHospName").textContent = h.name || "Partner Hospital";
+    document.getElementById("heroHospMeta").textContent = `ID: #${h.id} • ${h.city || ""} • ${h.email || ""}`;
+    document.getElementById("heroApprovalPill").textContent = h.approval_status || "PENDING";
+    document.getElementById("heroPubPill").textContent = h.is_published ? "PUBLISHED LIVE" : "UNPUBLISHED";
+    if (h.image_url || h.photo_base64) {
+      document.getElementById("heroHospImg").src = h.photo_base64 || h.image_url;
+      document.getElementById("heroHospImg").style.display = "block";
+      document.getElementById("heroHospEmoji").style.display = "none";
+    }
+    document.getElementById("actorRolePill").textContent = (a.staff_role || "OWNER").toUpperCase();
+    document.getElementById("topActorSub").textContent = a.is_staff ? `Staff Mode (${a.staff_role})` : "Hospital Owner Full Control";
+    document.getElementById("kBranches").textContent = c.branches || 0;
+    document.getElementById("kDoctors").textContent = c.doctors || 0;
+    document.getElementById("kStaff").textContent = c.staff || 0;
+    document.getElementById("kTokens").textContent = c.tokens || 0;
+
+    document.querySelectorAll(".m-btn[data-perm]").forEach(btn => {
+      const ok = hasPerm(btn.dataset.perm);
+      btn.classList.toggle("locked", !ok);
+    });
+  } catch (err) {
+    hToast(err.message, false);
+  }
+}
+
+async function openHMenu(key) {
+  const btn = document.querySelector(`.m-btn[data-k="${key}"]`);
+  if (btn && btn.dataset.perm && !hasPerm(btn.dataset.perm)) {
+    hToast(`Access Denied: Your role (${centerData?.actor?.staff_role}) lacks '${btn.dataset.perm}' permission.`, false);
+    return;
+  }
+  document.querySelectorAll(".m-btn").forEach(b => b.classList.toggle("active", b.dataset.k === key));
+  if (window.innerWidth <= 900) document.getElementById("hcGrid").classList.add("mobile-view-mode");
+
+  const body = document.getElementById("hWsBody");
+  body.innerHTML = `<div style="padding:32px;text-align:center;color:var(--muted);">Loading ${esc(key)}...</div>`;
+  try {
+    if (key === "info" || key === "hours" || key === "contact") return renderHospCoreForm(key);
+    if (key === "branches") return await renderBranches();
+    if (key === "verification") return renderVerificationView();
+    if (key === "doctors" || key === "schedules" || key === "duty") return await renderDoctorsDuty();
+    if (key === "staff") return await renderStaffManager();
+    if (key === "rooms" || key === "photos" || key === "queue_settings") return renderSettingsListView(key);
+    if (key === "patients") return await renderHospPatients();
+    if (key === "inquiries") return await renderInquiries();
+    if (key === "tokens") return await renderHospTokens();
+    if (key === "collection") return await renderCollectionSummary();
+    if (key === "announcements") return await renderAnnouncements();
+    if (key === "offers" || key === "performance") return await renderGrowthOffers();
+    if (key === "ads") return renderAdsView();
+    if (["earnings", "pay_history", "commission", "refunds", "statements"].includes(key)) return await renderFinanceView(key);
+    if (key === "support") return await renderSupportView();
+    if (key === "notifications") return await renderHNotifs();
+    if (key === "security") return await renderHSecurity();
+    if (key === "language") return renderHLanguage();
+  } catch (err) {
+    body.innerHTML = `<div class="item-card" style="border-color:var(--danger);color:var(--danger);">${esc(err.message)}</div>`;
+  }
+}
+
+function renderHospCoreForm(mode) {
+  const h = centerData.hospital || {};
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>🏥 ${mode==="hours"?"Working Hours & Capacity":mode==="contact"?"Contact & Geo Location":"Hospital Information"}</h2></div>
+    <form onsubmit="saveHospCore(event)">
+      <div class="form-grid">
+        <div class="fg"><label>Hospital Name</label><input id="hiName" value="${esc(h.name||"")}" required></div>
+        <div class="fg"><label>Registered Phone</label><input id="hiPhone" value="${esc(h.phone||"")}"></div>
+        <div class="fg"><label>Ambulance / Emergency Phone</label><input id="hiAmb" value="${esc(h.ambulance_phone||"")}"></div>
+        <div class="fg"><label>City</label><input id="hiCity" value="${esc(h.city||"")}"></div>
+        <div class="fg"><label>OPD Opening Time</label><input id="hiOpen" type="time" value="${esc(h.opening_time||"09:00")}"></div>
+        <div class="fg"><label>OPD Closing Time</label><input id="hiClose" type="time" value="${esc(h.closing_time||"21:00")}"></div>
+        <div class="fg"><label>Lunch Break Start</label><input id="hiBrStart" type="time" value="${esc(h.break_start_time||"13:00")}"></div>
+        <div class="fg"><label>Lunch Break End</label><input id="hiBrEnd" type="time" value="${esc(h.break_end_time||"14:00")}"></div>
+        <div class="fg"><label>Daily Token Limit</label><input id="hiCap" type="number" value="${h.daily_token_limit||100}"></div>
+        <div class="fg"><label>Latitude</label><input id="hiLat" value="${esc(h.latitude||"")}"></div>
+        <div class="fg"><label>Longitude</label><input id="hiLng" value="${esc(h.longitude||"")}"></div>
+      </div>
+      <div class="fg" style="margin-top:10px;"><label>Full Address</label><input id="hiAddr" value="${esc(h.address||"")}"></div>
+      <div class="fg" style="margin-top:10px;"><label>Hospital Description</label><textarea id="hiDesc" rows="2">${esc(h.description||"")}</textarea></div>
+      <button type="submit" class="btn btn-primary" style="margin-top:14px;">💾 Save Hospital Profile</button>
+    </form>`;
+}
+
+async function saveHospCore(e) {
+  e.preventDefault();
+  const hid = centerData.hospital.id;
+  await hFetch(`/hospitals/${hid}`, {
+    method: "PUT",
+    body: JSON.stringify({
+      name: document.getElementById("hiName").value.trim(),
+      phone: document.getElementById("hiPhone").value.trim(),
+      ambulance_phone: document.getElementById("hiAmb").value.trim(),
+      city: document.getElementById("hiCity").value.trim(),
+      address: document.getElementById("hiAddr").value.trim(),
+      description: document.getElementById("hiDesc").value.trim(),
+      opening_time: document.getElementById("hiOpen").value,
+      closing_time: document.getElementById("hiClose").value,
+      break_start_time: document.getElementById("hiBrStart").value,
+      break_end_time: document.getElementById("hiBrEnd").value,
+      daily_token_limit: Number(document.getElementById("hiCap").value || 100),
+      latitude: document.getElementById("hiLat").value.trim() || null,
+      longitude: document.getElementById("hiLng").value.trim() || null
+    })
+  });
+  hToast("Hospital details saved cleanly!");
+  await loadCenterSummary();
+}
+
+async function renderBranches() {
+  const [br, cl] = await Promise.all([
+    hFetch("/hospital/branches"),
+    hFetch(`/hospitals/${centerData.hospital.id}/closures`)
+  ]);
+  const branches = br.branches || [];
+  const closures = Array.isArray(cl) ? cl : (cl.closures || []);
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>📍 Branches, Locations &amp; Planned Closures</h2></div>
+    <form onsubmit="addBranchSubmit(event)" class="item-card" style="margin-bottom:16px;">
+      <strong>Add Hospital Branch / Satellite Clinic</strong>
+      <div class="form-grid" style="margin-top:8px;">
+        <div class="fg"><label>Branch Name *</label><input id="brName" required placeholder="e.g. Jubilee Hills Wing"></div>
+        <div class="fg"><label>City</label><input id="brCity" placeholder="City"></div>
+        <div class="fg"><label>Phone</label><input id="brPhone" placeholder="Branch phone"></div>
+        <div class="fg"><label>Address</label><input id="brAddr" placeholder="Street & Landmark"></div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;margin-top:8px;">+ Add Branch</button>
+    </form>
+    <div class="cards-grid">${branches.map(b => `
+      <div class="item-card">
+        <b>${esc(b.branch_name)}</b>
+        <div style="font-size:12.5px;color:var(--muted);">${esc(b.city || "")} • ${esc(b.address || "")}</div>
+        <div style="font-size:12px;">📞 ${esc(b.phone || "—")} • Hours: ${esc(b.opening_time)} - ${esc(b.closing_time)}</div>
+        <button class="btn btn-danger btn-sm" style="width:fit-content;" onclick="delBranch(${b.id})">Remove</button>
+      </div>`).join("") || `<div class="item-card">No secondary branches configured yet.</div>`}</div>
+    <h3 style="margin-top:18px;">Planned OPD Closures (${closures.length})</h3>
+    <div class="cards-grid">${closures.map(c=>`<div class="item-card"><b>${esc(c.closure_date)}</b><div>${esc(c.reason||"Holiday")}</div></div>`).join("") || `<div class="item-card">No upcoming closures scheduled.</div>`}</div>`;
+}
+
+async function addBranchSubmit(e) {
+  e.preventDefault();
+  await hFetch("/hospital/branches", {
+    method: "POST",
+    body: JSON.stringify({
+      branch_name: document.getElementById("brName").value.trim(),
+      city: document.getElementById("brCity").value.trim(),
+      phone: document.getElementById("brPhone").value.trim(),
+      address: document.getElementById("brAddr").value.trim()
+    })
+  });
+  hToast("Branch added!");
+  await loadCenterSummary();
+  await openHMenu("branches");
+}
+
+async function delBranch(id) {
+  await hFetch(`/hospital/branches/${id}`, { method: "DELETE" });
+  hToast("Branch removed.");
+  await loadCenterSummary();
+  await openHMenu("branches");
+}
+
+function renderVerificationView() {
+  const h = centerData.hospital || {};
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>📜 Verification &amp; Clinical License</h2></div>
+    <div class="item-card">
+      <div><b>Approval Status:</b> <span class="pill p-blue">${esc(h.approval_status)}</span></div>
+      <div><b>Certificate Verification:</b> ${esc(h.certificate_verification_status || "PENDING")}</div>
+      <div><b>Registration No:</b> ${esc(h.registration_number || "Not submitted")} • <b>Authority:</b> ${esc(h.issuing_authority || "—")}</div>
+      <div style="font-size:12.5px;color:var(--muted);">Uploaded license certificates remain cryptographically locked for regulatory audit once submitted.</div>
+      <div style="margin-top:8px;">
+        <input type="file" id="certUploadFile" accept=".pdf,.jpg,.jpeg,.png">
+        <button type="button" class="btn btn-primary btn-sm" onclick="uploadHospCert()">Upload / Update License Certificate</button>
+      </div>
+    </div>`;
+}
+
+async function uploadHospCert() {
+  const f = document.getElementById("certUploadFile").files[0];
+  if (!f) return hToast("Choose certificate file first.", false);
+  const fd = new FormData();
+  fd.append("certificate", f);
+  await hFetch(`/hospitals/${centerData.hospital.id}/certificate`, { method: "POST", body: fd });
+  hToast("License certificate uploaded cleanly!");
+  await loadCenterSummary();
+}
+
+async function renderDoctorsDuty() {
+  const docs = await hFetch(`/hospitals/${centerData.hospital.id}/doctors`);
+  const arr = Array.isArray(docs) ? docs : (docs.doctors || []);
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>🩺 Doctors, Schedules &amp; Availability (${arr.length})</h2><a href="doctors.html" class="btn btn-primary btn-sm">Open Full Doctors Editor →</a></div>
+    <div class="cards-grid">${arr.map(d => `
+      <div class="item-card">
+        <div style="display:flex;justify-content:space-between;"><b>Dr. ${esc(d.name)}</b><span class="pill ${d.is_available?"p-green":"p-red"}">${d.is_available?"ON DUTY":"UNAVAILABLE"}</span></div>
+        <div style="font-size:12.5px;color:var(--muted);">${esc(d.department)} • Room ${esc(d.room_number||"OPD")} • Fee ₹${d.token_fee}</div>
+        <div style="font-size:12px;">Hours: ${esc(d.start_time||"09:00")} - ${esc(d.end_time||"17:00")} (${esc(d.available_days||"Mon-Sat")})</div>
+        <button class="btn btn-soft btn-sm" onclick="toggleDocDuty(${d.id})">Toggle Duty Status</button>
+      </div>`).join("") || `<div class="item-card">No doctors registered yet.</div>`}</div>`;
+}
+
+async function toggleDocDuty(docId) {
+  await hFetch(`/hospitals/${centerData.hospital.id}/doctors/${docId}/toggle-availability`, { method: "POST" });
+  hToast("Doctor duty status updated!");
+  await renderDoctorsDuty();
+}
+
+async function renderStaffManager() {
+  const d = await hFetch("/hospital/staff");
+  const list = d.staff || [];
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>👥 Hospital Staff &amp; Role-Based Permissions</h2></div>
+    <form onsubmit="addStaffSubmit(event)" class="item-card" style="margin-bottom:16px;">
+      <strong>Create Authorized Staff Account</strong>
+      <div class="form-grid" style="margin-top:8px;">
+        <div class="fg"><label>Full Name *</label><input id="stName" required></div>
+        <div class="fg"><label>Work Email *</label><input id="stEmail" type="email" required></div>
+        <div class="fg"><label>Temporary Password *</label><input id="stPass" type="password" minlength="8" required></div>
+        <div class="fg"><label>Role *</label><select id="stRole"><option value="receptionist">Receptionist (Queue &amp; Patients)</option><option value="doctor_coordinator">Doctor Coordinator</option><option value="finance_viewer">Finance Viewer</option><option value="support_staff">Support Staff</option><option value="manager">Hospital Manager</option></select></div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;margin-top:8px;">+ Create Staff Login</button>
+    </form>
+    <div class="cards-grid">${list.map(s => `
+      <div class="item-card">
+        <div style="display:flex;justify-content:space-between;"><b>${esc(s.full_name)}</b><span class="pill p-blue">${esc(s.role)}</span></div>
+        <div style="font-size:12.5px;color:var(--muted);">${esc(s.email)}</div>
+        <div style="font-size:11.5px;">Modules: ${(s.permissions||[]).map(p=>`<span class="pill p-green">${esc(p)}</span>`).join(" ")}</div>
+        <div style="display:flex;gap:6px;margin-top:4px;">
+          <button class="btn btn-soft btn-sm" onclick="toggleStaffActive(${s.id}, ${!s.is_active})">${s.is_active?"Deactivate":"Activate"}</button>
+          <button class="btn btn-danger btn-sm" onclick="delStaff(${s.id})">Delete</button>
+        </div>
+      </div>`).join("") || `<div class="item-card">No sub-staff accounts added yet.</div>`}</div>`;
+}
+
+async function addStaffSubmit(e) {
+  e.preventDefault();
+  await hFetch("/hospital/staff", {
+    method: "POST",
+    body: JSON.stringify({
+      full_name: document.getElementById("stName").value.trim(),
+      email: document.getElementById("stEmail").value.trim(),
+      password: document.getElementById("stPass").value,
+      role: document.getElementById("stRole").value
+    })
+  });
+  hToast("Staff account created! They can log in via Hospital Staff Login tab.");
+  await loadCenterSummary();
+  await renderStaffManager();
+}
+
+async function toggleStaffActive(id, st) {
+  await hFetch(`/hospital/staff/${id}`, { method: "PUT", body: JSON.stringify({ is_active: st }) });
+  hToast("Staff access updated.");
+  await renderStaffManager();
+}
+
+async function delStaff(id) {
+  await hFetch(`/hospital/staff/${id}`, { method: "DELETE" });
+  hToast("Staff removed.");
+  await loadCenterSummary();
+  await renderStaffManager();
+}
+
+function renderSettingsListView(mode) {
+  const s = centerData.settings || {};
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>${mode==="rooms"?"🚪 OPD Rooms &amp; Departments":mode==="photos"?"🖼️ Hospital Photos &amp; Facilities":"🎫 Token &amp; Queue Settings"}</h2></div>
+    <form onsubmit="saveHospSettingsForm(event)" class="item-card">
+      <div class="form-grid">
+        <div class="fg"><label>OPD Rooms (comma-separated)</label><input id="hsRooms" value="${esc((s.opd_rooms||[]).join(', '))}"></div>
+        <div class="fg"><label>Hospital Facilities (comma-separated)</label><input id="hsFacs" value="${esc((s.facilities||[]).join(', '))}"></div>
+        <div class="fg"><label>Token Prefix</label><input id="hsPrefix" maxlength="8" value="${esc(s.token_prefix||'Q')}"></div>
+      </div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;margin:10px 0;font-size:13px;font-weight:600;">
+        <label><input type="checkbox" id="hsWalk" ${s.allow_walkin_tokens?"checked":""}> Allow Walk-In Tokens</label>
+        <label><input type="checkbox" id="hsResch" ${s.allow_online_reschedule?"checked":""}> Allow Patient Online Reschedule</label>
+        <label><input type="checkbox" id="hsVoice" ${s.auto_announce_voice?"checked":""}> Auto Voice Queue Announcements</label>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;">💾 Save Operational Settings</button>
+    </form>
+    ${mode==="photos" ? `<div class="item-card" style="margin-top:14px;"><strong>Update Hospital Cover Photo</strong><div style="margin-top:8px;"><input type="file" id="hCoverPhotoInput" accept=".jpg,.jpeg,.png"><button class="btn btn-soft btn-sm" onclick="uploadHospCoverPhoto()">Upload Photo</button></div></div>` : ""}`;
+}
+
+async function saveHospSettingsForm(e) {
+  e.preventDefault();
+  await hFetch("/hospital/settings", {
+    method: "PUT",
+    body: JSON.stringify({
+      opd_rooms: document.getElementById("hsRooms").value.split(",").map(x=>x.trim()).filter(Boolean),
+      facilities: document.getElementById("hsFacs").value.split(",").map(x=>x.trim()).filter(Boolean),
+      token_prefix: document.getElementById("hsPrefix").value.trim(),
+      allow_walkin_tokens: document.getElementById("hsWalk").checked,
+      allow_online_reschedule: document.getElementById("hsResch").checked,
+      auto_announce_voice: document.getElementById("hsVoice").checked
+    })
+  });
+  hToast("Settings updated & synced!");
+  await loadCenterSummary();
+}
+
+async function uploadHospCoverPhoto() {
+  const f = document.getElementById("hCoverPhotoInput").files[0];
+  if (!f) return;
+  const fd = new FormData();
+  fd.append("photo", f);
+  await hFetch(`/hospitals/${centerData.hospital.id}/photo`, { method: "POST", body: fd });
+  hToast("Hospital cover photo updated!");
+  await loadCenterSummary();
+}
+
+async function renderHospPatients() {
+  const d = await hFetch("/hospital/tokens");
+  const arr = Array.isArray(d) ? d : (d.tokens || []);
+  const uniq = [];
+  const seen = new Set();
+  for (const t of arr) { if (!seen.has(t.patient_name)) { seen.add(t.patient_name); uniq.push(t); } }
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>🧑‍🤝‍🧑 Patient Directory (${uniq.length})</h2><a href="patients.html" class="btn btn-primary btn-sm">Open Patient Desk →</a></div>
+    <div class="cards-grid">${uniq.slice(0,24).map(t=>`<div class="item-card"><b>${esc(t.patient_name)}</b><div style="font-size:12px;color:var(--muted);">Phone: ${esc(t.patient_phone||"—")} • Last Visit: ${esc(t.appointment_date)}</div></div>`).join("") || `<div class="item-card">No patients recorded yet.</div>`}</div>`;
+}
+
+async function renderInquiries() {
+  const d = await hFetch(`/hospitals/${centerData.hospital.id}/messages`);
+  const list = d.messages || [];
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>💬 Patient Inquiries &amp; Admin Desk Communication</h2></div>
+    <div class="cards-grid">${list.map(m=>`<div class="item-card"><span class="pill p-blue">${esc(m.sender_role)}</span><b>${esc(m.subject||m.sender_name)}</b><div style="font-size:13px;">${esc(m.message)}</div></div>`).join("") || `<div class="item-card">No messages or inquiries yet.</div>`}</div>`;
+}
+
+async function renderHospTokens() {
+  const d = await hFetch("/hospital/tokens");
+  const arr = Array.isArray(d) ? d : (d.tokens || []);
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>🎟️ Token History (${arr.length})</h2><a href="token-queue.html" class="btn btn-primary btn-sm">Open Live Queue →</a></div>
+    <div class="cards-grid">${arr.slice(0,30).map(t=>`<div class="item-card"><b>Token #${t.token_number} — ${esc(t.patient_name)}</b><div style="font-size:12px;color:var(--muted);">Dr. ${esc(t.doctor)} • ${esc(t.appointment_date)} • ${esc(t.status)}</div></div>`).join("") || `<div class="item-card">No tokens found.</div>`}</div>`;
+}
+
+async function renderCollectionSummary() {
+  const d = await hFetch(`/hospitals/${centerData.hospital.id}/collection-summary`);
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>📊 OPD Collection Reports</h2></div>
+    <div class="cards-grid">
+      <div class="item-card"><span>Today Collection</span><strong style="font-size:22px;color:var(--success);">${inr(d.today_total||0)}</strong></div>
+      <div class="item-card"><span>This Month Collection</span><strong style="font-size:22px;color:var(--primary);">${inr(d.month_total||0)}</strong></div>
+      <div class="item-card"><span>All-Time Completed OPD</span><strong style="font-size:22px;">${inr(d.all_time_total||0)}</strong></div>
+    </div>`;
+}
+
+async function renderAnnouncements() {
+  const d = await hFetch("/hospital/announcements");
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>📢 Hospital Announcements</h2></div>
+    <form onsubmit="addAnnSubmit(event)" class="item-card" style="margin-bottom:14px;">
+      <div class="form-grid">
+        <div class="fg"><label>Title *</label><input id="anTitle" required></div>
+        <div class="fg"><label>Audience</label><select id="anAud"><option value="patients">Patients</option><option value="staff">Staff</option><option value="all">All</option></select></div>
+      </div>
+      <div class="fg" style="margin-top:8px;"><label>Message *</label><textarea id="anMsg" rows="2" required></textarea></div>
+      <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;margin-top:8px;">Publish Announcement</button>
+    </form>
+    <div class="cards-grid">${(d.announcements||[]).map(a=>`<div class="item-card"><b>${esc(a.title)}</b><span class="pill p-blue" style="width:fit-content;">${esc(a.audience)}</span><div>${esc(a.message)}</div></div>`).join("") || `<div class="item-card">No announcements posted yet.</div>`}</div>`;
+}
+
+async function addAnnSubmit(e) {
+  e.preventDefault();
+  await hFetch("/hospital/announcements", {
+    method: "POST",
+    body: JSON.stringify({
+      title: document.getElementById("anTitle").value.trim(),
+      message: document.getElementById("anMsg").value.trim(),
+      audience: document.getElementById("anAud").value
+    })
+  });
+  hToast("Announcement published!");
+  await renderAnnouncements();
+}
+
+async function renderGrowthOffers() {
+  const ov = await hFetch("/hospital/offers/overview");
+  const f = ov.financials || {};
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>🎁 Offers, Joint Campaigns &amp; Analytics</h2><a href="offers.html" class="btn btn-primary btn-sm">Open Offers Console →</a></div>
+    <div class="cards-grid">
+      <div class="item-card"><span>Approved Active Offers</span><strong>${ov.counts?.active || 0}</strong></div>
+      <div class="item-card"><span>Pending Admin Approval</span><strong>${ov.counts?.pending || 0}</strong></div>
+      <div class="item-card"><span>Redemptions</span><strong>${f.total_redemptions || 0}</strong></div>
+      <div class="item-card"><span>Net Hospital Settlement</span><strong style="color:var(--success);">${inr(f.net_hospital_settlement)}</strong></div>
+    </div>`;
+}
+
+function renderAdsView() {
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>📺 Advertisements &amp; Video Spotlights</h2><a href="ads.html" class="btn btn-primary btn-sm">Manage Ads →</a></div>
+    <div class="item-card">Promote your hospital across the Q-Arovia Patient Discovery feed with verified Banner and Video spotlights.</div>`;
+}
+
+async function renderFinanceView(tab) {
+  const [fin, setts, txs] = await Promise.all([
+    hFetch("/hospital/finance/overview"),
+    hFetch("/hospital/finance/settlements"),
+    hFetch(`/hospital/finance/transactions?status=${tab==="refunds"?"refunded":"all"}`)
+  ]);
+  const s = fin.summary || {};
+  const h = centerData.hospital || {};
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head">
+      <h2>💰 Hospital Finance Center</h2>
+      <button type="button" class="btn btn-success btn-sm" onclick="downloadHospCsv()">⬇ Export Statement CSV</button>
+    </div>
+    <div class="cards-grid" style="margin-bottom:16px;">
+      <div class="item-card"><span>Gross Consultation</span><strong>${inr(s.gross_consultation)}</strong></div>
+      <div class="item-card"><span>Hospital Discount Expense</span><strong style="color:var(--warning);">${inr(s.hospital_discount_expense)}</strong></div>
+      <div class="item-card"><span>Platform Commission</span><strong>${inr(s.platform_commission)}</strong></div>
+      <div class="item-card"><span>Net Hospital Earnings</span><strong style="color:var(--success);">${inr(s.net_hospital_earnings)}</strong></div>
+      <div class="item-card"><span>Settled Payouts</span><strong>${inr(s.total_settled_payout)}</strong></div>
+      <div class="item-card"><span>Pending Balance</span><strong style="color:var(--primary);">${inr(s.pending_settlement_balance)}</strong></div>
+    </div>
+    ${tab==="earnings" ? `<form onsubmit="savePayoutAcc(event)" class="item-card" style="margin-bottom:16px;">
+      <strong>Settlement Bank / UPI Account (Cashfree Easy Split)</strong>
+      <div class="form-grid" style="margin-top:8px;">
+        <div class="fg"><label>Beneficiary Name</label><input id="paName" value="${esc(h.payment_account_name||"")}"></div>
+        <div class="fg"><label>Account Number</label><input id="paNum" value="${esc(h.payment_account_number||"")}"></div>
+        <div class="fg"><label>IFSC</label><input id="paIfsc" value="${esc(h.payment_ifsc||"")}"></div>
+        <div class="fg"><label>UPI ID</label><input id="paUpi" value="${esc(h.payment_upi||"")}"></div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;margin-top:8px;">Save Settlement Account</button>
+    </form>` : ""}
+    <div class="cards-grid">${(txs.transactions||[]).slice(0,24).map(t=>`
+      <div class="item-card">
+        <div style="display:flex;justify-content:space-between;"><b>Token #${t.token_number}</b><span class="pill p-blue">${esc(t.payment_status)}</span></div>
+        <div>Dr. ${esc(t.doctor)} • Paid: ${inr(t.final_amount)}</div>
+        <div style="font-size:12px;color:var(--muted);">Settlement: ${inr(t.hospital_amount)} • Comm: ${inr(t.commission_amount)}</div>
+      </div>`).join("") || `<div class="item-card">No financial transactions yet.</div>`}</div>`;
+}
+
+async function savePayoutAcc(e) {
+  e.preventDefault();
+  await hFetch(`/hospitals/${centerData.hospital.id}/payment-account`, {
+    method: "PUT",
+    body: JSON.stringify({
+      account_name: document.getElementById("paName").value.trim(),
+      account_number: document.getElementById("paNum").value.trim(),
+      ifsc: document.getElementById("paIfsc").value.trim(),
+      upi: document.getElementById("paUpi").value.trim()
+    })
+  });
+  hToast("Settlement account updated!");
+  await loadCenterSummary();
+}
+
+async function downloadHospCsv() {
+  const res = await fetch(`${H_API}/hospital/finance/statement-csv`, { headers: { Authorization: `Bearer ${hToken()}` } });
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = `hospital_${centerData.hospital.id}_statement.csv`; a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function renderSupportView() {
+  const d = await hFetch("/hospital/support/tickets");
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>❓ Q-Arovia Partner Support Tickets</h2></div>
+    <form onsubmit="addHTicket(event)" class="item-card" style="margin-bottom:14px;">
+      <div class="form-grid">
+        <div class="fg"><label>Category</label><select id="htCat"><option value="technical">Technical</option><option value="payment">Settlement / Payout</option><option value="hospital">Verification / Onboarding</option></select></div>
+        <div class="fg"><label>Subject *</label><input id="htSubj" required></div>
+      </div>
+      <div class="fg" style="margin-top:8px;"><label>Description *</label><textarea id="htDesc" rows="2" required></textarea></div>
+      <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;margin-top:8px;">Raise Partner Ticket</button>
+    </form>
+    <div class="cards-grid">${(d.tickets||[]).map(t=>`<div class="item-card"><b>${esc(t.ticket_number)}</b><span class="pill p-amber" style="width:fit-content;">${esc(t.status)}</span><div>${esc(t.subject)}</div><div style="font-size:12px;color:var(--muted);">${esc(t.description)}</div></div>`).join("") || `<div class="item-card">No support tickets raised yet.</div>`}</div>`;
+}
+
+async function addHTicket(e) {
+  e.preventDefault();
+  await hFetch("/hospital/support/tickets", {
+    method: "POST",
+    body: JSON.stringify({
+      category: document.getElementById("htCat").value,
+      subject: document.getElementById("htSubj").value.trim(),
+      description: document.getElementById("htDesc").value.trim()
+    })
+  });
+  hToast("Support ticket created!");
+  await renderSupportView();
+}
+
+async function renderHNotifs() {
+  const d = await hFetch("/hospital/notifications");
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>🔔 Hospital Notifications</h2></div>
+    <div class="cards-grid">${(d.notifications||[]).map(n=>`<div class="item-card"><b>${esc(n.title)}</b><div style="font-size:12.5px;color:var(--muted);">${esc(n.message)}</div></div>`).join("") || `<div class="item-card">No notifications yet.</div>`}</div>`;
+}
+
+async function renderHSecurity() {
+  const sess = await hFetch("/auth/sessions");
+  const isStaff = centerData.actor?.is_staff;
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>🔐 Security, Active Sessions &amp; Account Lifecycle</h2></div>
+    ${!isStaff ? `<div class="cards-grid" style="margin-bottom:16px;">
+      <form onsubmit="changeHospPw(event)" class="item-card">
+        <strong>Change Owner Password</strong>
+        <input id="hpCurr" type="password" placeholder="Current Password" required style="min-height:38px;padding:6px;border-radius:8px;border:1px solid var(--border);">
+        <input id="hpNew" type="password" minlength="8" placeholder="New Password" required style="min-height:38px;padding:6px;border-radius:8px;border:1px solid var(--border);">
+        <button type="submit" class="btn btn-primary btn-sm">Update Password</button>
+      </form>
+      <form onsubmit="requestHospClosure(event)" class="item-card" style="border-color:var(--danger);">
+        <strong style="color:var(--danger);">Auditable Account Deactivation Request</strong>
+        <input id="hcPass" type="password" placeholder="Verify Owner Password" required style="min-height:38px;padding:6px;border-radius:8px;border:1px solid var(--border);">
+        <input id="hcReason" placeholder="Closure reason (e.g. Renovation)" required style="min-height:38px;padding:6px;border-radius:8px;border:1px solid var(--border);">
+        <button type="submit" class="btn btn-danger btn-sm">Submit Deactivation Request</button>
+      </form>
+    </div>` : `<div class="item-card" style="margin-bottom:14px;">Logged in as Staff (<b>${esc(centerData.actor.staff_role)}</b>). Password &amp; closure controls require Hospital Owner access.</div>`}
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h3>Active Sessions (${(sess.sessions||[]).length})</h3>
+      <button class="btn btn-danger btn-sm" onclick="hFetch('/auth/logout-all',{method:'POST'}).then(()=>hospitalLogout())">Logout All Devices</button>
+    </div>
+    <div class="cards-grid">${(sess.sessions||[]).map(s=>`<div class="item-card"><b>${esc(s.device_info||"Client")}</b><div style="font-size:12px;">IP: ${esc(s.ip_address)}</div><button class="btn btn-soft btn-sm" onclick="hFetch('/auth/sessions/${s.id}',{method:'DELETE'}).then(()=>renderHSecurity())">Revoke</button></div>`).join("")}</div>`;
+}
+
+async function changeHospPw(e) {
+  e.preventDefault();
+  await hFetch("/hospital/account/change-password", {
+    method: "POST",
+    body: JSON.stringify({ current_password: document.getElementById("hpCurr").value, new_password: document.getElementById("hpNew").value })
+  });
+  hToast("Hospital owner password updated!");
+}
+
+async function requestHospClosure(e) {
+  e.preventDefault();
+  if (!confirm("Submit auditable closure request to Q-Arovia Admin?")) return;
+  const r = await hFetch("/hospital/account/request-closure", {
+    method: "POST",
+    body: JSON.stringify({ password: document.getElementById("hcPass").value, reason: document.getElementById("hcReason").value })
+  });
+  hToast(r.message);
+}
+
+function renderHLanguage() {
+  const cur = centerData.settings?.preferred_language || "en";
+  const langs = [["en","English"],["te","తెలుగు (Telugu)"],["hi","हिंदी (Hindi)"],["ta","தமிழ் (Tamil)"],["kn","ಕನ್ನಡ (Kannada)"],["ml","മലയാളം (Malayalam)"]];
+  document.getElementById("hWsBody").innerHTML = `
+    <div class="ws-head"><h2>🌐 Hospital Language Preferences</h2></div>
+    <div class="cards-grid">${langs.map(([c,n])=>`<div class="item-card" style="cursor:pointer;${cur===c?"border-color:var(--primary);border-width:2px;":""}" onclick="saveHospLang('${c}')"><b>${esc(n)}</b><div>${cur===c?"✓ Selected":"Click to select"}</div></div>`).join("")}</div>`;
+}
+
+async function saveHospLang(c) {
+  localStorage.setItem("qarovia_lang", c);
+  await hFetch("/hospital/settings", { method: "PUT", body: JSON.stringify({ preferred_language: c }) });
+  centerData.settings.preferred_language = c;
+  hToast("Language preference synced!");
+  renderHLanguage();
+}
+
+async function hospitalLogout() {
+  const ref = localStorage.getItem("hospitalRefreshToken") || "";
+  try {
+    if (hToken()) await fetch(`${H_API}/auth/logout`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${hToken()}` }, body: JSON.stringify({ refresh_token: ref }) }).catch(()=>{});
+  } finally {
+    ["hospitalToken","hospitalRefreshToken","hospital_id","hospitalId","hospital_logged_in","hospital","hospitalStaffInfo"].forEach(k=>localStorage.removeItem(k));
+    window.location.replace("index.html");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  await loadCenterSummary();
+  await openHMenu("info");
+});
+</script>
 </body>
-
 </html>
