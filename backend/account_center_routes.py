@@ -47,6 +47,7 @@ from models import (
     SupportMessage,
     NotificationPreference,
     PatientNotification,
+    Offer,
 )
 
 ZERO = Decimal("0.00")
@@ -2016,5 +2017,339 @@ def build_account_center_router(
 
         db.commit()
         return {"success": True, "message": "Preferences saved across devices.", "preferred_language": pref.preferred_language, "theme_preference": pref.theme_preference}
+
+    @router.get("/patient/profile/dashboard", tags=["Patient Account Center"])
+    def patient_expanded_profile_dashboard(
+        activity_page: int = Query(default=1, ge=1),
+        activity_page_size: int = Query(default=8, ge=1, le=25),
+        db: Session = Depends(get_db),
+        current_user: dict = Depends(require_role("patient")),
+    ):
+        """
+        Single-round-trip Expanded Profile Dashboard payload strictly scoped to the authenticated patient.
+        Computes all statistics directly from PostgreSQL records (no fabricated data).
+        """
+        pid = int(current_user["user_id"])
+        patient = db.query(Patient).filter(Patient.id == pid).first()
+        if not patient:
+            raise HTTPException(status_code=404, detail="Patient account not found.")
+
+        ist_now = datetime.utcnow() + timedelta(hours=5, minutes=30)
+        ist_today = ist_now.date()
+        utc_now = datetime.utcnow()
+
+        pref = get_or_create_prefs(db, pid)
+        rewards = get_or_create_rewards(db, pid)
+        referral = get_or_create_referral_code(db, pid)
+
+        active_membership = (
+            db.query(PatientMembership, MembershipPlan)
+            .join(MembershipPlan, MembershipPlan.id == PatientMembership.plan_id)
+            .filter(
+                PatientMembership.patient_id == pid,
+                PatientMembership.status == "ACTIVE",
+                or_(PatientMembership.expires_at == None, PatientMembership.expires_at > utc_now),
+            )
+            .order_by(PatientMembership.id.desc())
+            .first()
+        )
+
+        # All patient tokens (single query for accurate counts + lists)
+        all_tokens = (
+            db.query(Token)
+            .filter(Token.patient_id == pid)
+            .order_by(Token.appointment_date.desc(), Token.id.desc())
+            .all()
+        )
+
+        total_tokens_booked = len(all_tokens)
+        completed_tokens = [t for t in all_tokens if (t.status or "").lower() == "completed"]
+        upcoming_tokens = [
+            t for t in all_tokens
+            if (t.status or "").lower() in ("waiting", "serving")
+            and (t.appointment_date is None or t.appointment_date >= ist_today)
+        ]
+        # Active token for today (waiting or serving today)
+        today_live = [
+            t for t in all_tokens
+            if t.appointment_date == ist_today and (t.status or "").lower() in ("waiting", "serving")
+        ]
+        active_tok = today_live[0] if today_live else None
+
+        current_live_queue = None
+        if active_tok:
+            ahead = (
+                db.query(func.count(Token.id))
+                .filter(
+                    Token.hospital_id == active_tok.hospital_id,
+                    Token.doctor_id == active_tok.doctor_id,
+                    Token.appointment_date == active_tok.appointment_date,
+                    Token.status.in_(["waiting", "serving"]),
+                    Token.token_number < active_tok.token_number,
+                )
+                .scalar()
+                or 0
+            )
+            current_live_queue = {
+                "token_id": active_tok.id,
+                "token_number": active_tok.token_number,
+                "status": active_tok.status,
+                "hospital_id": active_tok.hospital_id,
+                "hospital": active_tok.hospital,
+                "doctor": active_tok.doctor,
+                "department": active_tok.department,
+                "room_number": active_tok.room_number,
+                "appointment_date": active_tok.appointment_date.isoformat() if active_tok.appointment_date else None,
+                "people_ahead": int(ahead),
+                "payment_status": active_tok.payment_status,
+            }
+
+        family_rows = (
+            db.query(FamilyMember)
+            .filter(FamilyMember.patient_id == pid, FamilyMember.is_active == True)
+            .order_by(FamilyMember.id.asc())
+            .all()
+        )
+        doc_rows = (
+            db.query(MedicalDocument)
+            .filter(MedicalDocument.patient_id == pid)
+            .order_by(MedicalDocument.created_at.desc())
+            .all()
+        )
+        active_offers_count = (
+            db.query(func.count(Offer.id))
+            .filter(
+                Offer.is_active == True,
+                Offer.approval_status == "APPROVED",
+                Offer.status == "active",
+                or_(Offer.starts_at == None, Offer.starts_at <= utc_now),
+                or_(Offer.ends_at == None, Offer.ends_at >= utc_now),
+            )
+            .scalar()
+            or 0
+        )
+        open_tickets = (
+            db.query(func.count(SupportTicket.id))
+            .filter(SupportTicket.patient_id == pid, SupportTicket.status.in_(["OPEN", "IN_PROGRESS", "REOPENED"]))
+            .scalar()
+            or 0
+        )
+        unread_notifs = (
+            db.query(func.count(PatientNotification.id))
+            .filter(PatientNotification.patient_id == pid, PatientNotification.is_read == False)
+            .scalar()
+            or 0
+        )
+        active_sessions = (
+            db.query(func.count(UserSession.id))
+            .filter(UserSession.user_id == pid, UserSession.role == "patient", UserSession.is_revoked == False)
+            .scalar()
+            or 0
+        )
+
+        # Build paginated real recent activity stream
+        activities = []
+        for t in all_tokens[:25]:
+            ts = t.completed_at or t.called_at or t.created_at
+            activities.append({
+                "type": "appointment",
+                "icon": "🎟️",
+                "title": f"Token #{t.token_number} • {t.hospital}",
+                "subtitle": f"Dr. {t.doctor} ({t.department}) — Status: {t.status} • {t.payment_status}",
+                "timestamp": ts.isoformat() if ts else None,
+            })
+        for d in doc_rows[:15]:
+            activities.append({
+                "type": "document",
+                "icon": "🩺",
+                "title": f"Uploaded {d.title or d.original_filename or 'Medical Record'}",
+                "subtitle": f"Category: {getattr(d, 'document_category', None) or 'medical_report'}",
+                "timestamp": d.created_at.isoformat() if d.created_at else None,
+            })
+        reward_txs = (
+            db.query(RewardTransaction)
+            .filter(RewardTransaction.patient_id == pid)
+            .order_by(RewardTransaction.id.desc())
+            .limit(10)
+            .all()
+        )
+        for rx in reward_txs:
+            activities.append({
+                "type": "reward",
+                "icon": "🏆",
+                "title": f"{rx.tx_type} {rx.points} Reward Points",
+                "subtitle": rx.description or rx.source_type,
+                "timestamp": rx.created_at.isoformat() if rx.created_at else None,
+            })
+        wallet_txs = (
+            db.query(WalletTransaction)
+            .filter(WalletTransaction.patient_id == pid)
+            .order_by(WalletTransaction.id.desc())
+            .limit(10)
+            .all()
+        )
+        for wx in wallet_txs:
+            activities.append({
+                "type": "wallet",
+                "icon": "👛",
+                "title": f"{wx.tx_type} ₹{float(_dec(wx.amount)):.2f}",
+                "subtitle": wx.description or wx.funding_kind,
+                "timestamp": wx.created_at.isoformat() if wx.created_at else None,
+            })
+        tkt_rows = (
+            db.query(SupportTicket)
+            .filter(SupportTicket.patient_id == pid)
+            .order_by(SupportTicket.id.desc())
+            .limit(10)
+            .all()
+        )
+        for st in tkt_rows:
+            activities.append({
+                "type": "support",
+                "icon": "📩",
+                "title": f"Ticket {st.ticket_number} ({st.status})",
+                "subtitle": st.subject,
+                "timestamp": st.created_at.isoformat() if st.created_at else None,
+            })
+
+        activities.sort(key=lambda x: x.get("timestamp") or "", reverse=True)
+        act_total = len(activities)
+        act_pages = max(1, (act_total + activity_page_size - 1) // activity_page_size)
+        safe_page = min(activity_page, act_pages)
+        start_i = (safe_page - 1) * activity_page_size
+        act_items = activities[start_i : start_i + activity_page_size]
+
+        is_verified = bool(getattr(patient, "is_verified", False) or getattr(patient, "google_id", None))
+        paid_tokens = [t for t in all_tokens if (t.payment_status or "").lower() in ("paid", "refunded", "refund_pending")]
+        reward_pts = int(rewards.points_balance or 0)
+
+        return {
+            "success": True,
+            "patient": {
+                "id": patient.id,
+                "full_name": patient.full_name,
+                "email": patient.email,
+                "phone": patient.phone or "",
+                "age": patient.age,
+                "date_of_birth": patient.date_of_birth.isoformat() if getattr(patient, "date_of_birth", None) else None,
+                "gender": patient.gender,
+                "blood_group": patient.blood_group,
+                "address": patient.address,
+                "emergency_contact": patient.emergency_contact,
+                "profile_photo_url": getattr(patient, "profile_photo_url", None),
+                "is_verified": is_verified,
+                "verification_method": getattr(patient, "verification_method", None) or ("google" if getattr(patient, "google_id", None) else None),
+                "account_status": getattr(patient, "account_status", "ACTIVE") or "ACTIVE",
+                "created_at": patient.created_at.isoformat() if patient.created_at else None,
+            },
+            "overview": {
+                "total_appointments": total_tokens_booked,
+                "upcoming_appointments": len(upcoming_tokens),
+                "completed_appointments": len(completed_tokens),
+                "todays_active_token": current_live_queue,
+                "total_tokens_booked": total_tokens_booked,
+                "medical_documents": len(doc_rows),
+                "active_offers": int(active_offers_count),
+                "available_rewards_points": reward_pts,
+                "available_rewards_rupees": round(reward_pts / 10.0, 2),
+                "family_members": len(family_rows),
+                "wallet_balance": float(_dec(getattr(patient, "wallet_balance", 0))),
+                "promo_credit_balance": float(_dec(getattr(patient, "promo_credit_balance", 0))),
+                "total_wallet_usable": float(_dec(getattr(patient, "wallet_balance", 0)) + _dec(getattr(patient, "promo_credit_balance", 0))),
+                "open_tickets": int(open_tickets),
+                "unread_notifications": int(unread_notifs),
+            },
+            "family_members": [
+                {
+                    "id": fm.id,
+                    "full_name": fm.full_name,
+                    "relationship": fm.relationship,
+                    "age": fm.age,
+                    "gender": fm.gender,
+                    "blood_group": fm.blood_group,
+                    "consent_given": bool(fm.consent_given),
+                }
+                for fm in family_rows[:8]
+            ],
+            "medical_records": {
+                "count": len(doc_rows),
+                "recent": [
+                    {
+                        "id": d.id,
+                        "title": d.title or d.original_filename or f"Record #{d.id}",
+                        "category": getattr(d, "document_category", None) or "medical_report",
+                        "file_name": d.original_filename,
+                        "uploaded_at": d.created_at.isoformat() if d.created_at else None,
+                    }
+                    for d in doc_rows[:5]
+                ],
+            },
+            "recent_consultations": [
+                {
+                    "id": t.id,
+                    "token_number": t.token_number,
+                    "hospital": t.hospital,
+                    "doctor": t.doctor,
+                    "department": t.department,
+                    "appointment_date": t.appointment_date.isoformat() if t.appointment_date else None,
+                    "diagnosis": t.diagnosis,
+                    "prescription": t.prescription,
+                }
+                for t in completed_tokens[:5]
+            ],
+            "upcoming_appointments": [
+                {
+                    "id": t.id,
+                    "token_number": t.token_number,
+                    "hospital": t.hospital,
+                    "hospital_id": t.hospital_id,
+                    "doctor": t.doctor,
+                    "department": t.department,
+                    "room_number": t.room_number,
+                    "status": t.status,
+                    "appointment_date": t.appointment_date.isoformat() if t.appointment_date else None,
+                }
+                for t in upcoming_tokens[:5]
+            ],
+            "current_live_queue": current_live_queue,
+            "recent_payments": [
+                {
+                    "id": t.id,
+                    "token_number": t.token_number,
+                    "hospital": t.hospital,
+                    "doctor": t.doctor,
+                    "amount": float(_dec(t.final_amount if t.final_amount is not None else t.total_amount)),
+                    "coupon_code": t.coupon_code,
+                    "payment_status": t.payment_status,
+                    "appointment_date": t.appointment_date.isoformat() if t.appointment_date else None,
+                }
+                for t in paid_tokens[:5]
+            ],
+            "recent_activity": {
+                "page": safe_page,
+                "page_size": activity_page_size,
+                "total": act_total,
+                "total_pages": act_pages,
+                "items": act_items,
+            },
+            "account_status_info": {
+                "account_status": getattr(patient, "account_status", "ACTIVE") or "ACTIVE",
+                "is_verified": is_verified,
+                "verification_method": getattr(patient, "verification_method", None) or ("google" if getattr(patient, "google_id", None) else "email"),
+                "active_sessions": int(active_sessions),
+                "referral_code": referral.code,
+                "active_membership": {
+                    "plan_name": active_membership[1].name,
+                    "billing_cycle": active_membership[1].billing_cycle,
+                    "expires_at": active_membership[0].expires_at.isoformat() if active_membership[0].expires_at else None,
+                } if active_membership else None,
+            },
+            "preferences": {
+                "preferred_language": pref.preferred_language,
+                "theme_preference": pref.theme_preference,
+                "high_contrast": pref.high_contrast,
+                "large_text": pref.large_text,
+            },
+        }
 
     return router

@@ -51,6 +51,9 @@ from models import (
     HospitalAnnouncement,
     ApiActivityLog,
     AdminSystemPreference,
+    NotificationPreference,
+    PatientRewardAccount,
+    ReferralCode,
 )
 from main import app, hash_password, create_access_token
 
@@ -222,6 +225,9 @@ class UnifiedCentersTests(unittest.TestCase):
             cls.db.query(AdminAuditLog).filter(
                 AdminAuditLog.target_id.in_([str(x) for x in h_ids + [cls.patient.id] + cls.created_admin_ids])
             ).delete(synchronize_session=False)
+            cls.db.query(NotificationPreference).filter(NotificationPreference.patient_id == cls.patient.id).delete(synchronize_session=False)
+            cls.db.query(PatientRewardAccount).filter(PatientRewardAccount.patient_id == cls.patient.id).delete(synchronize_session=False)
+            cls.db.query(ReferralCode).filter(ReferralCode.patient_id == cls.patient.id).delete(synchronize_session=False)
             cls.db.query(Patient).filter(Patient.id == cls.patient.id).delete(synchronize_session=False)
             cls.db.query(Hospital).filter(Hospital.id.in_(h_ids)).delete(synchronize_session=False)
             cls.db.query(Admin).filter(Admin.id.in_(cls.created_admin_ids)).delete(synchronize_session=False)
@@ -472,6 +478,53 @@ class UnifiedCentersTests(unittest.TestCase):
             json={"preferred_language": "te", "alert_on_failed_refund": True},
         )
         self.assertEqual(pref.status_code, 200)
+
+    def test_09_expanded_profile_dashboards_and_rbac_scoping(self):
+        # Unauthenticated & cross-role isolation
+        self.assertEqual(self.client.get("/patient/profile/dashboard").status_code, 401)
+        self.assertEqual(self.client.get("/hospital/profile/dashboard").status_code, 401)
+
+        pat_headers = {"Authorization": f"Bearer {create_access_token(self.patient.id, 'patient')}"}
+        self.assertEqual(self.client.get("/hospital/profile/dashboard", headers=pat_headers).status_code, 403)
+        self.assertEqual(self.client.get("/patient/profile/dashboard", headers=self.hosp_a_headers).status_code, 403)
+
+        # Patient Expanded Dashboard with activity pagination
+        p_dash = self.client.get("/patient/profile/dashboard?activity_page=1&activity_page_size=2", headers=pat_headers)
+        self.assertEqual(p_dash.status_code, 200, p_dash.text)
+        pdata = p_dash.json()
+        self.assertEqual(pdata["patient"]["id"], self.patient.id)
+        self.assertEqual(pdata["overview"]["total_appointments"], 2)
+        self.assertEqual(pdata["overview"]["completed_appointments"], 2)
+        self.assertLessEqual(len(pdata["recent_activity"]["items"]), 2)
+        self.assertEqual(pdata["recent_activity"]["page"], 1)
+
+        # Hospital A Expanded Dashboard (Owner sees full scoped finances; does NOT leak Hospital B's Dr Beta)
+        h_dash = self.client.get("/hospital/profile/dashboard?activity_page=1&activity_page_size=2", headers=self.hosp_a_headers)
+        self.assertEqual(h_dash.status_code, 200, h_dash.text)
+        hdata = h_dash.json()
+        self.assertEqual(hdata["hospital"]["id"], self.hosp_a.id)
+        self.assertEqual(hdata["overview"]["total_doctors"], 1)
+        self.assertAlmostEqual(hdata["overview"]["verified_collections"], 500.0, places=2)
+        self.assertFalse(hdata["financial_overview"]["restricted"])
+        self.assertAlmostEqual(hdata["financial_overview"]["hospital_net_earnings"], 475.0, places=2)
+        self.assertTrue(all(d["name"] == f"Dr Alpha {self.tag}" for d in hdata["opd_overview"]["schedules"]))
+        self.assertLessEqual(len(hdata["hospital_activity"]["items"]), 2)
+
+        # Non-finance staff (receptionist JWT) gets redacted financial_overview & None financial KPIs
+        rec_token = create_access_token(
+            self.hosp_a.id,
+            "hospital",
+            extra_claims={"staff_id": 99999, "staff_role": "receptionist", "permissions": ["queue", "patients", "support"]},
+        )
+        s_dash = self.client.get(
+            "/hospital/profile/dashboard",
+            headers={"Authorization": f"Bearer {rec_token}"},
+        )
+        self.assertEqual(s_dash.status_code, 200, s_dash.text)
+        sdata = s_dash.json()
+        self.assertTrue(sdata["financial_overview"]["restricted"])
+        self.assertIsNone(sdata["overview"]["verified_collections"])
+        self.assertIsNone(sdata["overview"]["pending_settlements"])
 
 
 if __name__ == "__main__":

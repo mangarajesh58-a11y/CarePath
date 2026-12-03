@@ -46,6 +46,7 @@ from models import (
     HospitalAnnouncement,
     ApiActivityLog,
     AdminSystemPreference,
+    HospitalAdvertisement,
 )
 
 ZERO = Decimal("0.00")
@@ -77,16 +78,21 @@ def _clean(val: Optional[str], limit: int = 500) -> str:
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(val)).strip()[:limit]
 
 
+def has_hospital_perm(current_user: dict, perm: str) -> bool:
+    if current_user.get("role") != "hospital":
+        return False
+    if not current_user.get("staff_id"):
+        return True
+    perms = current_user.get("permissions") or []
+    return ("*" in perms) or (perm in perms)
+
+
 def check_hospital_perm(current_user: dict, perm: str):
     """Owners (staff_id is None) have full access. Staff must explicitly possess the requested module permission."""
-    if current_user.get("role") != "hospital":
-        raise HTTPException(status_code=403, detail="Hospital authorization required.")
-    if not current_user.get("staff_id"):
-        return
-    perms = current_user.get("permissions") or []
-    if "*" in perms or perm in perms:
-        return
-    raise HTTPException(status_code=403, detail=f"Staff role lacks '{perm}' permission.")
+    if not has_hospital_perm(current_user, perm):
+        if current_user.get("role") != "hospital":
+            raise HTTPException(status_code=403, detail="Hospital authorization required.")
+        raise HTTPException(status_code=403, detail=f"Staff role lacks '{perm}' permission.")
 
 
 def check_admin_perm(current_user: dict, perm: str):
@@ -350,6 +356,391 @@ def build_unified_centers_router(
                 "doctors": int(doctors_cnt),
                 "tokens": int(tokens_cnt),
                 "open_tickets": int(open_tickets),
+            },
+        }
+
+    @router.get("/hospital/profile/dashboard", tags=["Hospital Management Center"])
+    def hospital_expanded_profile_dashboard(
+        activity_page: int = Query(default=1, ge=1),
+        activity_page_size: int = Query(default=8, ge=1, le=25),
+        db: Session = Depends(get_db),
+        current_user: dict = Depends(require_role("hospital")),
+    ):
+        """
+        Single-round-trip Expanded Profile Dashboard payload strictly scoped to authenticated hospital_id.
+        Enforces Staff RBAC (finance stats redacted unless actor is Owner or holds 'finance' permission).
+        """
+        hid = int(current_user["user_id"])
+        hosp = db.query(Hospital).filter(Hospital.id == hid).first()
+        if not hosp:
+            raise HTTPException(status_code=404, detail="Hospital not found.")
+
+        ist_now = datetime.utcnow() + timedelta(hours=5, minutes=30)
+        ist_today = ist_now.date()
+        utc_now = datetime.utcnow()
+        month_ago = utc_now - timedelta(days=30)
+
+        settings = get_or_create_hospital_settings(db, hid)
+        can_finance = has_hospital_perm(current_user, "finance")
+
+        opd_rooms_cfg = json.loads(settings.opd_rooms_json or "[]")
+        facilities_cfg = json.loads(settings.facilities_json or "[]")
+
+        doctors = db.query(Doctor).filter(Doctor.hospital_id == hid).order_by(Doctor.id.asc()).all()
+        depts = sorted({(d.department or "").strip() for d in doctors if (d.department or "").strip()})
+        doc_rooms = {(d.room_number or "").strip() for d in doctors if (d.room_number or "").strip()}
+        total_opd_rooms = max(len(opd_rooms_cfg), len(doc_rooms))
+        doctors_on_duty = [d for d in doctors if bool(d.is_available)]
+
+        branches = (
+            db.query(HospitalBranch)
+            .filter(HospitalBranch.hospital_id == hid, HospitalBranch.is_active == True)
+            .order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc())
+            .all()
+        )
+        staff_rows = db.query(HospitalStaff).filter(HospitalStaff.hospital_id == hid).order_by(HospitalStaff.id.asc()).all()
+
+        # Hospital tokens scoped strictly to hospital_id == hid
+        hosp_tokens = (
+            db.query(Token)
+            .filter(Token.hospital_id == hid)
+            .order_by(Token.appointment_date.desc(), Token.id.desc())
+            .limit(400)
+            .all()
+        )
+        today_tokens = [t for t in hosp_tokens if t.appointment_date == ist_today]
+        today_non_cancelled = [t for t in today_tokens if (t.status or "").lower() != "cancelled"]
+        active_queue_tokens = [t for t in today_tokens if (t.status or "").lower() in ("waiting", "serving")]
+        active_queue_tokens_sorted = sorted(active_queue_tokens, key=lambda t: (int(t.token_number or 0), t.id))
+        waiting_only = [t for t in active_queue_tokens_sorted if (t.status or "").lower() == "waiting"]
+        next_up = waiting_only[0] if waiting_only else (active_queue_tokens_sorted[0] if active_queue_tokens_sorted else None)
+        upcoming_tokens = [
+            t for t in hosp_tokens
+            if t.appointment_date and t.appointment_date > ist_today and (t.status or "").lower() in ("waiting", "serving")
+        ]
+
+        # Inquiries & announcements
+        inquiries = (
+            db.query(HospitalDirectMessage)
+            .filter(HospitalDirectMessage.hospital_id == hid, HospitalDirectMessage.sender_role == "patient")
+            .order_by(HospitalDirectMessage.id.desc())
+            .limit(25)
+            .all()
+        )
+        pending_inquiries_cnt = sum(1 for m in inquiries if not bool(m.is_read))
+        announcements = (
+            db.query(HospitalAnnouncement)
+            .filter(HospitalAnnouncement.hospital_id == hid)
+            .order_by(HospitalAnnouncement.id.desc())
+            .limit(15)
+            .all()
+        )
+        open_tickets = (
+            db.query(func.count(SupportTicket.id))
+            .filter(
+                SupportTicket.requester_role == "hospital",
+                SupportTicket.hospital_id == hid,
+                SupportTicket.status.in_(["OPEN", "IN_PROGRESS", "REOPENED"]),
+            )
+            .scalar()
+            or 0
+        )
+
+        # Finance strictly scoped & RBAC-gated
+        verified_collections_val = None
+        pending_settlements_val = None
+        financial_overview = {"restricted": True}
+        settlements_recent = []
+        if can_finance:
+            paid_agg = db.query(
+                func.coalesce(func.sum(func.coalesce(Token.original_consultation_fee, Token.token_fee)), 0),
+                func.coalesce(func.sum(Token.commission_amount), 0),
+                func.coalesce(func.sum(Token.hospital_discount), 0),
+                func.coalesce(func.sum(Token.platform_discount), 0),
+                func.coalesce(func.sum(Token.hospital_amount), 0),
+            ).filter(Token.hospital_id == hid, Token.payment_status == "paid").one()
+
+            refund_agg = db.query(
+                func.count(Token.id),
+                func.coalesce(func.sum(func.coalesce(Token.final_amount, Token.total_amount)), 0),
+            ).filter(Token.hospital_id == hid, Token.payment_status.in_(["refunded", "refund_pending", "refund_failed"])).one()
+
+            settled_total = db.query(func.coalesce(func.sum(HospitalSettlement.amount), 0)).filter(HospitalSettlement.hospital_id == hid).scalar() or 0
+            settled_dec = _dec(settled_total)
+            net_earned = _dec(paid_agg[4])
+            pending_dec = max(ZERO, net_earned - settled_dec)
+
+            verified_collections_val = float(_dec(paid_agg[0]))
+            pending_settlements_val = float(pending_dec)
+            settlements_recent = (
+                db.query(HospitalSettlement)
+                .filter(HospitalSettlement.hospital_id == hid)
+                .order_by(HospitalSettlement.id.desc())
+                .limit(10)
+                .all()
+            )
+            financial_overview = {
+                "restricted": False,
+                "verified_payment_collections": verified_collections_val,
+                "platform_commission": float(_dec(paid_agg[1])),
+                "hospital_funded_discounts": float(_dec(paid_agg[2])),
+                "qarovia_funded_discounts": float(_dec(paid_agg[3])),
+                "refunds_count": int(refund_agg[0] or 0),
+                "refunds_amount": float(_dec(refund_agg[1])),
+                "hospital_net_earnings": float(net_earned),
+                "completed_settlements": float(settled_dec),
+                "pending_settlements": pending_settlements_val,
+                "settlement_records": [
+                    {
+                        "id": s.id,
+                        "amount": float(_dec(s.amount)),
+                        "utr_reference": s.utr_reference,
+                        "bank_name": s.bank_name,
+                        "settlement_date": s.settlement_date.isoformat() if s.settlement_date else None,
+                    }
+                    for s in settlements_recent[:5]
+                ],
+            }
+
+        # Growth metrics strictly scoped to hid
+        active_offers = (
+            db.query(Offer)
+            .filter(
+                Offer.is_active == True,
+                Offer.approval_status == "APPROVED",
+                Offer.status == "active",
+                or_(Offer.target_hospital_id == hid, Offer.target_hospital_id == None),
+            )
+            .order_by(Offer.id.desc())
+            .all()
+        )
+        hosp_specific_offers = [o for o in active_offers if o.target_hospital_id == hid]
+        active_ads = (
+            db.query(HospitalAdvertisement)
+            .filter(HospitalAdvertisement.hospital_id == hid, HospitalAdvertisement.is_active == True)
+            .order_by(HospitalAdvertisement.id.desc())
+            .all()
+        )
+        red_agg = db.query(
+            func.count(OfferRedemption.id),
+            func.coalesce(func.sum(OfferRedemption.total_discount), 0),
+            func.coalesce(func.sum(OfferRedemption.final_payable_amount), 0),
+        ).filter(OfferRedemption.hospital_id == hid, OfferRedemption.status == "CONFIRMED").one()
+
+        patient_token_counts = (
+            db.query(Token.patient_id, func.count(Token.id), func.min(Token.created_at))
+            .filter(Token.hospital_id == hid, Token.patient_id != None)
+            .group_by(Token.patient_id)
+            .all()
+        )
+        unique_patients = len(patient_token_counts)
+        repeat_patients = sum(1 for row in patient_token_counts if (row[1] or 0) > 1)
+        new_patients_30d = sum(1 for row in patient_token_counts if row[2] and row[2] >= month_ago)
+
+        # Build paginated real Hospital Activity timeline
+        activities = []
+        for t in hosp_tokens[:25]:
+            ts = t.completed_at or t.called_at or t.created_at
+            activities.append({
+                "type": "appointment",
+                "icon": "🎟️",
+                "title": f"Token #{t.token_number} • {t.patient_name}",
+                "subtitle": f"Dr. {t.doctor} ({t.department}) • Status: {t.status} • Payment: {t.payment_status}",
+                "timestamp": ts.isoformat() if ts else None,
+            })
+        for m in inquiries[:15]:
+            activities.append({
+                "type": "inquiry",
+                "icon": "💬",
+                "title": f"Patient Inquiry: {m.subject}",
+                "subtitle": f"{m.sender_name or m.patient_phone or 'Patient'} — {m.message[:90]}",
+                "timestamp": m.created_at.isoformat() if m.created_at else None,
+            })
+        for a in announcements[:10]:
+            activities.append({
+                "type": "announcement",
+                "icon": "📢",
+                "title": f"Announcement: {a.title}",
+                "subtitle": f"Audience: {a.audience} • By {a.created_by or 'owner'}",
+                "timestamp": a.created_at.isoformat() if a.created_at else None,
+            })
+        for st in staff_rows[:15]:
+            if st.last_login_at:
+                activities.append({
+                    "type": "staff",
+                    "icon": "👥",
+                    "title": f"Staff Sign-in: {st.full_name} ({st.role})",
+                    "subtitle": f"Email: {st.email}",
+                    "timestamp": st.last_login_at.isoformat(),
+                })
+        if can_finance:
+            for s in settlements_recent[:10]:
+                activities.append({
+                    "type": "payment",
+                    "icon": "💰",
+                    "title": f"Settlement ₹{float(_dec(s.amount)):.2f}",
+                    "subtitle": f"UTR: {s.utr_reference or '—'} • {s.bank_name or 'Bank'}",
+                    "timestamp": s.created_at.isoformat() if s.created_at else None,
+                })
+
+        activities.sort(key=lambda x: x.get("timestamp") or "", reverse=True)
+        act_total = len(activities)
+        act_pages = max(1, (act_total + activity_page_size - 1) // activity_page_size)
+        safe_page = min(activity_page, act_pages)
+        start_i = (safe_page - 1) * activity_page_size
+        act_items = activities[start_i : start_i + activity_page_size]
+
+        return {
+            "success": True,
+            "hospital": hospital_to_dict(hosp),
+            "actor": {
+                "is_staff": bool(current_user.get("staff_id")),
+                "staff_id": current_user.get("staff_id"),
+                "staff_role": current_user.get("staff_role") or "owner",
+                "permissions": current_user.get("permissions") or ["*"],
+            },
+            "overview": {
+                "total_doctors": len(doctors),
+                "total_departments": len(depts),
+                "total_opd_rooms": int(total_opd_rooms),
+                "todays_appointments": len(today_tokens),
+                "todays_tokens": len(today_non_cancelled),
+                "active_queue": len(active_queue_tokens),
+                "doctors_on_duty": len(doctors_on_duty),
+                "pending_patient_inquiries": int(pending_inquiries_cnt),
+                "verified_collections": verified_collections_val,
+                "pending_settlements": pending_settlements_val,
+                "branches": len(branches),
+                "staff": sum(1 for s in staff_rows if s.is_active),
+                "tokens": len(hosp_tokens),
+                "open_tickets": int(open_tickets),
+            },
+            "hospital_info": {
+                "registration": {
+                    "registration_number": hosp.registration_number,
+                    "issuing_authority": hosp.issuing_authority,
+                    "license_id": hosp.license_id,
+                    "license_expiry_date": hosp.license_expiry_date.isoformat() if hosp.license_expiry_date else None,
+                    "certificate_verification_status": hosp.certificate_verification_status,
+                    "approval_status": hosp.approval_status,
+                },
+                "branches": [
+                    {
+                        "id": b.id, "branch_name": b.branch_name, "city": b.city, "address": b.address,
+                        "phone": b.phone, "opening_time": b.opening_time, "closing_time": b.closing_time,
+                        "is_primary": bool(b.is_primary),
+                    }
+                    for b in branches
+                ],
+                "facilities": facilities_cfg,
+                "opd_rooms": opd_rooms_cfg,
+                "working_hours": {
+                    "opening_time": hosp.opening_time or "09:00",
+                    "closing_time": hosp.closing_time or "21:00",
+                    "break_start_time": hosp.break_start_time or "13:00",
+                    "break_end_time": hosp.break_end_time or "14:00",
+                    "daily_token_limit": hosp.daily_token_limit or 100,
+                },
+                "contact": {
+                    "phone": hosp.phone,
+                    "ambulance_phone": hosp.ambulance_phone,
+                    "email": hosp.email,
+                    "address": hosp.address,
+                    "city": hosp.city,
+                },
+                "verification": {
+                    "approval_status": hosp.approval_status,
+                    "certificate_verification_status": hosp.certificate_verification_status,
+                    "is_published": bool(hosp.is_published),
+                    "account_status": getattr(hosp, "account_status", "ACTIVE") or "ACTIVE",
+                    "license_expiry_date": hosp.license_expiry_date.isoformat() if hosp.license_expiry_date else None,
+                },
+            },
+            "opd_overview": {
+                "schedules": [
+                    {
+                        "id": d.id, "name": d.name, "department": d.department,
+                        "specialization": d.specialization, "room_number": d.room_number,
+                        "available_days": d.available_days, "start_time": d.start_time, "end_time": d.end_time,
+                        "token_fee": d.token_fee, "is_available": bool(d.is_available),
+                    }
+                    for d in doctors
+                ],
+                "doctors_on_duty": [
+                    {"id": d.id, "name": d.name, "department": d.department, "room_number": d.room_number, "start_time": d.start_time, "end_time": d.end_time}
+                    for d in doctors_on_duty
+                ],
+                "current_queue": [token_to_dict(t) for t in active_queue_tokens_sorted[:10]],
+                "next_up_token": token_to_dict(next_up) if next_up else None,
+                "upcoming_appointments": [token_to_dict(t) for t in upcoming_tokens[:8]],
+                "recent_token_history": [token_to_dict(t) for t in hosp_tokens[:8]],
+            },
+            "hospital_activity": {
+                "page": safe_page,
+                "page_size": activity_page_size,
+                "total": act_total,
+                "total_pages": act_pages,
+                "items": act_items,
+                "recent_appointments": [token_to_dict(t) for t in hosp_tokens[:6]],
+                "patient_inquiries": [
+                    {
+                        "id": m.id, "sender_name": m.sender_name, "patient_phone": m.patient_phone,
+                        "subject": m.subject, "message": m.message, "is_read": bool(m.is_read),
+                        "created_at": m.created_at.isoformat() if m.created_at else None,
+                    }
+                    for m in inquiries[:6]
+                ],
+                "staff_activity": [
+                    {
+                        "id": st.id, "full_name": st.full_name, "role": st.role,
+                        "is_active": bool(st.is_active),
+                        "last_login_at": st.last_login_at.isoformat() if st.last_login_at else None,
+                    }
+                    for st in staff_rows[:8]
+                ],
+                "announcements": [
+                    {"id": a.id, "title": a.title, "message": a.message, "audience": a.audience, "created_at": a.created_at.isoformat()}
+                    for a in announcements[:6]
+                ],
+                "recent_payment_updates": (
+                    [token_to_dict(t) for t in hosp_tokens if (t.payment_status or "").lower() in ("paid", "refunded", "refund_pending")][:6]
+                    if can_finance else []
+                ),
+            },
+            "financial_overview": financial_overview,
+            "growth_overview": {
+                "active_offers_count": len(active_offers),
+                "hospital_specific_offers_count": len(hosp_specific_offers),
+                "active_offers": [
+                    {"id": o.id, "code": o.code, "title": o.title, "funding_model": o.funding_model, "discount_type": o.discount_type, "discount_value": float(_dec(o.discount_value))}
+                    for o in active_offers[:6]
+                ],
+                "active_promotions_count": len(active_ads),
+                "active_promotions": [
+                    {"id": ad.id, "title": ad.title, "ad_type": ad.ad_type, "payment_status": ad.payment_status, "expires_at": ad.expires_at.isoformat() if ad.expires_at else None}
+                    for ad in active_ads[:6]
+                ],
+                "campaign_performance": {
+                    "redemptions_count": int(red_agg[0] or 0),
+                    "total_discount_given": float(_dec(red_agg[1])),
+                    "total_revenue_with_offers": float(_dec(red_agg[2])) if can_finance else None,
+                },
+                "patient_acquisition": {
+                    "unique_patients": int(unique_patients),
+                    "repeat_patients": int(repeat_patients),
+                    "new_patients_last_30_days": int(new_patients_30d),
+                },
+                "ratings_supported": False,
+            },
+            "settings": {
+                "opd_rooms": opd_rooms_cfg,
+                "facilities": facilities_cfg,
+                "token_prefix": settings.token_prefix,
+                "allow_walkin_tokens": settings.allow_walkin_tokens,
+                "allow_online_reschedule": settings.allow_online_reschedule,
+                "auto_announce_voice": settings.auto_announce_voice,
+                "preferred_language": settings.preferred_language,
+                "theme_preference": settings.theme_preference,
             },
         }
 

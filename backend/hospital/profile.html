@@ -65,11 +65,93 @@
     .p-amber { background: #fef3c7; color: #92400e; }
     .p-red { background: #fee2e2; color: #991b1b; }
     .p-blue { background: #dbeafe; color: #1e40af; }
-    .hc-grid { display: grid; grid-template-columns: 300px 1fr; gap: 18px; align-items: start; }
-    .sidebar {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 12px;
-      box-shadow: 0 4px 12px rgba(15,23,42,0.04);
+    .hc-top-actions { display: flex; gap: 8px; align-items: center; }
+    .hamburger-btn {
+      width: 42px; height: 42px; border-radius: 11px; border: 1.5px solid var(--border);
+      background: var(--surface-alt); color: var(--text); font-size: 20px; font-weight: 800;
+      display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
     }
+    .hamburger-btn:hover { background: #eff6ff; border-color: var(--primary); color: var(--primary); }
+
+    /* Hidden Slide-Out Drawer */
+    .drawer-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.52);
+      z-index: 120; opacity: 0; pointer-events: none; transition: opacity 0.22s ease;
+      backdrop-filter: blur(2px);
+    }
+    .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+    .slide-drawer {
+      position: fixed; top: 0; right: 0; bottom: 0;
+      width: min(350px, 88vw); max-width: 100%;
+      background: var(--surface); border-left: 1px solid var(--border);
+      z-index: 130; transform: translateX(100%);
+      transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+      display: flex; flex-direction: column;
+      box-shadow: -12px 0 36px rgba(15, 23, 42, 0.22);
+      padding-bottom: calc(16px + var(--safe-bottom));
+    }
+    .slide-drawer.open { transform: translateX(0); }
+    .drawer-head {
+      padding: 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .drawer-close {
+      width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface-alt); color: var(--text); font-size: 18px; font-weight: 800;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    }
+    .drawer-scroll { flex: 1; overflow-y: auto; padding: 12px; }
+
+    /* Expanded Dashboard Layout (No permanent sidebar) */
+    .dash-stats-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 12px; margin-bottom: 18px;
+    }
+    .dash-stat-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 16px; padding: 15px 16px; cursor: pointer;
+      display: flex; flex-direction: column; gap: 4px; border-top: 3px solid var(--primary);
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04); transition: transform 0.14s ease;
+    }
+    .dash-stat-card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08); }
+    .dash-stat-lbl { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+    .dash-stat-val { font-size: 21px; font-weight: 800; color: var(--text); }
+    .dash-stat-sub { font-size: 12px; color: var(--muted); }
+    .dash-sections-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px; margin-bottom: 16px;
+    }
+    .dash-section-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 18px; padding: 18px; box-shadow: 0 4px 14px rgba(15,23,42,0.04);
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .dash-sec-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      border-bottom: 1px solid var(--border); padding-bottom: 10px;
+    }
+    .dash-sec-head h3 { margin: 0; font-size: 15.5px; font-weight: 800; }
+    .kv-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .kv-item { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; }
+    .kv-item span { display: block; font-size: 11px; font-weight: 700; color: var(--muted); }
+    .kv-item strong { display: block; font-size: 13px; font-weight: 700; margin-top: 2px; word-break: break-word; }
+    .list-row {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-radius: 11px; background: var(--surface-alt); border: 1px solid var(--border);
+    }
+    .next-token-banner {
+      background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+      color: #fff; border-radius: 18px; padding: 18px; margin-bottom: 18px;
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+      box-shadow: 0 10px 24px rgba(37,99,235,0.22);
+    }
+    .skel-box {
+      background: linear-gradient(90deg, var(--surface-alt) 25%, var(--border) 50%, var(--surface-alt) 75%);
+      background-size: 200% 100%; animation: qSkel 1.2s infinite linear;
+      border-radius: 14px; min-height: 92px;
+    }
+    @keyframes qSkel { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
     .acc-grp { margin-bottom: 8px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
     .acc-grp:last-child { border-bottom: none; }
     .acc-head {
@@ -116,7 +198,7 @@
     .cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
     .item-card { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
     .toast { position: fixed; top: 72px; right: 16px; z-index: 9999; padding: 12px 18px; border-radius: 10px; font-weight: 700; font-size: 13px; box-shadow: 0 10px 24px rgba(0,0,0,0.18); display: none; }
-    .mobile-back-chip { display: none; margin-bottom: 12px; }
+    .view-back-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
     .mobile-bottom-dock {
       position: fixed; bottom: 0; left: 0; right: 0; z-index: 60; background: var(--surface);
       border-top: 1px solid var(--border); display: flex; justify-content: space-around;
@@ -124,11 +206,9 @@
     }
     .dock-item { text-decoration: none; color: var(--muted); font-size: 11px; font-weight: 700; display: flex; flex-direction: column; align-items: center; gap: 2px; }
     .dock-item.active { color: var(--primary); }
-    @media (max-width: 900px) {
-      .hc-grid { grid-template-columns: 1fr; }
-      .hc-grid.mobile-view-mode .sidebar { display: none; }
-      .hc-grid:not(.mobile-view-mode) .ws { display: none; }
-      .hc-grid.mobile-view-mode .mobile-back-chip { display: inline-flex; }
+    @media (max-width: 640px) {
+      .kv-list { grid-template-columns: 1fr; }
+      .dash-sections-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -139,13 +219,13 @@
       <a href="dashboard.html" class="back-btn" aria-label="Back to Dashboard">←</a>
       <img src="qarovia-ai-small.png" alt="Q-Arovia" style="width:32px;height:32px;border-radius:8px;">
       <div>
-        <div style="font-weight:800;font-size:16px;">Hospital Management Center</div>
-        <div style="font-size:11.5px;color:var(--muted);" id="topActorSub">Q-Arovia Partner Network</div>
+        <div style="font-weight:800;font-size:16px;">Hospital Profile</div>
+        <div style="font-size:11.5px;color:var(--muted);" id="topActorSub">Q-Arovia Partner Management Center</div>
       </div>
     </div>
-    <div style="display:flex;gap:8px;align-items:center;">
+    <div class="hc-top-actions">
       <span id="actorRolePill" class="pill p-blue">OWNER</span>
-      <button type="button" class="btn btn-danger btn-sm" onclick="hospitalLogout()">Logout</button>
+      <button type="button" id="hHamburgerBtn" class="hamburger-btn" onclick="openHDrawer()" aria-label="Open Hospital Navigation Menu" aria-expanded="false">☰</button>
     </div>
   </div>
 </header>
@@ -156,19 +236,24 @@
   <section class="hero-card">
     <div class="hero-left">
       <div class="h-avatar">
-        <img id="heroHospImg" src="" alt="Hospital Photo" style="display:none;">
+        <img id="heroHospImg" src="" alt="Hospital Logo" style="display:none;">
         <span id="heroHospEmoji">🏥</span>
       </div>
       <div>
-        <h2 id="heroHospName" style="margin:0;font-size:20px;font-weight:800;">Loading Hospital...</h2>
-        <div style="font-size:12.5px;opacity:0.85;margin-top:4px;" id="heroHospMeta">ID: — • City: —</div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h2 id="heroHospName" style="margin:0;font-size:20px;font-weight:800;">Loading Hospital...</h2>
+          <span id="heroHospIdPill" class="pill" style="background:rgba(255,255,255,0.2);color:#fff;">ID #—</span>
+        </div>
+        <div style="font-size:12.5px;opacity:0.9;margin-top:4px;" id="heroHospMeta">Email: — • Phone: —</div>
+        <div style="font-size:12px;opacity:0.84;margin-top:2px;" id="heroHospAddress">Address: —</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
           <span id="heroApprovalPill" class="pill p-amber">PENDING</span>
-          <span id="heroPubPill" class="pill p-blue">PUBLISHED</span>
+          <span id="heroCertPill" class="pill p-blue">CERT: PENDING</span>
+          <span id="heroPubPill" class="pill p-blue">UNPUBLISHED</span>
         </div>
       </div>
     </div>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
       <div style="background:rgba(255,255,255,0.14);padding:8px 14px;border-radius:12px;text-align:center;">
         <div style="font-size:11px;opacity:0.8;">Branches</div><strong id="kBranches">0</strong>
       </div>
@@ -181,83 +266,110 @@
       <div style="background:rgba(255,255,255,0.14);padding:8px 14px;border-radius:12px;text-align:center;">
         <div style="font-size:11px;opacity:0.8;">Tokens</div><strong id="kTokens">0</strong>
       </div>
+      <button type="button" class="btn btn-soft btn-sm" style="background:#fff;color:#0f172a;" onclick="openHMenu('info')">Edit Hospital Details</button>
     </div>
   </section>
 
-  <div class="hc-grid" id="hcGrid">
-    <aside class="sidebar">
-      <!-- 1. HOSPITAL MANAGEMENT -->
-      <div class="acc-grp">
-        <button type="button" class="acc-head" onclick="toggleGrp('g-mgmt')"><span>Hospital Management</span><span>▾</span></button>
-        <div class="acc-items" id="g-mgmt">
-          <button class="m-btn active" data-k="info" onclick="openHMenu('info')"><span>🏥 Hospital Information</span></button>
-          <button class="m-btn" data-k="branches" data-perm="settings" onclick="openHMenu('branches')"><span>📍 Branches &amp; Locations</span></button>
-          <button class="m-btn" data-k="verification" onclick="openHMenu('verification')"><span>📜 Verification &amp; Documents</span></button>
-          <button class="m-btn" data-k="doctors" data-perm="doctors" onclick="openHMenu('doctors')"><span>🩺 Doctors Management</span></button>
-          <button class="m-btn" data-k="staff" data-perm="staff" onclick="openHMenu('staff')"><span>👥 Staff &amp; Permissions</span></button>
-          <button class="m-btn" data-k="rooms" data-perm="settings" onclick="openHMenu('rooms')"><span>🚪 OPD Rooms &amp; Departments</span></button>
-          <button class="m-btn" data-k="hours" data-perm="settings" onclick="openHMenu('hours')"><span>🕒 Hospital Working Hours</span></button>
-          <button class="m-btn" data-k="contact" data-perm="settings" onclick="openHMenu('contact')"><span>📞 Contact Information</span></button>
-          <button class="m-btn" data-k="photos" data-perm="settings" onclick="openHMenu('photos')"><span>🖼️ Photos &amp; Facilities</span></button>
-        </div>
+  <!-- EXPANDED HOSPITAL PROFILE DASHBOARD (DEFAULT OVERVIEW — NO PERMANENT SIDEBAR ABOVE CONTENT) -->
+  <div id="hOverviewSection">
+    <div id="hospitalDashboardBody">
+      <div class="dash-stats-grid">
+        <div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div>
       </div>
-
-      <!-- 2. OPD & OPERATIONS -->
-      <div class="acc-grp">
-        <button type="button" class="acc-head" onclick="toggleGrp('g-opd')"><span>OPD &amp; Operations</span><span>▾</span></button>
-        <div class="acc-items" id="g-opd">
-          <button class="m-btn" data-k="schedules" data-perm="doctors" onclick="openHMenu('schedules')"><span>📆 OPD Schedules</span></button>
-          <button class="m-btn" data-k="queue_settings" data-perm="settings" onclick="openHMenu('queue_settings')"><span>🎫 Token &amp; Queue Settings</span></button>
-          <button class="m-btn" data-k="duty" data-perm="doctors" onclick="openHMenu('duty')"><span>✅ Doctor Duty &amp; Availability</span></button>
-          <button class="m-btn" data-k="patients" data-perm="patients" onclick="openHMenu('patients')"><span>🧑‍🤝‍🧑 Patient Management</span></button>
-          <button class="m-btn" data-k="inquiries" data-perm="support" onclick="openHMenu('inquiries')"><span>💬 Patient Inquiries &amp; Direct Desk</span></button>
-          <button class="m-btn" data-k="tokens" data-perm="queue" onclick="openHMenu('tokens')"><span>🎟️ Token History</span></button>
-          <button class="m-btn" data-k="collection" data-perm="finance" onclick="openHMenu('collection')"><span>📊 OPD Collection Reports</span></button>
-          <button class="m-btn" data-k="announcements" data-perm="queue" onclick="openHMenu('announcements')"><span>📢 Hospital Announcements</span></button>
-        </div>
-      </div>
-
-      <!-- 3. GROWTH & PROMOTIONS -->
-      <div class="acc-grp">
-        <button type="button" class="acc-head" onclick="toggleGrp('g-growth')"><span>Growth &amp; Promotions</span><span>▾</span></button>
-        <div class="acc-items" id="g-growth">
-          <button class="m-btn" data-k="offers" data-perm="offers" onclick="openHMenu('offers')"><span>🎁 Offers &amp; Joint Campaigns</span></button>
-          <button class="m-btn" data-k="ads" data-perm="offers" onclick="openHMenu('ads')"><span>📺 Advertisements &amp; Promotions</span></button>
-          <button class="m-btn" data-k="performance" data-perm="offers" onclick="openHMenu('performance')"><span>📈 Campaign &amp; Acquisition Analytics</span></button>
-        </div>
-      </div>
-
-      <!-- 4. FINANCE -->
-      <div class="acc-grp">
-        <button type="button" class="acc-head" onclick="toggleGrp('g-fin')"><span>Finance</span><span>▾</span></button>
-        <div class="acc-items" id="g-fin">
-          <button class="m-btn" data-k="earnings" data-perm="finance" onclick="openHMenu('earnings')"><span>💰 Earnings, Bank &amp; Settlements</span></button>
-          <button class="m-btn" data-k="pay_history" data-perm="finance" onclick="openHMenu('pay_history')"><span>💳 Payment History</span></button>
-          <button class="m-btn" data-k="commission" data-perm="finance" onclick="openHMenu('commission')"><span>⚖️ Commission, Fees &amp; Discounts</span></button>
-          <button class="m-btn" data-k="refunds" data-perm="finance" onclick="openHMenu('refunds')"><span>↩️ Refund History</span></button>
-          <button class="m-btn" data-k="statements" data-perm="finance" onclick="openHMenu('statements')"><span>🧾 Invoices &amp; Financial Statements</span></button>
-        </div>
-      </div>
-
-      <!-- 5. SUPPORT & SETTINGS -->
-      <div class="acc-grp">
-        <button type="button" class="acc-head" onclick="toggleGrp('g-sup')"><span>Support &amp; Settings</span><span>▾</span></button>
-        <div class="acc-items" id="g-sup">
-          <button class="m-btn" data-k="support" data-perm="support" onclick="openHMenu('support')"><span>❓ Q-Arovia Support &amp; Tickets</span></button>
-          <button class="m-btn" data-k="notifications" onclick="openHMenu('notifications')"><span>🔔 Notifications</span></button>
-          <button class="m-btn" data-k="security" onclick="openHMenu('security')"><span>🔐 Security, Sessions &amp; Deactivation</span></button>
-          <button class="m-btn" data-k="language" data-perm="settings" onclick="openHMenu('language')"><span>🌐 Language Preferences</span></button>
-          <button class="m-btn" data-k="logout" onclick="hospitalLogout()" style="color:var(--danger);"><span>🚪 Logout</span></button>
-        </div>
-      </div>
-    </aside>
-
-    <main class="ws">
-      <button type="button" class="btn btn-soft btn-sm mobile-back-chip" onclick="document.getElementById('hcGrid').classList.remove('mobile-view-mode')">← Back to Menus</button>
-      <div id="hWsBody">Loading hospital center...</div>
-    </main>
+    </div>
   </div>
+
+  <!-- DEDICATED WORKSPACE VIEW (SHOWN WHEN SELECTING A MENU FROM HAMBURGER DRAWER) -->
+  <main class="ws" id="hWorkspaceSection" style="display:none;">
+    <div class="view-back-bar">
+      <button type="button" class="btn btn-soft btn-sm" onclick="openHMenu('overview')">← Back to Hospital Profile Dashboard</button>
+      <button type="button" class="btn btn-soft btn-sm" onclick="openHDrawer()">☰ All Management Menus</button>
+    </div>
+    <div id="hWsBody">Loading hospital center...</div>
+  </main>
 </div>
+
+<!-- SLIDE-OUT HAMBURGER DRAWER (HIDDEN BY DEFAULT) -->
+<div id="hDrawerBackdrop" class="drawer-backdrop" onclick="closeHDrawer()"></div>
+<aside id="hProfileDrawer" class="slide-drawer" role="dialog" aria-modal="true" aria-label="Hospital Management Navigation">
+  <div class="drawer-head">
+    <div>
+      <div style="font-weight:800;font-size:16px;">Hospital Management</div>
+      <div style="font-size:11.5px;color:var(--muted);">All 5 Sections &amp; RBAC Modules</div>
+    </div>
+    <button type="button" class="drawer-close" onclick="closeHDrawer()" aria-label="Close Navigation Drawer">✕</button>
+  </div>
+  <div class="drawer-scroll">
+    <button type="button" class="m-btn active" data-k="overview" onclick="openHMenu('overview')" style="margin-bottom:10px;border:1px solid var(--border);">
+      <span>🏠 Hospital Profile Overview</span>
+    </button>
+
+    <!-- 1. HOSPITAL MANAGEMENT -->
+    <div class="acc-grp">
+      <button type="button" class="acc-head" onclick="toggleGrp('g-mgmt')"><span>Hospital Management</span><span>▾</span></button>
+      <div class="acc-items" id="g-mgmt">
+        <button class="m-btn" data-k="info" onclick="openHMenu('info')"><span>🏥 Hospital Information</span></button>
+        <button class="m-btn" data-k="branches" data-perm="settings" onclick="openHMenu('branches')"><span>📍 Branches &amp; Locations</span></button>
+        <button class="m-btn" data-k="verification" onclick="openHMenu('verification')"><span>📜 Verification &amp; Documents</span></button>
+        <button class="m-btn" data-k="doctors" data-perm="doctors" onclick="openHMenu('doctors')"><span>🩺 Doctors Management</span></button>
+        <button class="m-btn" data-k="staff" data-perm="staff" onclick="openHMenu('staff')"><span>👥 Staff &amp; Permissions</span></button>
+        <button class="m-btn" data-k="rooms" data-perm="settings" onclick="openHMenu('rooms')"><span>🚪 OPD Rooms &amp; Departments</span></button>
+        <button class="m-btn" data-k="hours" data-perm="settings" onclick="openHMenu('hours')"><span>🕒 Hospital Working Hours</span></button>
+        <button class="m-btn" data-k="contact" data-perm="settings" onclick="openHMenu('contact')"><span>📞 Contact Information</span></button>
+        <button class="m-btn" data-k="photos" data-perm="settings" onclick="openHMenu('photos')"><span>🖼️ Photos &amp; Facilities</span></button>
+      </div>
+    </div>
+
+    <!-- 2. OPD & OPERATIONS -->
+    <div class="acc-grp">
+      <button type="button" class="acc-head" onclick="toggleGrp('g-opd')"><span>OPD &amp; Operations</span><span>▾</span></button>
+      <div class="acc-items" id="g-opd">
+        <button class="m-btn" data-k="schedules" data-perm="doctors" onclick="openHMenu('schedules')"><span>📆 OPD Schedules</span></button>
+        <button class="m-btn" data-k="queue_settings" data-perm="settings" onclick="openHMenu('queue_settings')"><span>🎫 Token &amp; Queue Settings</span></button>
+        <button class="m-btn" data-k="duty" data-perm="doctors" onclick="openHMenu('duty')"><span>✅ Doctor Duty &amp; Availability</span></button>
+        <button class="m-btn" data-k="patients" data-perm="patients" onclick="openHMenu('patients')"><span>🧑‍🤝‍🧑 Patient Management</span></button>
+        <button class="m-btn" data-k="inquiries" data-perm="support" onclick="openHMenu('inquiries')"><span>💬 Patient Inquiries &amp; Direct Desk</span></button>
+        <button class="m-btn" data-k="tokens" data-perm="queue" onclick="openHMenu('tokens')"><span>🎟️ Token History</span></button>
+        <button class="m-btn" data-k="collection" data-perm="finance" onclick="openHMenu('collection')"><span>📊 OPD Collection Reports</span></button>
+        <button class="m-btn" data-k="announcements" data-perm="queue" onclick="openHMenu('announcements')"><span>📢 Hospital Announcements</span></button>
+      </div>
+    </div>
+
+    <!-- 3. GROWTH & PROMOTIONS -->
+    <div class="acc-grp">
+      <button type="button" class="acc-head" onclick="toggleGrp('g-growth')"><span>Growth &amp; Promotions</span><span>▾</span></button>
+      <div class="acc-items" id="g-growth">
+        <button class="m-btn" data-k="offers" data-perm="offers" onclick="openHMenu('offers')"><span>🎁 Offers &amp; Joint Campaigns</span></button>
+        <button class="m-btn" data-k="ads" data-perm="offers" onclick="openHMenu('ads')"><span>📺 Advertisements &amp; Promotions</span></button>
+        <button class="m-btn" data-k="performance" data-perm="offers" onclick="openHMenu('performance')"><span>📈 Campaign &amp; Acquisition Analytics</span></button>
+      </div>
+    </div>
+
+    <!-- 4. FINANCE -->
+    <div class="acc-grp">
+      <button type="button" class="acc-head" onclick="toggleGrp('g-fin')"><span>Finance</span><span>▾</span></button>
+      <div class="acc-items" id="g-fin">
+        <button class="m-btn" data-k="earnings" data-perm="finance" onclick="openHMenu('earnings')"><span>💰 Earnings, Bank &amp; Settlements</span></button>
+        <button class="m-btn" data-k="pay_history" data-perm="finance" onclick="openHMenu('pay_history')"><span>💳 Payment History</span></button>
+        <button class="m-btn" data-k="commission" data-perm="finance" onclick="openHMenu('commission')"><span>⚖️ Commission, Fees &amp; Discounts</span></button>
+        <button class="m-btn" data-k="refunds" data-perm="finance" onclick="openHMenu('refunds')"><span>↩️ Refund History</span></button>
+        <button class="m-btn" data-k="statements" data-perm="finance" onclick="openHMenu('statements')"><span>🧾 Invoices &amp; Financial Statements</span></button>
+      </div>
+    </div>
+
+    <!-- 5. SUPPORT & SETTINGS -->
+    <div class="acc-grp">
+      <button type="button" class="acc-head" onclick="toggleGrp('g-sup')"><span>Support &amp; Settings</span><span>▾</span></button>
+      <div class="acc-items" id="g-sup">
+        <button class="m-btn" data-k="support" data-perm="support" onclick="openHMenu('support')"><span>❓ Q-Arovia Support &amp; Tickets</span></button>
+        <button class="m-btn" data-k="notifications" onclick="openHMenu('notifications')"><span>🔔 Notifications</span></button>
+        <button class="m-btn" data-k="security" onclick="openHMenu('security')"><span>🔐 Security, Sessions &amp; Deactivation</span></button>
+        <button class="m-btn" data-k="language" data-perm="settings" onclick="openHMenu('language')"><span>🌐 Language Preferences</span></button>
+        <button class="m-btn" data-k="logout" onclick="hospitalLogout()" style="color:var(--danger);"><span>🚪 Logout</span></button>
+      </div>
+    </div>
+  </div>
+</aside>
 
 <nav class="mobile-bottom-dock">
   <a href="dashboard.html" class="dock-item"><span>🏠</span><span>Call</span></a>
@@ -277,6 +389,10 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&
 const inr = (n) => "₹" + Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 let centerData = null;
+let hDashData = null;
+let hActPage = 1;
+let hCurMenu = "overview";
+let hDrawerOpen = false;
 
 function hToken() { return localStorage.getItem("hospitalToken") || ""; }
 function hToast(msg, ok = true) {
@@ -306,16 +422,51 @@ function hasPerm(perm) {
 
 function toggleGrp(id) { document.getElementById(id)?.classList.toggle("collapsed"); }
 
+function openHDrawer() {
+  if (hDrawerOpen) return;
+  hDrawerOpen = true;
+  document.getElementById("hProfileDrawer").classList.add("open");
+  document.getElementById("hDrawerBackdrop").classList.add("open");
+  const hb = document.getElementById("hHamburgerBtn");
+  if (hb) hb.setAttribute("aria-expanded", "true");
+  try {
+    if (!history.state || !history.state.hDrawerOpen) {
+      history.pushState({ menu: hCurMenu, hDrawerOpen: true }, "", `#${hCurMenu || "overview"}`);
+    }
+  } catch (_) {}
+}
+
+function closeHDrawer(popBack = true) {
+  if (!hDrawerOpen) return;
+  hDrawerOpen = false;
+  document.getElementById("hProfileDrawer").classList.remove("open");
+  document.getElementById("hDrawerBackdrop").classList.remove("open");
+  const hb = document.getElementById("hHamburgerBtn");
+  if (hb) hb.setAttribute("aria-expanded", "false");
+  try {
+    if (popBack && history.state && history.state.hDrawerOpen) {
+      history.back();
+    }
+  } catch (_) {}
+}
+
 async function loadCenterSummary() {
   if (!hToken()) { window.location.replace("index.html"); return; }
+  hDashData = null;
   try {
     centerData = await hFetch("/hospital/center/summary");
     const h = centerData.hospital || {};
     const c = centerData.counts || {};
     const a = centerData.actor || {};
     document.getElementById("heroHospName").textContent = h.name || "Partner Hospital";
-    document.getElementById("heroHospMeta").textContent = `ID: #${h.id} • ${h.city || ""} • ${h.email || ""}`;
+    const idEl = document.getElementById("heroHospIdPill");
+    if (idEl) idEl.textContent = `ID #${h.id || "—"}`;
+    document.getElementById("heroHospMeta").textContent = `Email: ${h.email || "—"} • Phone: ${h.phone || "Not set"}`;
+    const addrEl = document.getElementById("heroHospAddress");
+    if (addrEl) addrEl.textContent = `Address: ${h.address || "—"}${h.city ? ", " + h.city : ""}`;
     document.getElementById("heroApprovalPill").textContent = h.approval_status || "PENDING";
+    const certEl = document.getElementById("heroCertPill");
+    if (certEl) certEl.textContent = `CERT: ${h.certificate_verification_status || "PENDING"}`;
     document.getElementById("heroPubPill").textContent = h.is_published ? "PUBLISHED LIVE" : "UNPUBLISHED";
     if (h.image_url || h.photo_base64) {
       document.getElementById("heroHospImg").src = h.photo_base64 || h.image_url;
@@ -338,39 +489,313 @@ async function loadCenterSummary() {
   }
 }
 
-async function openHMenu(key) {
+async function openHMenu(key = "overview", pushHash = true) {
   const btn = document.querySelector(`.m-btn[data-k="${key}"]`);
   if (btn && btn.dataset.perm && !hasPerm(btn.dataset.perm)) {
     hToast(`Access Denied: Your role (${centerData?.actor?.staff_role}) lacks '${btn.dataset.perm}' permission.`, false);
     return;
   }
-  document.querySelectorAll(".m-btn").forEach(b => b.classList.toggle("active", b.dataset.k === key));
-  if (window.innerWidth <= 900) document.getElementById("hcGrid").classList.add("mobile-view-mode");
+  hCurMenu = key || "overview";
+  closeHDrawer(false);
+  document.querySelectorAll(".m-btn").forEach(b => b.classList.toggle("active", b.dataset.k === hCurMenu));
+  if (pushHash && window.location.hash !== `#${hCurMenu}`) {
+    try { history.pushState({ menu: hCurMenu }, "", `#${hCurMenu}`); } catch (_) {}
+  }
+
+  const ovEl = document.getElementById("hOverviewSection");
+  const wsEl = document.getElementById("hWorkspaceSection");
+
+  if (hCurMenu === "overview") {
+    ovEl.style.display = "block";
+    wsEl.style.display = "none";
+    await renderHospitalOverview(hActPage, false);
+    return;
+  }
+
+  ovEl.style.display = "none";
+  wsEl.style.display = "block";
 
   const body = document.getElementById("hWsBody");
-  body.innerHTML = `<div style="padding:32px;text-align:center;color:var(--muted);">Loading ${esc(key)}...</div>`;
+  body.innerHTML = `<div style="padding:32px;text-align:center;color:var(--muted);">Loading ${esc(hCurMenu)}...</div>`;
   try {
-    if (key === "info" || key === "hours" || key === "contact") return renderHospCoreForm(key);
-    if (key === "branches") return await renderBranches();
-    if (key === "verification") return renderVerificationView();
-    if (key === "doctors" || key === "schedules" || key === "duty") return await renderDoctorsDuty();
-    if (key === "staff") return await renderStaffManager();
-    if (key === "rooms" || key === "photos" || key === "queue_settings") return renderSettingsListView(key);
-    if (key === "patients") return await renderHospPatients();
-    if (key === "inquiries") return await renderInquiries();
-    if (key === "tokens") return await renderHospTokens();
-    if (key === "collection") return await renderCollectionSummary();
-    if (key === "announcements") return await renderAnnouncements();
-    if (key === "offers" || key === "performance") return await renderGrowthOffers();
-    if (key === "ads") return renderAdsView();
-    if (["earnings", "pay_history", "commission", "refunds", "statements"].includes(key)) return await renderFinanceView(key);
-    if (key === "support") return await renderSupportView();
-    if (key === "notifications") return await renderHNotifs();
-    if (key === "security") return await renderHSecurity();
-    if (key === "language") return renderHLanguage();
+    if (hCurMenu === "info" || hCurMenu === "hours" || hCurMenu === "contact") return renderHospCoreForm(hCurMenu);
+    if (hCurMenu === "branches") return await renderBranches();
+    if (hCurMenu === "verification") return renderVerificationView();
+    if (hCurMenu === "doctors" || hCurMenu === "schedules" || hCurMenu === "duty") return await renderDoctorsDuty();
+    if (hCurMenu === "staff") return await renderStaffManager();
+    if (hCurMenu === "rooms" || hCurMenu === "photos" || hCurMenu === "queue_settings") return renderSettingsListView(hCurMenu);
+    if (hCurMenu === "patients") return await renderHospPatients();
+    if (hCurMenu === "inquiries") return await renderInquiries();
+    if (hCurMenu === "tokens") return await renderHospTokens();
+    if (hCurMenu === "collection") return await renderCollectionSummary();
+    if (hCurMenu === "announcements") return await renderAnnouncements();
+    if (hCurMenu === "offers" || hCurMenu === "performance") return await renderGrowthOffers();
+    if (hCurMenu === "ads") return renderAdsView();
+    if (["earnings", "pay_history", "commission", "refunds", "statements"].includes(hCurMenu)) return await renderFinanceView(hCurMenu);
+    if (hCurMenu === "support") return await renderSupportView();
+    if (hCurMenu === "notifications") return await renderHNotifs();
+    if (hCurMenu === "security") return await renderHSecurity();
+    if (hCurMenu === "language") return renderHLanguage();
   } catch (err) {
     body.innerHTML = `<div class="item-card" style="border-color:var(--danger);color:var(--danger);">${esc(err.message)}</div>`;
   }
+}
+
+async function renderHospitalOverview(page = 1, forceRefresh = false) {
+  hActPage = page;
+  const host = document.getElementById("hospitalDashboardBody");
+  if (!hDashData || forceRefresh || (hDashData.hospital_activity && hDashData.hospital_activity.page !== page)) {
+    if (!hDashData) {
+      host.innerHTML = `<div class="dash-stats-grid"><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div></div><div class="dash-sections-grid"><div class="skel-box" style="min-height:190px;"></div><div class="skel-box" style="min-height:190px;"></div></div>`;
+    }
+    try {
+      hDashData = await hFetch(`/hospital/profile/dashboard?activity_page=${encodeURIComponent(page)}&activity_page_size=8`);
+    } catch (err) {
+      host.innerHTML = `<div class="dash-section-card" style="border-color:var(--danger);color:var(--danger);"><strong>Unable to load hospital profile dashboard</strong><div>${esc(err.message)}</div><button type="button" class="btn btn-primary btn-sm" onclick="renderHospitalOverview(${page}, true)">Retry</button></div>`;
+      return;
+    }
+  }
+
+  const d = hDashData;
+  const h = d.hospital || {};
+  const ov = d.overview || {};
+  const hi = d.hospital_info || {};
+  const opd = d.opd_overview || {};
+  const act = d.hospital_activity || { items: [], page: 1, total_pages: 1, total: 0 };
+  const fin = d.financial_overview || { restricted: true };
+  const gr = d.growth_overview || {};
+  const nxt = opd.next_up_token;
+
+  const nextTokenHtml = nxt ? `
+    <section class="next-token-banner" aria-label="Next-Up Token & Current Queue">
+      <div>
+        <div style="font-size:11.5px;font-weight:800;text-transform:uppercase;opacity:0.88;">Next-Up Queue Token &amp; Live Desk</div>
+        <h3 style="margin:4px 0;font-size:20px;font-weight:800;">Token #${esc(nxt.token_number)} • ${esc(nxt.patient_name)}</h3>
+        <div style="font-size:13px;opacity:0.95;">Dr. ${esc(nxt.doctor)} (${esc(nxt.department)}) • Status: ${esc((nxt.status || "").toUpperCase())} ${nxt.room_number ? "• Room " + esc(nxt.room_number) : ""}</div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <div style="background:rgba(255,255,255,0.18);padding:10px 14px;border-radius:12px;text-align:center;">
+          <span style="display:block;font-size:11px;">Active Queue</span>
+          <strong style="font-size:20px;">${esc(ov.active_queue || 0)}</strong>
+        </div>
+        <a href="token-queue.html" class="btn btn-soft btn-sm" style="background:#fff;color:#1e3a8a;">Manage Live Queue →</a>
+        <button type="button" class="btn btn-soft btn-sm" style="background:rgba(255,255,255,0.2);color:#fff;border-color:rgba(255,255,255,0.35);" onclick="renderHospitalOverview(${act.page || 1}, true)">🔄 Refresh</button>
+      </div>
+    </section>
+  ` : `
+    <section class="dash-section-card" style="margin-bottom:18px;flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;">
+      <div>
+        <div style="font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;">Live OPD Queue &amp; Next-Up Token</div>
+        <div style="font-size:15px;font-weight:700;margin-top:4px;">No patients currently waiting in today's queue</div>
+        <div style="font-size:12.5px;color:var(--muted);">Launch the live OPD Queue Caller to issue walk-ins or advance consultations.</div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <a href="dashboard.html" class="btn btn-primary btn-sm">Open Call Console →</a>
+        <button type="button" class="btn btn-soft btn-sm" onclick="openHMenu('tokens')">Token History</button>
+      </div>
+    </section>
+  `;
+
+  host.innerHTML = `
+    <!-- 10 HOSPITAL OVERVIEW STAT CARDS -->
+    <div class="dash-stats-grid" aria-label="Hospital Overview Metrics">
+      <div class="dash-stat-card" style="border-top-color:#2563eb;" onclick="openHMenu('doctors')">
+        <span class="dash-stat-lbl">Total Doctors</span>
+        <strong class="dash-stat-val">${esc(ov.total_doctors || 0)}</strong>
+        <span class="dash-stat-sub">Registered specialists</span>
+      </div>
+      <div class="dash-stat-card" style="border-top-color:#0284c7;" onclick="openHMenu('rooms')">
+        <span class="dash-stat-lbl">Total Departments</span>
+        <strong class="dash-stat-val">${esc(ov.total_departments || 0)}</strong>
+        <span class="dash-stat-sub">Active OPD specialties</span>
+      </div>
+      <div class="dash-stat-card" style="border-top-color:#0891b2;" onclick="openHMenu('rooms')">
+        <span class="dash-stat-lbl">Total OPD Rooms</span>
+        <strong class="dash-stat-val">${esc(ov.total_opd_rooms || 0)}</strong>
+        <span class="dash-stat-sub">Configured consultation rooms</span>
+      </div>
+      <div class="dash-stat-card" style="border-top-color:#7c3aed;" onclick="openHMenu('tokens')">
+        <span class="dash-stat-lbl">Today's Appointments</span>
+        <strong class="dash-stat-val">${esc(ov.todays_appointments || 0)}</strong>
+        <span class="dash-stat-sub">Booked for today</span>
+      </div>
+      <div class="dash-stat-card" style="border-top-color:#6366f1;" onclick="openHMenu('tokens')">
+        <span class="dash-stat-lbl">Today's Tokens</span>
+        <strong class="dash-stat-val">${esc(ov.todays_tokens || 0)}</strong>
+        <span class="dash-stat-sub">Active &amp; completed today</span>
+      </div>
+      <div class="dash-stat-card" style="border-top-color:#059669;" onclick="window.location.href='token-queue.html'">
+        <span class="dash-stat-lbl">Active Queue</span>
+        <strong class="dash-stat-val">${esc(ov.active_queue || 0)}</strong>
+        <span class="dash-stat-sub">Waiting / serving right now</span>
+      </div>
+      <div class="dash-stat-card" style="border-top-color:#10b981;" onclick="openHMenu('duty')">
+        <span class="dash-stat-lbl">Doctors on Duty</span>
+        <strong class="dash-stat-val">${esc(ov.doctors_on_duty || 0)}</strong>
+        <span class="dash-stat-sub">Currently marked available</span>
+      </div>
+      <div class="dash-stat-card" style="border-top-color:#d97706;" onclick="openHMenu('inquiries')">
+        <span class="dash-stat-lbl">Pending Patient Inquiries</span>
+        <strong class="dash-stat-val">${esc(ov.pending_patient_inquiries || 0)}</strong>
+        <span class="dash-stat-sub">Unread patient messages</span>
+      </div>
+      <div class="dash-stat-card" style="border-top-color:#16a34a;" onclick="openHMenu('earnings')">
+        <span class="dash-stat-lbl">Verified Collections</span>
+        <strong class="dash-stat-val">${ov.verified_collections !== null && ov.verified_collections !== undefined ? inr(ov.verified_collections) : "Locked (RBAC)"}</strong>
+        <span class="dash-stat-sub">Paid consultation gross</span>
+      </div>
+      <div class="dash-stat-card" style="border-top-color:#e11d48;" onclick="openHMenu('earnings')">
+        <span class="dash-stat-lbl">Pending Settlements</span>
+        <strong class="dash-stat-val">${ov.pending_settlements !== null && ov.pending_settlements !== undefined ? inr(ov.pending_settlements) : "Locked (RBAC)"}</strong>
+        <span class="dash-stat-sub">Awaiting payout transfer</span>
+      </div>
+    </div>
+
+    ${nextTokenHtml}
+
+    <!-- HOSPITAL INFORMATION & OPD OVERVIEW -->
+    <div class="dash-sections-grid">
+      <section class="dash-section-card">
+        <div class="dash-sec-head">
+          <h3>🏥 Hospital Registration &amp; Verification</h3>
+          <button type="button" class="btn btn-soft btn-sm" onclick="openHMenu('verification')">Documents →</button>
+        </div>
+        <div class="kv-list">
+          <div class="kv-item"><span>Registration No.</span><strong>${esc((hi.registration && hi.registration.registration_number) || "Not provided")}</strong></div>
+          <div class="kv-item"><span>Issuing Authority</span><strong>${esc((hi.registration && hi.registration.issuing_authority) || "—")}</strong></div>
+          <div class="kv-item"><span>License ID</span><strong>${esc((hi.registration && hi.registration.license_id) || "—")}</strong></div>
+          <div class="kv-item"><span>License Expiry</span><strong>${esc((hi.registration && hi.registration.license_expiry_date) || "—")}</strong></div>
+          <div class="kv-item"><span>Approval Status</span><strong>${esc((hi.verification && hi.verification.approval_status) || "PENDING")}</strong></div>
+          <div class="kv-item"><span>Certificate Verification</span><strong>${esc((hi.verification && hi.verification.certificate_verification_status) || "PENDING")}</strong></div>
+        </div>
+      </section>
+
+      <section class="dash-section-card">
+        <div class="dash-sec-head">
+          <h3>🕒 Working Hours, Contact &amp; Facilities</h3>
+          <button type="button" class="btn btn-soft btn-sm" onclick="openHMenu('hours')">Edit Hours →</button>
+        </div>
+        <div class="kv-list">
+          <div class="kv-item"><span>OPD Working Hours</span><strong>${esc((hi.working_hours && hi.working_hours.opening_time) || "09:00")} – ${esc((hi.working_hours && hi.working_hours.closing_time) || "21:00")}</strong></div>
+          <div class="kv-item"><span>Daily Break</span><strong>${esc((hi.working_hours && hi.working_hours.break_start_time) || "13:00")} – ${esc((hi.working_hours && hi.working_hours.break_end_time) || "14:00")}</strong></div>
+          <div class="kv-item"><span>Hospital Phone</span><strong>${esc((hi.contact && hi.contact.phone) || "—")}</strong></div>
+          <div class="kv-item"><span>Ambulance Line</span><strong>${esc((hi.contact && hi.contact.ambulance_phone) || "—")}</strong></div>
+        </div>
+        <div class="kv-item"><span>Facilities (${esc((hi.facilities || []).length)})</span><strong>${(hi.facilities && hi.facilities.length) ? esc(hi.facilities.join(" • ")) : "Configure facilities in settings"}</strong></div>
+      </section>
+
+      <section class="dash-section-card">
+        <div class="dash-sec-head">
+          <h3>📍 Branches &amp; Locations (${esc((hi.branches || []).length)})</h3>
+          <button type="button" class="btn btn-soft btn-sm" onclick="openHMenu('branches')">Manage Branches →</button>
+        </div>
+        ${(hi.branches && hi.branches.length) ? hi.branches.slice(0, 5).map(b => `
+          <div class="list-row">
+            <div><strong>${esc(b.branch_name)} ${b.is_primary ? "★" : ""}</strong><div style="font-size:12px;color:var(--muted);">${esc(b.city || "")} • ${esc(b.address || "—")}</div></div>
+            <span style="font-size:11.5px;color:var(--muted);">${esc(b.opening_time || "")}–${esc(b.closing_time || "")}</span>
+          </div>`).join("") : `<div style="font-size:13px;color:var(--muted);padding:10px 0;">Main hospital campus active. Add annex branches or satellite clinics anytime.</div>`}
+      </section>
+
+      <section class="dash-section-card">
+        <div class="dash-sec-head">
+          <h3>🩺 OPD Schedules &amp; Doctors on Duty (${esc((opd.doctors_on_duty || []).length)}/${esc((opd.schedules || []).length)})</h3>
+          <button type="button" class="btn btn-soft btn-sm" onclick="openHMenu('duty')">Toggle Duty →</button>
+        </div>
+        ${(opd.schedules && opd.schedules.length) ? opd.schedules.slice(0, 6).map(doc => `
+          <div class="list-row">
+            <div><strong>${esc(doc.name)}</strong><div style="font-size:12px;color:var(--muted);">${esc(doc.department)} • Room ${esc(doc.room_number || "—")} • ${esc(doc.start_time || "09:00")}–${esc(doc.end_time || "17:00")}</div></div>
+            <span class="pill ${doc.is_available ? "p-green" : "p-amber"}">${doc.is_available ? "On Duty" : "Off Duty"}</span>
+          </div>`).join("") : `<div style="font-size:13px;color:var(--muted);padding:10px 0;">No doctors registered for this hospital yet.</div>`}
+      </section>
+
+      <section class="dash-section-card">
+        <div class="dash-sec-head">
+          <h3>🎟️ Current Queue &amp; Upcoming Appointments</h3>
+          <button type="button" class="btn btn-soft btn-sm" onclick="openHMenu('tokens')">Full History →</button>
+        </div>
+        ${(opd.current_queue && opd.current_queue.length) ? opd.current_queue.slice(0, 5).map(t => `
+          <div class="list-row">
+            <div><strong>#${esc(t.token_number)} • ${esc(t.patient_name)}</strong><div style="font-size:12px;color:var(--muted);">Dr. ${esc(t.doctor)} • ${esc(t.appointment_date || "Today")}</div></div>
+            <span class="pill p-blue">${esc(t.status)}</span>
+          </div>`).join("") : `<div style="font-size:13px;color:var(--muted);padding:6px 0;">Current live queue is clear.</div>`}
+        ${(opd.upcoming_appointments && opd.upcoming_appointments.length) ? `<div style="font-size:11.5px;font-weight:800;color:var(--muted);margin-top:4px;">UPCOMING (${esc(opd.upcoming_appointments.length)})</div>` + opd.upcoming_appointments.slice(0, 3).map(u => `
+          <div class="list-row">
+            <div><strong>#${esc(u.token_number)} • ${esc(u.patient_name)}</strong><div style="font-size:12px;color:var(--muted);">${esc(u.appointment_date)} • Dr. ${esc(u.doctor)}</div></div>
+            <span class="pill p-amber">${esc(u.status)}</span>
+          </div>`).join("") : ""}
+      </section>
+
+      <!-- FINANCIAL OVERVIEW -->
+      <section class="dash-section-card">
+        <div class="dash-sec-head">
+          <h3>💰 Financial Overview</h3>
+          <button type="button" class="btn btn-soft btn-sm" onclick="openHMenu('earnings')">Finance Center →</button>
+        </div>
+        ${fin.restricted ? `<div style="font-size:13px;color:var(--muted);padding:12px 0;">Financial figures are restricted under your staff RBAC role.</div>` : `
+        <div class="kv-list">
+          <div class="kv-item"><span>Verified Collections</span><strong>${inr(fin.verified_payment_collections)}</strong></div>
+          <div class="kv-item"><span>Platform Commission</span><strong>${inr(fin.platform_commission)}</strong></div>
+          <div class="kv-item"><span>Hospital Discounts</span><strong>${inr(fin.hospital_funded_discounts)}</strong></div>
+          <div class="kv-item"><span>Q-Arovia Contribution</span><strong>${inr(fin.qarovia_funded_discounts)}</strong></div>
+          <div class="kv-item"><span>Refunds (${esc(fin.refunds_count || 0)})</span><strong>${inr(fin.refunds_amount)}</strong></div>
+          <div class="kv-item"><span>Completed Settlements</span><strong>${inr(fin.completed_settlements)}</strong></div>
+          <div class="kv-item"><span>Pending Settlements</span><strong style="color:var(--warning);">${inr(fin.pending_settlements)}</strong></div>
+          <div class="kv-item"><span>Net Hospital Earnings</span><strong style="color:var(--success);">${inr(fin.hospital_net_earnings)}</strong></div>
+        </div>`}
+      </section>
+
+      <!-- GROWTH OVERVIEW -->
+      <section class="dash-section-card">
+        <div class="dash-sec-head">
+          <h3>📈 Growth, Offers &amp; Patient Acquisition</h3>
+          <button type="button" class="btn btn-soft btn-sm" onclick="openHMenu('offers')">Campaigns →</button>
+        </div>
+        <div class="kv-list">
+          <div class="kv-item"><span>Active Offers</span><strong>${esc(gr.active_offers_count || 0)} (${esc(gr.hospital_specific_offers_count || 0)} hospital)</strong></div>
+          <div class="kv-item"><span>Active Promotions</span><strong>${esc(gr.active_promotions_count || 0)} ads</strong></div>
+          <div class="kv-item"><span>Offer Redemptions</span><strong>${esc((gr.campaign_performance && gr.campaign_performance.redemptions_count) || 0)} confirmed</strong></div>
+          <div class="kv-item"><span>Total Patients Reached</span><strong>${esc((gr.patient_acquisition && gr.patient_acquisition.unique_patients) || 0)} unique</strong></div>
+          <div class="kv-item"><span>Repeat Patients</span><strong>${esc((gr.patient_acquisition && gr.patient_acquisition.repeat_patients) || 0)} returning</strong></div>
+          <div class="kv-item"><span>New Patients (30d)</span><strong>${esc((gr.patient_acquisition && gr.patient_acquisition.new_patients_last_30_days) || 0)}</strong></div>
+        </div>
+        <div style="font-size:12px;color:var(--muted);">Discount Value Granted: <strong>${inr((gr.campaign_performance && gr.campaign_performance.total_discount_given) || 0)}</strong>${gr.ratings_supported === false ? " • Patient star reviews module is not enabled on this deployment." : ""}</div>
+      </section>
+
+      <!-- IMPORTANT ACCOUNT STATUS -->
+      <section class="dash-section-card">
+        <div class="dash-sec-head">
+          <h3>🛡️ Important Account Status</h3>
+          <button type="button" class="btn btn-soft btn-sm" onclick="openHMenu('security')">Security →</button>
+        </div>
+        <div class="kv-list">
+          <div class="kv-item"><span>Account Standing</span><strong style="color:${(hi.verification && hi.verification.account_status) === "ACTIVE" ? "var(--success)" : "var(--danger)"};">${esc((hi.verification && hi.verification.account_status) || "ACTIVE")}</strong></div>
+          <div class="kv-item"><span>Public Discovery</span><strong>${h.is_published ? "Listed on Q-Arovia" : "Hidden / Pending"}</strong></div>
+          <div class="kv-item"><span>Active Operator</span><strong>${esc((d.actor && d.actor.staff_role || "owner").toUpperCase())}</strong></div>
+          <div class="kv-item"><span>Open Support Tickets</span><strong>${esc(ov.open_tickets || 0)} open</strong></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- HOSPITAL ACTIVITY FEED (PAGINATED) + BREAKDOWN -->
+    <section class="dash-section-card" aria-label="Hospital Recent Activity">
+      <div class="dash-sec-head">
+        <h3>🕒 Hospital Activity (${esc(act.total || 0)})</h3>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" class="btn btn-soft btn-sm" ${act.page <= 1 ? "disabled" : ""} onclick="renderHospitalOverview(${Math.max(1, (act.page || 1) - 1)})">← Prev</button>
+          <span style="font-size:12px;font-weight:700;color:var(--muted);">Page ${esc(act.page || 1)} of ${esc(act.total_pages || 1)}</span>
+          <button type="button" class="btn btn-soft btn-sm" ${(act.page || 1) >= (act.total_pages || 1) ? "disabled" : ""} onclick="renderHospitalOverview(${(act.page || 1) + 1})">Next →</button>
+        </div>
+      </div>
+      ${act.items && act.items.length ? act.items.map(it => `
+        <div class="list-row">
+          <div>
+            <strong>${esc(it.icon || "•")} ${esc(it.title)}</strong>
+            <div style="font-size:12px;color:var(--muted);">${esc(it.subtitle || "")}</div>
+          </div>
+          <span style="font-size:11.5px;color:var(--muted);white-space:nowrap;">${esc((it.timestamp || "").slice(0, 16).replace("T", " "))}</span>
+        </div>`).join("") : `<div style="font-size:13px;color:var(--muted);padding:10px 0;">No hospital activity events logged yet.</div>`}
+    </section>
+  `;
 }
 
 function renderHospCoreForm(mode) {
@@ -880,9 +1305,40 @@ async function hospitalLogout() {
   }
 }
 
+window.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && hDrawerOpen) {
+    closeHDrawer(true);
+  }
+});
+
+window.addEventListener("popstate", () => {
+  if (hDrawerOpen) {
+    closeHDrawer(false);
+    return;
+  }
+  const h = (window.location.hash || "#overview").replace("#", "") || "overview";
+  openHMenu(h, false);
+});
+
 document.addEventListener("DOMContentLoaded", async () => {
+  try {
+    const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+    if (capApp && typeof capApp.addListener === "function") {
+      capApp.addListener("backButton", () => {
+        if (hDrawerOpen) {
+          closeHDrawer(true);
+        } else if (hCurMenu && hCurMenu !== "overview") {
+          openHMenu("overview", true);
+        } else {
+          window.location.href = "dashboard.html";
+        }
+      });
+    }
+  } catch (_) {}
+
   await loadCenterSummary();
-  await openHMenu("info");
+  const startHash = (window.location.hash || "#overview").replace("#", "") || "overview";
+  await openHMenu(startHash, false);
 });
 </script>
 </body>
