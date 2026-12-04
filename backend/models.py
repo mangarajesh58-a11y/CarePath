@@ -13,6 +13,7 @@ from sqlalchemy import (
     ForeignKey,
     Numeric,
     Index,
+    LargeBinary,
 )
 
 from database import Base
@@ -548,6 +549,9 @@ class MedicalDocument(Base):
     stored_filename = Column(String(255), nullable=False)
     file_type = Column(String(100), nullable=False)
     file_size = Column(Integer, nullable=False)
+    storage_bucket = Column(String(120), nullable=True)
+    storage_object_key = Column(String(500), nullable=True, index=True)
+    file_sha256 = Column(String(64), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
 
 
@@ -615,6 +619,8 @@ class HospitalBackup(Base):
     checksum_sha256 = Column(String(64), nullable=True)
     backup_version = Column(String(20), default="1.0.0", nullable=False)
     file_path = Column(String(500), nullable=True)
+    storage_bucket = Column(String(120), nullable=True)
+    storage_object_key = Column(String(500), nullable=True, index=True)
     file_size_bytes = Column(Integer, default=0, nullable=False)
     encrypted = Column(Boolean, default=False, nullable=False)
     manifest_data = Column(Text, nullable=True)  # JSON string with full manifest
@@ -1021,6 +1027,9 @@ class SupportTicket(Base):
     related_token_id = Column(Integer, nullable=True)
     attachment_filename = Column(String(255), nullable=True)
     attachment_stored_name = Column(String(255), nullable=True)
+    attachment_storage_bucket = Column(String(120), nullable=True)
+    attachment_storage_key = Column(String(500), nullable=True, index=True)
+    attachment_sha256 = Column(String(64), nullable=True)
     status = Column(String(30), default="OPEN", nullable=False, index=True)  # OPEN, IN_PROGRESS, RESOLVED, CLOSED, REOPENED
     priority = Column(String(20), default="normal", nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
@@ -1171,6 +1180,63 @@ class AdminSystemPreference(Base):
     alert_on_high_value_offer = Column(Boolean, default=True, nullable=False)
     alert_on_failed_refund = Column(Boolean, default=True, nullable=False)
     alert_on_suspension = Column(Boolean, default=True, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class DurableStorageObject(Base):
+    """Durable private binary object store persisted in PostgreSQL (and mirrored to Supabase Storage when configured)."""
+    __tablename__ = "durable_storage_objects"
+
+    __table_args__ = (
+        UniqueConstraint("bucket", "object_key", name="uq_durable_storage_bucket_key"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    bucket = Column(String(120), nullable=False, index=True)
+    object_key = Column(String(500), nullable=False, index=True)
+    content_type = Column(String(120), default="application/octet-stream", nullable=False)
+    byte_size = Column(Integer, nullable=False)
+    sha256 = Column(String(64), nullable=False, index=True)
+    data_bytes = Column(LargeBinary, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class DistributedWsTicket(Base):
+    """Atomic cross-worker WebSocket ticket store (hashed ticket ID, single-use)."""
+    __tablename__ = "distributed_ws_tickets"
+
+    ticket_hash = Column(String(64), primary_key=True, index=True)
+    user_id = Column(Integer, nullable=False, index=True)
+    role = Column(String(32), nullable=False)
+    phone = Column(String(50), nullable=True)
+    hospital_id = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    expires_at = Column(DateTime, nullable=False, index=True)
+
+
+class DistributedRateLimit(Base):
+    """Cross-worker sliding-window security rate limiter backed by PostgreSQL."""
+    __tablename__ = "distributed_rate_limits"
+
+    __table_args__ = (
+        Index("idx_dist_rate_limit_lookup", "bucket_name", "client_key", "expires_at"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    bucket_name = Column(String(64), nullable=False, index=True)
+    client_key = Column(String(128), nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    expires_at = Column(DateTime, nullable=False, index=True)
+
+
+class DistributedCacheEntry(Base):
+    """Cross-worker shared JSON cache with TTL and deterministic invalidation."""
+    __tablename__ = "distributed_cache_entries"
+
+    cache_key = Column(String(255), primary_key=True, index=True)
+    value_json = Column(Text, nullable=False)
+    expires_at = Column(DateTime, nullable=False, index=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
 

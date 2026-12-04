@@ -51,3 +51,8 @@ scratch/
 
 *_backup_before_qarovia_rebrand/
 
+
+# Sensitive Local Backups & Patient Uploads
+backend/backups/
+backend/secure_backups/
+backend/uploads/medical_documents/

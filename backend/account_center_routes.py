@@ -55,20 +55,21 @@ TWOPLACES = Decimal("0.01")
 SUPPORTED_LANGUAGES = {"en", "te", "hi", "ta", "kn", "ml"}
 SUPPORTED_DOC_CATEGORIES = {"medical_report", "prescription", "lab_report", "scan", "consultation"}
 
-# Rate limiters for sensitive patient actions
-_PATIENT_SENSITIVE_HITS: Dict[str, List[float]] = {}
+# Cross-worker PostgreSQL rate limiters for sensitive patient actions
+from distributed_state import SharedRateLimitDict, record_and_check_rate_limit
+_PATIENT_SENSITIVE_HITS = SharedRateLimitDict("patient_sensitive")
 
 
 def check_patient_rate_limit(request: Request, action: str, user_id: int, max_per_min: int = 12):
     ip = request.client.host if (request and request.client) else "unknown"
     key = f"{action}:{user_id}:{ip}"
-    now = time.time()
-    hits = [t for t in _PATIENT_SENSITIVE_HITS.get(key, []) if now - t < 60.0]
-    if len(hits) >= max_per_min:
-        _PATIENT_SENSITIVE_HITS[key] = hits
-        raise HTTPException(status_code=429, detail="Too many requests. Please wait a minute before retrying.")
-    hits.append(now)
-    _PATIENT_SENSITIVE_HITS[key] = hits
+    record_and_check_rate_limit(
+        bucket_name="patient_sensitive",
+        client_key=key,
+        window_seconds=60,
+        max_requests=max_per_min,
+        error_detail="Too many requests. Please wait a minute before retrying.",
+    )
 
 
 def _dec(v) -> Decimal:
@@ -938,12 +939,21 @@ def build_account_center_router(
         content = await file.read()
         if not content or len(content) > MAX_DOCUMENT_SIZE:
             raise HTTPException(status_code=400, detail="File missing or exceeds maximum allowed size.")
-        validate_file_magic_bytes(content, {ext.lstrip(".")})
+        clean_ext = ext.lstrip(".")
+        validate_file_magic_bytes(content, {clean_ext})
 
         unique_name = f"vault_doc_{pid}_{secrets.token_hex(12)}{ext}"
+        detected_ct = file.content_type or mimetypes.guess_type(orig_name)[0] or "application/octet-stream"
+        from storage_service import BUCKET_MEDICAL_DOCS, compute_sha256_bytes, store_object
+        sha = compute_sha256_bytes(content)
+        store_object(BUCKET_MEDICAL_DOCS, unique_name, content, detected_ct, db=db)
+
         file_path = os.path.join(MEDICAL_DOCUMENTS_DIR, unique_name)
-        with open(file_path, "wb") as out_f:
-            out_f.write(content)
+        try:
+            with open(file_path, "wb") as out_f:
+                out_f.write(content)
+        except Exception:
+            pass
 
         parsed_date = None
         if record_date:
@@ -962,8 +972,11 @@ def build_account_center_router(
             record_date=parsed_date or _ist_today(),
             original_filename=orig_name,
             stored_filename=unique_name,
-            file_type=(file.content_type or mimetypes.guess_type(orig_name)[0] or "application/octet-stream"),
+            file_type=detected_ct,
             file_size=len(content),
+            storage_bucket=BUCKET_MEDICAL_DOCS,
+            storage_object_key=unique_name,
+            file_sha256=sha,
         )
         db.add(doc)
         db.commit()
@@ -1737,6 +1750,9 @@ def build_account_center_router(
 
         att_orig = None
         att_stored = None
+        att_bucket = None
+        att_key = None
+        att_sha = None
         if file and file.filename:
             ext = os.path.splitext(file.filename)[1].lower()
             if ext not in ALLOWED_DOCUMENT_EXTENSIONS:
@@ -1747,8 +1763,17 @@ def build_account_center_router(
             validate_file_magic_bytes(content, {ext.lstrip(".")})
             att_orig = file.filename
             att_stored = f"ticket_{pid}_{secrets.token_hex(10)}{ext}"
-            with open(os.path.join(MEDICAL_DOCUMENTS_DIR, att_stored), "wb") as f:
-                f.write(content)
+            from storage_service import BUCKET_MEDICAL_DOCS, compute_sha256_bytes, store_object
+            att_bucket = BUCKET_MEDICAL_DOCS
+            att_key = f"support_tickets/{att_stored}"
+            att_sha = compute_sha256_bytes(content)
+            att_ct = file.content_type or mimetypes.guess_type(att_orig)[0] or "application/octet-stream"
+            store_object(att_bucket, att_key, content, att_ct, db=db)
+            try:
+                with open(os.path.join(MEDICAL_DOCUMENTS_DIR, att_stored), "wb") as f:
+                    f.write(content)
+            except Exception:
+                pass
 
         t_num = f"QAR-SUP-{secrets.token_hex(3).upper()}"
         ticket = SupportTicket(
@@ -1760,6 +1785,9 @@ def build_account_center_router(
             related_token_id=related_token_id,
             attachment_filename=att_orig,
             attachment_stored_name=att_stored,
+            attachment_storage_bucket=att_bucket,
+            attachment_storage_key=att_key,
+            attachment_sha256=att_sha,
             status="OPEN",
             priority="normal",
         )
@@ -1811,6 +1839,7 @@ def build_account_center_router(
             "ticket": {
                 "id": t.id, "ticket_number": t.ticket_number, "category": t.category,
                 "subject": t.subject, "description": t.description, "status": t.status,
+                "has_attachment": bool(t.attachment_storage_key or t.attachment_stored_name),
                 "attachment_filename": t.attachment_filename,
                 "created_at": t.created_at.isoformat(),
             },
@@ -1819,6 +1848,45 @@ def build_account_center_router(
                 for m in msgs
             ],
         }
+
+    @router.get("/patient/support/tickets/{ticket_id}/attachment", tags=["Patient Account Center"])
+    def download_support_ticket_attachment(
+        ticket_id: int,
+        db: Session = Depends(get_db),
+        current_user: dict = Depends(require_role("patient")),
+    ):
+        from fastapi.responses import Response
+        from storage_service import BUCKET_MEDICAL_DOCS, fetch_object
+        pid = int(current_user["user_id"])
+        t = db.query(SupportTicket).filter(SupportTicket.id == ticket_id).first()
+        if not t:
+            raise HTTPException(status_code=404, detail="Support ticket not found.")
+        if int(t.patient_id) != pid:
+            raise HTTPException(status_code=403, detail="Unauthorized to access another patient's ticket attachment.")
+        if not t.attachment_storage_key and not t.attachment_stored_name:
+            raise HTTPException(status_code=404, detail="No attachment found on this ticket.")
+
+        bucket = t.attachment_storage_bucket or BUCKET_MEDICAL_DOCS
+        key = t.attachment_storage_key or (f"support_tickets/{t.attachment_stored_name}" if t.attachment_stored_name else "")
+        fetched = fetch_object(bucket, key, db=db, expected_sha256=t.attachment_sha256) if key else None
+        raw_bytes = fetched[0] if fetched else None
+        content_type = (fetched[1] if fetched else None) or mimetypes.guess_type(t.attachment_filename or "")[0] or "application/octet-stream"
+
+        if raw_bytes is None and t.attachment_stored_name:
+            local_path = os.path.abspath(os.path.join(MEDICAL_DOCUMENTS_DIR, os.path.basename(t.attachment_stored_name)))
+            if local_path.startswith(os.path.abspath(MEDICAL_DOCUMENTS_DIR)) and os.path.isfile(local_path):
+                with open(local_path, "rb") as f:
+                    raw_bytes = f.read()
+
+        if raw_bytes is None:
+            raise HTTPException(status_code=404, detail="Attachment file is missing from durable storage.")
+
+        safe_disp_name = (t.attachment_filename or t.attachment_stored_name or "attachment").replace('"', "_")
+        return Response(
+            content=raw_bytes,
+            media_type=content_type,
+            headers={"Content-Disposition": f'attachment; filename="{safe_disp_name}"'},
+        )
 
     @router.post("/patient/support/tickets/{ticket_id}/reply", tags=["Patient Account Center"])
     def reply_support_ticket(
