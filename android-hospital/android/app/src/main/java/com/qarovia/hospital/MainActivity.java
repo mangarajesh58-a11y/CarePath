@@ -21,6 +21,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -48,7 +49,27 @@ public class MainActivity extends BridgeActivity {
 
         createNotificationChannel();
         configureWebView();
+        registerBackNavigationHandler();
         requestEssentialPermissions();
+    }
+
+    private void registerBackNavigationHandler() {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (authPopupDialog != null && authPopupDialog.isShowing()) {
+                    dismissAuthPopup();
+                    return;
+                }
+                WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                if (webView != null && webView.canGoBack()) {
+                    webView.goBack();
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                }
+            }
+        });
     }
 
     private void createNotificationChannel() {
@@ -334,19 +355,5 @@ public class MainActivity extends BridgeActivity {
     public void onPause() {
         CookieManager.getInstance().flush();
         super.onPause();
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (authPopupDialog != null && authPopupDialog.isShowing()) {
-            dismissAuthPopup();
-            return;
-        }
-        WebView webView = getBridge().getWebView();
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            super.onBackPressed();
-        }
     }
 }

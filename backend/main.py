@@ -146,6 +146,31 @@ from models import (
     HospitalAnnouncement,
     ApiActivityLog,
     AdminSystemPreference,
+    DurableStorageObject,
+    DistributedWsTicket,
+    DistributedRateLimit,
+    DistributedCacheEntry,
+)
+from storage_service import (
+    BUCKET_MEDICAL_DOCS,
+    BUCKET_HOSPITAL_BACKUPS,
+    BUCKET_DOCTOR_PHOTOS,
+    BUCKET_HOSPITAL_MEDIA,
+    compute_sha256_bytes,
+    store_object,
+    fetch_object,
+    delete_object,
+)
+from distributed_state import (
+    issue_ws_ticket,
+    consume_ws_ticket,
+    SharedRateLimitDict,
+    record_and_check_rate_limit,
+    dist_cache_get,
+    dist_cache_set,
+    dist_cache_delete,
+    dist_cache_invalidate_prefix,
+    prune_expired_distributed_state,
 )
 from fee_service import (
     calculate_dynamic_fees,
@@ -169,6 +194,7 @@ from account_center_routes import (
 from unified_centers_routes import (
     build_unified_centers_router,
     check_hospital_perm,
+    has_hospital_perm,
     ADMIN_ROLE_DEFAULTS,
 )
 from fastapi.responses import FileResponse, Response, JSONResponse
@@ -216,7 +242,7 @@ CASHFREE_BASE_URL = (
 
 CASHFREE_API_VERSION = "2023-08-01"
 
-HOSPITAL_FRONTEND_URL = (os.getenv("HOSPITAL_FRONTEND_URL") or "https://hospital-ten.vercel.app").rstrip("/")
+HOSPITAL_FRONTEND_URL = (os.getenv("HOSPITAL_FRONTEND_URL") or "https://carepath-hospital-ten.vercel.app").rstrip("/")
 PATIENT_FRONTEND_URL = (os.getenv("PATIENT_FRONTEND_URL") or "https://carepath-patient-mx5v.vercel.app").rstrip("/")
 
 def create_cashfree_vendor(
@@ -323,38 +349,37 @@ if not JWT_SECRET_KEY or len(JWT_SECRET_KEY) < 32:
         "Set a strong JWT_SECRET_KEY in backend/.env before running Q-Arovia."
     )
 JWT_ALGORITHM = "HS256"
+JWT_ALLOWED_ALGORITHMS = [JWT_ALGORITHM]
+JWT_ISSUER = (os.getenv("JWT_ISSUER") or "q-arovia-api").strip()
+JWT_AUDIENCE = (os.getenv("JWT_AUDIENCE") or "q-arovia-clients").strip()
 JWT_ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", str(60 * 24 * 30)))  # 30-day persistent session (QA-AUTH-001)
 REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "30"))  # 30-day rotatable refresh token
 
-# In-Memory Security Rate Limiters & Magic-Byte Validators
-_LOGIN_ATTEMPTS = {}  # ip: [timestamps]
+# Cross-Worker PostgreSQL Security Rate Limiters & Magic-Byte Validators
+_LOGIN_ATTEMPTS = SharedRateLimitDict("login")
 _LOGIN_MAX_PER_MINUTE = 10
-_AI_RATE_LIMITS = {}  # ip: [timestamps]
+_AI_RATE_LIMITS = SharedRateLimitDict("ai")
 _AI_MAX_PER_MINUTE = 15
 
 def check_login_rate_limit(request: Request):
     client_ip = request.client.host if request.client else "unknown"
-    now = time.time()
-    timestamps = _LOGIN_ATTEMPTS.setdefault(client_ip, [])
-    _LOGIN_ATTEMPTS[client_ip] = [t for t in timestamps if now - t < 60]
-    if len(_LOGIN_ATTEMPTS[client_ip]) >= _LOGIN_MAX_PER_MINUTE:
-        raise HTTPException(
-            status_code=429,
-            detail="Too many login attempts. Please wait a minute before retrying.",
-        )
-    _LOGIN_ATTEMPTS[client_ip].append(now)
+    record_and_check_rate_limit(
+        bucket_name="login",
+        client_key=client_ip,
+        window_seconds=60,
+        max_requests=_LOGIN_MAX_PER_MINUTE,
+        error_detail="Too many login attempts. Please wait a minute before retrying.",
+    )
 
 def check_ai_rate_limit(request: Request):
     client_ip = request.client.host if request.client else "unknown"
-    now = time.time()
-    timestamps = _AI_RATE_LIMITS.setdefault(client_ip, [])
-    _AI_RATE_LIMITS[client_ip] = [t for t in timestamps if now - t < 60]
-    if len(_AI_RATE_LIMITS[client_ip]) >= _AI_MAX_PER_MINUTE:
-        raise HTTPException(
-            status_code=429,
-            detail="Too many AI requests. Please wait a minute before trying again.",
-        )
-    _AI_RATE_LIMITS[client_ip].append(now)
+    record_and_check_rate_limit(
+        bucket_name="ai",
+        client_key=client_ip,
+        window_seconds=60,
+        max_requests=_AI_MAX_PER_MINUTE,
+        error_detail="Too many AI requests. Please wait a minute before trying again.",
+    )
 
 def validate_file_magic_bytes(content: bytes, allowed_types: set):
     """Validates that raw file bytes match authentic format headers to prevent polyglot/disguised file execution."""
@@ -377,6 +402,132 @@ def validate_file_magic_bytes(content: bytes, allowed_types: set):
             detail="Security validation error: Uploaded file signature does not match allowed types (PDF, JPEG, PNG, WEBP).",
         )
 
+def verify_and_decode_jwt(raw_token: str) -> dict:
+    """Strictly validates JWT signature, algorithm allowlist, expiration, and optional issuer/audience claims."""
+    if not JWT_SECRET_KEY:
+        raise HTTPException(status_code=500, detail="JWT authentication is not configured.")
+    token_str = (raw_token or "").strip()
+    if not token_str or token_str in ("null", "undefined"):
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    try:
+        payload = jwt.decode(
+            token_str,
+            JWT_SECRET_KEY,
+            algorithms=JWT_ALLOWED_ALGORITHMS,
+            options={
+                "verify_signature": True,
+                "verify_exp": True,
+                "verify_nbf": True,
+                "verify_iss": False,
+                "verify_aud": False,
+            },
+        )
+    except (jwt.PyJWTError, ValueError, TypeError):
+        raise HTTPException(status_code=401, detail="Invalid or expired authentication token.")
+
+    if "iss" in payload and payload.get("iss") != JWT_ISSUER:
+        raise HTTPException(status_code=401, detail="Invalid authentication token issuer.")
+    if "aud" in payload:
+        aud_val = payload.get("aud")
+        if isinstance(aud_val, list):
+            if JWT_AUDIENCE not in aud_val:
+                raise HTTPException(status_code=401, detail="Invalid authentication token audience.")
+        elif aud_val != JWT_AUDIENCE:
+            raise HTTPException(status_code=401, detail="Invalid authentication token audience.")
+
+    user_id = payload.get("sub")
+    role = payload.get("role")
+    try:
+        uid_int = int(user_id)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid authentication token.")
+    if role not in ("patient", "hospital", "admin"):
+        raise HTTPException(status_code=401, detail="Invalid authentication token.")
+    return payload
+
+
+def _verify_active_actor_and_session(payload: dict) -> dict:
+    """Verifies session revocation (`sid`) and active database standing/role for persisted accounts."""
+    user_id = int(payload["sub"])
+    role = payload["role"]
+    sid = payload.get("sid")
+    staff_id = payload.get("staff_id")
+    staff_role = payload.get("staff_role")
+    admin_role = payload.get("admin_role")
+    permissions = payload.get("permissions")
+
+    resolved_email = payload.get("email")
+    db_session = SessionLocal()
+    try:
+        if sid is not None:
+            try:
+                sid_int = int(sid)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=401, detail="Invalid session reference.")
+            sess = db_session.query(UserSession).filter(UserSession.id == sid_int).first()
+            if not sess or sess.is_revoked or sess.user_id != user_id or sess.role != role:
+                raise HTTPException(status_code=401, detail="Session has been revoked or expired. Please log in again.")
+            if sess.expires_at and sess.expires_at < datetime.utcnow():
+                raise HTTPException(status_code=401, detail="Session has expired. Please log in again.")
+
+        if role == "patient":
+            pat = db_session.query(Patient).filter(Patient.id == user_id).first()
+            if pat:
+                if getattr(pat, "is_deleted", False):
+                    raise HTTPException(status_code=401, detail="Patient account has been deactivated.")
+                if str(getattr(pat, "account_status", "") or "").upper() in ("SUSPENDED", "ARCHIVED", "DEACTIVATED"):
+                    raise HTTPException(status_code=403, detail="Patient account is suspended or deactivated.")
+                if not resolved_email and getattr(pat, "email", None):
+                    resolved_email = pat.email
+        elif role == "hospital":
+            hosp = db_session.query(Hospital).filter(Hospital.id == user_id).first()
+            if hosp:
+                if getattr(hosp, "is_deleted", False):
+                    raise HTTPException(status_code=401, detail="Hospital account has been deactivated.")
+                if str(getattr(hosp, "approval_status", "") or "").upper() in ("SUSPENDED", "REJECTED"):
+                    raise HTTPException(status_code=403, detail="Hospital account is suspended or not approved.")
+                if not resolved_email and getattr(hosp, "email", None):
+                    resolved_email = hosp.email
+            if staff_id is not None:
+                try:
+                    staff_int = int(staff_id)
+                except (TypeError, ValueError):
+                    raise HTTPException(status_code=401, detail="Invalid staff token.")
+                staff = db_session.query(HospitalStaff).filter(HospitalStaff.id == staff_int).first()
+                if staff:
+                    if staff.hospital_id != user_id or not getattr(staff, "is_active", True):
+                        raise HTTPException(status_code=403, detail="Staff account is inactive or unauthorized.")
+                    staff_role = staff.role or staff_role
+                    if getattr(staff, "email", None):
+                        resolved_email = staff.email
+        elif role == "admin":
+            adm = db_session.query(Admin).filter(Admin.id == user_id).first()
+            if adm:
+                if getattr(adm, "is_deleted", False) or not getattr(adm, "is_active", True):
+                    raise HTTPException(status_code=403, detail="Admin account is inactive or suspended.")
+                if getattr(adm, "role", None) and not admin_role:
+                    admin_role = adm.role
+                if not resolved_email and getattr(adm, "email", None):
+                    resolved_email = adm.email
+    finally:
+        db_session.close()
+
+    actor = {
+        "user_id": user_id,
+        "role": role,
+        "sid": sid,
+        "staff_id": staff_id,
+        "staff_role": staff_role,
+        "admin_role": admin_role,
+        "permissions": permissions,
+    }
+    if resolved_email:
+        actor["email"] = resolved_email
+    if payload.get("name"):
+        actor["name"] = payload.get("name")
+    return actor
+
+
 def get_document_auth_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_security),
     token: Optional[str] = Query(None),
@@ -386,46 +537,16 @@ def get_document_auth_user(
         raw_token = credentials.credentials.strip()
     elif token:
         raw_token = token.strip()
-    
+
     if not raw_token or raw_token in ("null", "undefined", ""):
         raise HTTPException(
             status_code=401,
             detail="Authentication required: Please provide a valid authorization token to access medical documents."
         )
-    
-    try:
-        payload = jwt.decode(raw_token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
-        user_id = payload.get("sub")
-        role = payload.get("role")
-        if not user_id or role not in ("patient", "hospital", "admin"):
-            raise HTTPException(status_code=401, detail="Invalid authentication token.")
-        return {"user_id": int(user_id), "role": role}
-    except jwt.ExpiredSignatureError:
-        # Cross-role session self-healing for read-only medical document viewing
-        try:
-            unverified = jwt.decode(
-                raw_token,
-                options={"verify_signature": False, "verify_exp": False}
-            )
-            recovered = _resolve_user_from_unverified_claims(unverified.get("role"), unverified.get("sub"))
-            if recovered:
-                return recovered
-        except Exception:
-            pass
-        raise HTTPException(status_code=401, detail="Invalid or expired authentication token.")
-    except (jwt.PyJWTError, ValueError, TypeError):
-        # Cross-role session self-healing fallback across all roles
-        try:
-            unverified = jwt.decode(
-                raw_token,
-                options={"verify_signature": False, "verify_exp": False}
-            )
-            recovered = _resolve_user_from_unverified_claims(unverified.get("role"), unverified.get("sub"))
-            if recovered:
-                return recovered
-        except Exception:
-            pass
-        raise HTTPException(status_code=401, detail="Invalid or expired authentication token.")
+
+    payload = verify_and_decode_jwt(raw_token)
+    actor = _verify_active_actor_and_session(payload)
+    return {"user_id": actor["user_id"], "role": actor["role"], "staff_id": actor.get("staff_id"), "staff_role": actor.get("staff_role")}
 
 
 def create_access_token(user_id: int, role: str, extra_claims: Optional[dict] = None) -> str:
@@ -439,18 +560,21 @@ def create_access_token(user_id: int, role: str, extra_claims: Optional[dict] = 
     if role == "patient":
         expire_minutes = max(expire_minutes, 60 * 24 * 7)  # 7-day session for patients on web/mobile
 
-    expire = datetime.utcnow() + timedelta(
-        minutes=expire_minutes
-    )
+    now = datetime.utcnow()
+    expire = now + timedelta(minutes=expire_minutes)
 
     payload = {
         "sub": str(user_id),
         "role": role,
+        "iat": now,
         "exp": expire,
+        "jti": secrets.token_hex(12),
+        "iss": JWT_ISSUER,
+        "aud": JWT_AUDIENCE,
     }
     if extra_claims:
         for k, v in extra_claims.items():
-            if k not in ("sub", "role", "exp"):
+            if k not in ("sub", "role", "exp", "iat", "iss", "aud", "jti"):
                 payload[k] = v
 
     return jwt.encode(
@@ -460,56 +584,8 @@ def create_access_token(user_id: int, role: str, extra_claims: Optional[dict] = 
     )
 
 
-def _resolve_user_from_unverified_claims(u_role, u_id):
-    """Grace period and session self-healing fallback across all roles (patient, hospital, admin)."""
-    if not u_role or not u_id:
-        return None
-    db_session = SessionLocal()
-    try:
-        u_str = str(u_id).strip()
-        if u_role == "patient":
-            p = None
-            if u_str.isdigit() and len(u_str) <= 8:
-                p = db_session.query(Patient).filter(Patient.id == int(u_str)).first()
-            if not p:
-                clean_ph = normalize_phone_last10(u_str)
-                if clean_ph:
-                    p = db_session.query(Patient).filter(Patient.phone.ilike(f"%{clean_ph}%")).first()
-            if not p and "@" in u_str:
-                p = db_session.query(Patient).filter(Patient.email.ilike(u_str)).first()
-            if p:
-                return {"user_id": p.id, "role": "patient"}
-        elif u_role == "hospital":
-            h = None
-            if u_str.isdigit():
-                h = db_session.query(Hospital).filter(Hospital.id == int(u_str)).first()
-            if not h and "@" in u_str:
-                h = db_session.query(Hospital).filter(Hospital.email.ilike(u_str)).first()
-            if h:
-                return {"user_id": h.id, "role": "hospital"}
-        elif u_role == "admin":
-            adm = None
-            if u_str.isdigit():
-                adm = db_session.query(Admin).filter(Admin.id == int(u_str)).first()
-            if not adm and "@" in u_str:
-                adm = db_session.query(Admin).filter(Admin.email.ilike(u_str)).first()
-            if adm:
-                return {"user_id": adm.id, "role": "admin"}
-    except Exception:
-        pass
-    finally:
-        db_session.close()
-    return None
-
-
 def decode_access_token(token: str) -> dict:
-    if not JWT_SECRET_KEY:
-        raise HTTPException(status_code=500, detail="JWT not configured.")
-    return jwt.decode(
-        token.strip(),
-        JWT_SECRET_KEY,
-        algorithms=[JWT_ALGORITHM],
-    )
+    return verify_and_decode_jwt(token)
 
 
 def hash_refresh_token(token: str) -> str:
@@ -524,8 +600,7 @@ def create_user_session(
     request: Optional[Request] = None,
     extra_claims: Optional[dict] = None,
 ) -> tuple[str, str, UserSession]:
-    """Issues a new short-lived access token and rotatable refresh token with session tracking (QA-AUTH-001)."""
-    access_token = create_access_token(user_id=user_id, role=role, extra_claims=extra_claims)
+    """Issues a new short-lived access token (bound to sid) and rotatable refresh token (QA-AUTH-001)."""
     raw_refresh_token = secrets.token_urlsafe(48)
     token_hash = hash_refresh_token(raw_refresh_token)
 
@@ -545,6 +620,12 @@ def create_user_session(
         expires_at=expires_at,
     )
     db.add(session)
+    db.flush()
+
+    merged_claims = dict(extra_claims or {})
+    merged_claims["sid"] = session.id
+    access_token = create_access_token(user_id=user_id, role=role, extra_claims=merged_claims)
+
     db.commit()
     db.refresh(session)
     return access_token, raw_refresh_token, session
@@ -555,7 +636,7 @@ def rotate_user_session(
     raw_refresh_token: str,
     request: Optional[Request] = None,
 ) -> tuple[str, str]:
-    """Validates refresh token, detects token reuse/theft, invalidates current token, and issues fresh pair."""
+    """Validates refresh token strictly, detects token reuse/theft immediately, invalidates current token, and issues fresh pair."""
     token_hash = hash_refresh_token(raw_refresh_token.strip())
     session = (
         db.query(UserSession)
@@ -566,26 +647,8 @@ def rotate_user_session(
     if not session:
         raise HTTPException(status_code=401, detail="Invalid refresh token.")
 
-    # REUSE DETECTION: If this refresh token was already revoked, check concurrency grace window
+    # REUSE DETECTION: If this refresh token was already revoked, immediately revoke ALL sessions for this user
     if session.is_revoked:
-        now = datetime.utcnow()
-        # 60-second concurrency grace window for racing network requests from same client
-        if session.last_active and (now - session.last_active) < timedelta(seconds=60):
-            active_session = (
-                db.query(UserSession)
-                .filter(
-                    UserSession.user_id == session.user_id,
-                    UserSession.role == session.role,
-                    UserSession.is_revoked == False,
-                    UserSession.expires_at > now,
-                )
-                .order_by(UserSession.id.desc())
-                .first()
-            )
-            if active_session:
-                new_access = create_access_token(user_id=active_session.user_id, role=active_session.role)
-                return new_access, raw_refresh_token
-
         db.query(UserSession).filter(
             UserSession.user_id == session.user_id,
             UserSession.role == session.role,
@@ -609,7 +672,7 @@ def rotate_user_session(
     session.is_revoked = True
     session.last_active = datetime.utcnow()
 
-    # Issue a fresh pair
+    # Issue a fresh pair bound to the newly created session ID
     new_access, new_refresh, new_session = create_user_session(
         db=db,
         user_id=session.user_id,
@@ -662,30 +725,17 @@ def get_optional_user(
             detail="Authentication required: Please log in."
         )
     try:
-        payload = jwt.decode(
-            token,
-            JWT_SECRET_KEY,
-            algorithms=[JWT_ALGORITHM],
-        )
-        user_id = payload.get("sub")
-        role = payload.get("role")
-        if user_id and role in ("patient", "hospital", "admin"):
-            return {
-                "user_id": int(user_id),
-                "role": role,
-                "email": payload.get("email"),
-                "name": payload.get("name"),
-            }
-    except Exception:
-        pass
-    return None
+        payload = verify_and_decode_jwt(token)
+        return _verify_active_actor_and_session(payload)
+    except HTTPException:
+        return None
 
 
 def get_optional_auth_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_security),
     token: Optional[str] = Query(None),
 ) -> Optional[dict]:
-    """Resolves optional user from Bearer header credentials or token query param."""
+    """Resolves optional user strictly from Bearer header credentials or token query param."""
     raw_token = None
     if credentials and getattr(credentials, "credentials", None):
         raw_token = credentials.credentials.strip()
@@ -694,19 +744,10 @@ def get_optional_auth_user(
     if not raw_token or not JWT_SECRET_KEY:
         return None
     try:
-        payload = jwt.decode(raw_token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
-        user_id = payload.get("sub")
-        role = payload.get("role")
-        if user_id and role in ("patient", "hospital", "admin"):
-            return {
-                "user_id": int(user_id),
-                "role": role,
-                "email": payload.get("email"),
-                "name": payload.get("name"),
-            }
-    except Exception:
-        pass
-    return None
+        payload = verify_and_decode_jwt(raw_token)
+        return _verify_active_actor_and_session(payload)
+    except HTTPException:
+        return None
 
 
 def normalize_phone_last10(phone: Optional[str]) -> str:
@@ -749,65 +790,8 @@ def get_current_user(
             detail="Authentication required."
         )
 
-    token = credentials.credentials.strip()
-
-    try:
-        payload = jwt.decode(
-            token,
-            JWT_SECRET_KEY,
-            algorithms=[JWT_ALGORITHM],
-        )
-
-        user_id = payload.get("sub")
-        role = payload.get("role")
-
-        if not user_id or role not in ("patient", "hospital", "admin"):
-            raise HTTPException(
-                status_code=401,
-                detail="Invalid authentication token."
-            )
-
-        return {
-            "user_id": int(user_id),
-            "role": role,
-            "staff_id": payload.get("staff_id"),
-            "staff_role": payload.get("staff_role"),
-            "admin_role": payload.get("admin_role"),
-            "permissions": payload.get("permissions"),
-        }
-
-    except jwt.ExpiredSignatureError:
-        # Cross-role session self-healing grace period for web and mobile apps
-        try:
-            unverified = jwt.decode(
-                token,
-                options={"verify_signature": False, "verify_exp": False}
-            )
-            recovered = _resolve_user_from_unverified_claims(unverified.get("role"), unverified.get("sub"))
-            if recovered:
-                return recovered
-        except Exception:
-            pass
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid or expired authentication token."
-        )
-    except (jwt.PyJWTError, ValueError, TypeError):
-        # Cross-role session self-healing fallback for web and mobile apps
-        try:
-            unverified = jwt.decode(
-                token,
-                options={"verify_signature": False, "verify_exp": False}
-            )
-            recovered = _resolve_user_from_unverified_claims(unverified.get("role"), unverified.get("sub"))
-            if recovered:
-                return recovered
-        except Exception:
-            pass
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid or expired authentication token."
-        )
+    payload = verify_and_decode_jwt(credentials.credentials.strip())
+    return _verify_active_actor_and_session(payload)
 
 
 def require_role(required_role: str):
@@ -1001,9 +985,19 @@ if (
 # FASTAPI
 # ============================================================
 
+_IS_PROD_RUNTIME = (
+    (os.getenv("RENDER") or "").strip().lower() in ("true", "1", "yes")
+    or (os.getenv("ENVIRONMENT") or "").strip().lower() in ("production", "prod")
+    or (os.getenv("DISABLE_DOCS") or "").strip().lower() in ("true", "1", "yes")
+)
+_ENABLE_API_DOCS = (os.getenv("ENABLE_DOCS") or "").strip().lower() in ("true", "1", "yes") or (not _IS_PROD_RUNTIME)
+
 app = FastAPI(
     title="Q-Arovia API",
     version="11.0.0",
+    docs_url="/docs" if _ENABLE_API_DOCS else None,
+    redoc_url="/redoc" if _ENABLE_API_DOCS else None,
+    openapi_url="/openapi.json" if _ENABLE_API_DOCS else None,
 )
 # Keep hospital certificates in a private folder.
 # Do not expose certificates through a public static URL.
@@ -1064,9 +1058,44 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+_ACTIVITY_LOG_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="activity-log")
+
+
+def _persist_api_activity_log_sync(
+    actor_role: Optional[str],
+    actor_id: Optional[int],
+    method: str,
+    path: str,
+    status_code: int,
+    ip_address: str,
+    duration_ms: float,
+) -> None:
+    s_log = SessionLocal()
+    try:
+        s_log.add(
+            ApiActivityLog(
+                actor_role=actor_role,
+                actor_id=actor_id,
+                method=method,
+                path=path,
+                status_code=status_code,
+                ip_address=ip_address,
+                duration_ms=duration_ms,
+            )
+        )
+        s_log.commit()
+    except Exception:
+        try:
+            s_log.rollback()
+        except Exception:
+            pass
+    finally:
+        s_log.close()
+
+
 @app.middleware("http")
 async def add_security_headers_middleware(request: Request, call_next):
-    """Applies defensive HTTP security headers and logs mutating API activity (QA-SEC-005)."""
+    """Applies defensive HTTP security headers and asynchronously logs mutating API activity (QA-SEC-005)."""
     started = time.perf_counter()
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -1085,27 +1114,21 @@ async def add_security_headers_middleware(request: Request, call_next):
             auth_h = request.headers.get("authorization") or ""
             if auth_h.lower().startswith("bearer ") and JWT_SECRET_KEY:
                 raw_t = auth_h.split(" ", 1)[1].strip()
-                dec = jwt.decode(raw_t, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
+                dec = verify_and_decode_jwt(raw_t)
                 actor_role = dec.get("role")
                 sub = dec.get("sub")
                 actor_id = int(sub) if sub and str(sub).isdigit() else None
             dur_ms = round((time.perf_counter() - started) * 1000.0, 2)
-            s_log = SessionLocal()
-            try:
-                s_log.add(
-                    ApiActivityLog(
-                        actor_role=actor_role,
-                        actor_id=actor_id,
-                        method=request.method[:16],
-                        path=req_path[:255],
-                        status_code=int(response.status_code),
-                        ip_address=(request.client.host if request.client else "unknown")[:64],
-                        duration_ms=dur_ms,
-                    )
-                )
-                s_log.commit()
-            finally:
-                s_log.close()
+            _ACTIVITY_LOG_EXECUTOR.submit(
+                _persist_api_activity_log_sync,
+                actor_role,
+                actor_id,
+                request.method[:16],
+                req_path[:255],
+                int(response.status_code),
+                (request.client.host if request.client else "unknown")[:64],
+                dur_ms,
+            )
         except Exception:
             pass
     return response
@@ -4075,80 +4098,40 @@ async def refresh_session_token(
     data: Optional[RefreshTokenRequest] = None,
     db: Session = Depends(get_db),
 ):
-    """Rotates refresh token and issues a new access token (QA-AUTH-001)."""
+    """Rotates refresh token strictly and issues a new access token (QA-AUTH-001)."""
     token = None
-    access_token_fallback = None
-    if data:
-        if data.refresh_token:
-            token = data.refresh_token.strip()
-        if data.access_token:
-            access_token_fallback = data.access_token.strip()
-    if not token or not access_token_fallback:
+    if data and data.refresh_token:
+        token = data.refresh_token.strip()
+    if not token:
         try:
             body = await request.json()
-            if isinstance(body, dict):
-                if not token and body.get("refresh_token"):
-                    token = str(body["refresh_token"]).strip()
-                if not access_token_fallback and body.get("access_token"):
-                    access_token_fallback = str(body["access_token"]).strip()
+            if isinstance(body, dict) and body.get("refresh_token"):
+                token = str(body["refresh_token"]).strip()
         except Exception:
             pass
     if not token and request.cookies.get("refresh_token"):
         token = request.cookies.get("refresh_token")
 
-    if token:
-        try:
-            new_access, new_refresh = rotate_user_session(db, token, request)
-            response = JSONResponse(content={
-                "success": True,
-                "access_token": new_access,
-                "refresh_token": new_refresh,
-                "token_type": "bearer",
-                "expires_in": 7 * 86400,
-            })
-            response.set_cookie(
-                key="refresh_token",
-                value=new_refresh,
-                httponly=True,
-                secure=True,
-                samesite="lax",
-                max_age=REFRESH_TOKEN_EXPIRE_DAYS * 86400,
-            )
-            return response
-        except HTTPException:
-            if not access_token_fallback:
-                raise
+    if not token:
+        raise HTTPException(status_code=401, detail="Missing or invalid refresh token.")
 
-    # Fallback: if client has an access token claim corresponding to a valid user in DB across any role
-    if access_token_fallback:
-        try:
-            unverified = jwt.decode(
-                access_token_fallback,
-                options={"verify_signature": False, "verify_exp": False}
-            )
-            recovered = _resolve_user_from_unverified_claims(unverified.get("role"), unverified.get("sub"))
-            if recovered:
-                new_acc, new_ref, _ = create_user_session(db, recovered["user_id"], recovered["role"], request)
-                response = JSONResponse(content={
-                    "success": True,
-                    "access_token": new_acc,
-                    "refresh_token": new_ref,
-                    "token_type": "bearer",
-                    "expires_in": 30 * 86400,
-                })
-                response.set_cookie(
-                    key="refresh_token",
-                    value=new_ref,
-                    httponly=True,
-                    secure=True,
-                    samesite="lax",
-                    max_age=REFRESH_TOKEN_EXPIRE_DAYS * 86400,
-                )
-                return response
-        except Exception:
-            pass
-
-    raise HTTPException(status_code=400, detail="Missing or invalid refresh token.")
+    new_access, new_refresh = rotate_user_session(db, token, request)
+    response = JSONResponse(content={
+        "success": True,
+        "access_token": new_access,
+        "refresh_token": new_refresh,
+        "token_type": "bearer",
+        "expires_in": 7 * 86400,
+    })
+    response.set_cookie(
+        key="refresh_token",
+        value=new_refresh,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        max_age=REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+    )
+    return response
 
 
 @app.post("/auth/logout")
@@ -4695,7 +4678,7 @@ def resolve_hospital_coordinates(hospital):
             return c_lat, c_lng
     return (str(lat).strip() if lat else None), (str(lng).strip() if lng else None)
 
-def hospital_to_dict(hospital):
+def hospital_to_dict(hospital, include_finance: bool = True):
 
 
     return {
@@ -4739,7 +4722,7 @@ def hospital_to_dict(hospital):
         "longitude": resolve_hospital_coordinates(hospital)[1],
 
         "payment_account_status": (
-            hospital.payment_account_status
+            hospital.payment_account_status if include_finance else None
         ),
         "opening_time": hospital.opening_time or "09:00",
         "closing_time": hospital.closing_time or "21:00",
@@ -4765,12 +4748,12 @@ def hospital_to_dict(hospital):
         "certificate_verification_status": (
             hospital.certificate_verification_status or "PENDING"
         ),
-        "payment_account_name": getattr(hospital, "payment_account_name", None),
-        "payment_account_number": getattr(hospital, "payment_account_number", None),
-        "payment_ifsc": getattr(hospital, "payment_ifsc", None),
-        "payment_upi": getattr(hospital, "payment_upi", None),
-        "razorpay_account_id": getattr(hospital, "razorpay_account_id", None),
-        "cashfree_vendor_id": getattr(hospital, "cashfree_vendor_id", None),
+        "payment_account_name": getattr(hospital, "payment_account_name", None) if include_finance else None,
+        "payment_account_number": getattr(hospital, "payment_account_number", None) if include_finance else None,
+        "payment_ifsc": getattr(hospital, "payment_ifsc", None) if include_finance else None,
+        "payment_upi": getattr(hospital, "payment_upi", None) if include_finance else None,
+        "razorpay_account_id": getattr(hospital, "razorpay_account_id", None) if include_finance else None,
+        "cashfree_vendor_id": getattr(hospital, "cashfree_vendor_id", None) if include_finance else None,
         "is_deleted": bool(getattr(hospital, "is_deleted", False)),
         "deleted_at": (
             hospital.deleted_at.isoformat()
@@ -6763,13 +6746,15 @@ async def register_hospital(
     if photo_filename and photo_base64_str:
         try:
             final_filename = f"hospital_{hospital.id}_{uuid.uuid4().hex}{photo_ext}"
+            photo_bytes = base64.b64decode(photo_base64_str)
+            store_object(BUCKET_HOSPITAL_MEDIA, f"photos/{final_filename}", photo_bytes, "image/jpeg", db=db)
             old_p = os.path.join(HOSPITAL_PHOTO_DIR, photo_filename)
             new_p = os.path.join(HOSPITAL_PHOTO_DIR, final_filename)
             if os.path.exists(old_p):
                 os.rename(old_p, new_p)
             else:
                 with open(new_p, "wb") as f:
-                    f.write(base64.b64decode(photo_base64_str))
+                    f.write(photo_bytes)
             hospital.image_url = f"/hospital-photos/{final_filename}"
             db.commit()
             db.refresh(hospital)
@@ -6989,9 +6974,13 @@ async def upload_hospital_photo(
 
     extension = ALLOWED_HOSPITAL_PHOTO_TYPES[content_type]
     filename = f"hospital_{hospital_id}_{uuid.uuid4().hex}{extension}"
+    store_object(BUCKET_HOSPITAL_MEDIA, f"photos/{filename}", content, content_type, db=db)
     destination = os.path.join(HOSPITAL_PHOTO_DIR, filename)
-    with open(destination, "wb") as output_file:
-        output_file.write(content)
+    try:
+        with open(destination, "wb") as output_file:
+            output_file.write(content)
+    except Exception:
+        pass
 
     old_url = hospital.image_url
     hospital.image_url = f"/hospital-photos/{filename}"
@@ -7002,12 +6991,17 @@ async def upload_hospital_photo(
     # Remove the previous uploaded photo after the new photo is saved.
     if old_url and old_url.startswith("/hospital-photos/"):
         old_name = os.path.basename(old_url)
-        old_path = os.path.join(HOSPITAL_PHOTO_DIR, old_name)
-        if os.path.isfile(old_path) and old_name != filename:
+        if old_name != filename:
             try:
-                os.remove(old_path)
-            except OSError:
+                delete_object(BUCKET_HOSPITAL_MEDIA, f"photos/{old_name}", db=db)
+            except Exception:
                 pass
+            old_path = os.path.join(HOSPITAL_PHOTO_DIR, old_name)
+            if os.path.isfile(old_path):
+                try:
+                    os.remove(old_path)
+                except OSError:
+                    pass
 
     return {
         "success": True,
@@ -7018,13 +7012,26 @@ async def upload_hospital_photo(
 
 @app.get("/hospital-photos/{filename}")
 def get_hospital_photo(filename: str, db: Session = Depends(get_db)):
-    """Serve hospital photos from disk cache, database base64, or modern SVG placeholder."""
+    """Serve hospital photos from durable object storage, disk cache, database base64, or SVG placeholder."""
     safe_name = os.path.basename(filename)
     file_path = os.path.join(HOSPITAL_PHOTO_DIR, safe_name)
 
-    # 1. Check local disk
+    fetched = fetch_object(BUCKET_HOSPITAL_MEDIA, f"photos/{safe_name}", db=db)
+    if fetched:
+        raw_bytes, stored_ct, _ = fetched
+        media_type = mimetypes.guess_type(safe_name)[0] or stored_ct or "image/jpeg"
+        return Response(content=raw_bytes, media_type=media_type)
+
+    # 1. Check local disk and backfill durably if found
     if os.path.isfile(file_path):
         media_type = mimetypes.guess_type(file_path)[0] or "image/jpeg"
+        try:
+            with open(file_path, "rb") as rf:
+                disk_bytes = rf.read()
+            if disk_bytes:
+                store_object(BUCKET_HOSPITAL_MEDIA, f"photos/{safe_name}", disk_bytes, media_type, db=db)
+        except Exception:
+            pass
         return FileResponse(file_path, media_type=media_type)
 
     # 2. Check persistent database photo_base64
@@ -7073,24 +7080,18 @@ def get_hospital_photo(filename: str, db: Session = Depends(get_db)):
 
 
 # ============================================================
-# PUBLIC HOSPITALS DIRECTORY (HIGH-SPEED IN-MEMORY CACHED)
+# PUBLIC HOSPITALS DIRECTORY (CROSS-WORKER POSTGRESQL CACHE)
 # ============================================================
-_PUBLIC_HOSPITALS_CACHE = {}
 _PUBLIC_HOSPITALS_CACHE_TTL = 60.0
 
 def get_cached_public_hospitals():
-    item = _PUBLIC_HOSPITALS_CACHE.get("all")
-    if item:
-        ts, data = item
-        if (time.time() - ts) < _PUBLIC_HOSPITALS_CACHE_TTL:
-            return data
-    return None
+    return dist_cache_get("public_hospitals:all")
 
 def set_cached_public_hospitals(data):
-    _PUBLIC_HOSPITALS_CACHE["all"] = (time.time(), data)
+    dist_cache_set("public_hospitals:all", data, ttl_seconds=_PUBLIC_HOSPITALS_CACHE_TTL)
 
 def invalidate_public_hospitals_cache():
-    _PUBLIC_HOSPITALS_CACHE.clear()
+    dist_cache_delete("public_hospitals:all")
 
 
 @app.get("/hospitals")
@@ -7135,27 +7136,21 @@ def get_hospitals(
 # ============================================================
 
 # ============================================================
-# HIGH-SPEED IN-MEMORY HOSPITAL CACHE
+# HIGH-SPEED CROSS-WORKER HOSPITAL CACHE
 # ============================================================
-_HOSPITAL_CACHE = {}
 _HOSPITAL_CACHE_TTL = 60.0
 
 def get_cached_hospital(hosp_id: int):
-    item = _HOSPITAL_CACHE.get(hosp_id)
-    if item:
-        ts, data = item
-        if (time.time() - ts) < _HOSPITAL_CACHE_TTL:
-            return data
-    return None
+    return dist_cache_get(f"hospital:{int(hosp_id)}")
 
 def set_cached_hospital(hosp_id: int, data):
-    _HOSPITAL_CACHE[hosp_id] = (time.time(), data)
+    dist_cache_set(f"hospital:{int(hosp_id)}", data, ttl_seconds=_HOSPITAL_CACHE_TTL)
 
 def invalidate_hospital_cache(hosp_id: Optional[int] = None):
     if hosp_id is not None:
-        _HOSPITAL_CACHE.pop(hosp_id, None)
+        dist_cache_delete(f"hospital:{int(hosp_id)}")
     else:
-        _HOSPITAL_CACHE.clear()
+        dist_cache_invalidate_prefix("hospital:")
     invalidate_public_hospitals_cache()
 
 @app.get("/hospitals/me")
@@ -7168,7 +7163,8 @@ def get_my_hospital_profile(
     hospital = db.query(Hospital).filter(Hospital.id == hospital_id).first()
     if not hospital or getattr(hospital, "is_deleted", False):
         raise HTTPException(status_code=404, detail="Hospital account not found or has been deactivated.")
-    return hospital_to_dict(hospital)
+    can_finance = has_hospital_perm(current_user, "finance") if current_user.get("staff_id") else True
+    return hospital_to_dict(hospital, include_finance=can_finance)
 
 @app.get("/hospitals/{hospital_id}")
 def get_hospital(
@@ -7614,24 +7610,18 @@ def get_departments(
 
 
 # ============================================================
-# HIGH-SPEED IN-MEMORY DOCTOR CACHE (sub-10ms response time)
+# HIGH-SPEED CROSS-WORKER DOCTOR CACHE
 # ============================================================
-_DOCTOR_CACHE = {}
 _DOCTOR_CACHE_TTL = 60.0  # Cache for 60 seconds
 
 def get_cached_doctors(cache_key: str):
-    item = _DOCTOR_CACHE.get(cache_key)
-    if item:
-        ts, data = item
-        if (time.time() - ts) < _DOCTOR_CACHE_TTL:
-            return data
-    return None
+    return dist_cache_get(f"doctors:{cache_key}")
 
 def set_cached_doctors(cache_key: str, data):
-    _DOCTOR_CACHE[cache_key] = (time.time(), data)
+    dist_cache_set(f"doctors:{cache_key}", data, ttl_seconds=_DOCTOR_CACHE_TTL)
 
 def invalidate_doctor_cache():
-    _DOCTOR_CACHE.clear()
+    dist_cache_invalidate_prefix("doctors:")
 
 # ============================================================
 # GET DOCTORS (CACHED & FAST)
@@ -10027,13 +10017,20 @@ async def upload_token_documents(
         validate_file_magic_bytes(content, {clean_ext})
 
         unique_name = f"med_doc_{token.id}_{secrets.token_hex(12)}{ext}"
-        file_path = os.path.join(MEDICAL_DOCUMENTS_DIR, unique_name)
+        detected_ct = content_type or (mimetypes.guess_type(orig_name)[0] or "application/octet-stream")
+        sha = compute_sha256_bytes(content)
 
+        try:
+            store_object(BUCKET_MEDICAL_DOCS, unique_name, content, detected_ct, db=db)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Failed to store document: {str(e)}")
+
+        file_path = os.path.join(MEDICAL_DOCUMENTS_DIR, unique_name)
         try:
             with open(file_path, "wb") as out_f:
                 out_f.write(content)
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Failed to store document: {str(e)}")
+        except Exception:
+            pass
 
         resolved_patient_id = token.patient_id or (auth_user_id if role == "patient" else None)
 
@@ -10043,8 +10040,11 @@ async def upload_token_documents(
             hospital_id=token.hospital_id,
             original_filename=orig_name,
             stored_filename=unique_name,
-            file_type=content_type or (mimetypes.guess_type(orig_name)[0] or "application/octet-stream"),
+            file_type=detected_ct,
             file_size=len(content),
+            storage_bucket=BUCKET_MEDICAL_DOCS,
+            storage_object_key=unique_name,
+            file_sha256=sha,
             created_at=datetime.utcnow()
         )
         db.add(doc)
@@ -10216,11 +10216,41 @@ def get_medical_document_file(
         raise HTTPException(status_code=403, detail="Unauthorized access.")
 
     safe_filename = os.path.basename(doc.stored_filename)
+    disposition = "inline" if preview else "attachment"
+    safe_disp_name = (doc.original_filename or safe_filename or "document").replace('"', "_")
+
+    bucket = doc.storage_bucket or BUCKET_MEDICAL_DOCS
+    obj_key = doc.storage_object_key or safe_filename
+    try:
+        fetched = fetch_object(bucket, obj_key, db=db, expected_sha256=doc.file_sha256)
+    except ValueError as integrity_err:
+        raise HTTPException(status_code=500, detail=str(integrity_err))
+
+    if fetched:
+        raw_bytes, stored_ct, _ = fetched
+        return Response(
+            content=raw_bytes,
+            media_type=doc.file_type or stored_ct or "application/octet-stream",
+            headers={"Content-Disposition": f'{disposition}; filename="{safe_disp_name}"'},
+        )
+
     file_path = os.path.abspath(os.path.join(MEDICAL_DOCUMENTS_DIR, safe_filename))
     if not file_path.startswith(os.path.abspath(MEDICAL_DOCUMENTS_DIR)) or not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="Physical document file missing from storage.")
 
-    disposition = "inline" if preview else "attachment"
+    # Opportunistic durable backfill on read
+    try:
+        with open(file_path, "rb") as disk_f:
+            disk_bytes = disk_f.read()
+        if disk_bytes:
+            res = store_object(bucket, obj_key, disk_bytes, doc.file_type or "application/octet-stream", db=db)
+            doc.storage_bucket = bucket
+            doc.storage_object_key = obj_key
+            doc.file_sha256 = res["sha256"]
+            db.commit()
+    except Exception:
+        pass
+
     return FileResponse(
         path=file_path,
         media_type=doc.file_type or "application/octet-stream",
@@ -10269,6 +10299,15 @@ def delete_medical_document(
         raise HTTPException(status_code=403, detail="Unauthorized.")
 
     safe_filename = os.path.basename(doc.stored_filename)
+    try:
+        delete_object(
+            bucket=doc.storage_bucket or BUCKET_MEDICAL_DOCS,
+            object_key=doc.storage_object_key or safe_filename,
+            db=db,
+        )
+    except Exception as e:
+        logging.warning("Notice: could not delete durable storage object: %s", e)
+
     file_path = os.path.abspath(os.path.join(MEDICAL_DOCUMENTS_DIR, safe_filename))
     if file_path.startswith(os.path.abspath(MEDICAL_DOCUMENTS_DIR)) and os.path.exists(file_path):
         try:
@@ -12280,25 +12319,19 @@ def admin_login(
     }
 
 # ============================================================
-# ADMIN - ALL HOSPITALS (CACHED)
+# ADMIN - ALL HOSPITALS (CROSS-WORKER POSTGRESQL CACHE)
 # ============================================================
 
-_ADMIN_HOSPITALS_CACHE = {}
 _ADMIN_HOSPITALS_CACHE_TTL = 60.0
 
 def get_cached_admin_hospitals():
-    item = _ADMIN_HOSPITALS_CACHE.get("all")
-    if item:
-        ts, data = item
-        if (time.time() - ts) < _ADMIN_HOSPITALS_CACHE_TTL:
-            return data
-    return None
+    return dist_cache_get("admin_hospitals:all")
 
 def set_cached_admin_hospitals(data):
-    _ADMIN_HOSPITALS_CACHE["all"] = (time.time(), data)
+    dist_cache_set("admin_hospitals:all", data, ttl_seconds=_ADMIN_HOSPITALS_CACHE_TTL)
 
 def invalidate_admin_hospitals_cache():
-    _ADMIN_HOSPITALS_CACHE.clear()
+    dist_cache_delete("admin_hospitals:all")
 
 @app.get("/admin/hospitals")
 def admin_get_hospitals(
@@ -12610,7 +12643,16 @@ def get_hospital_certificate(
             detail="Hospital not found",
         )
 
-    # 1. Try local disk
+    # 0. Try durable object storage
+    if hospital.license_certificate:
+        cert_key = f"certificates/{os.path.basename(hospital.license_certificate)}"
+        fetched_cert = fetch_object(BUCKET_HOSPITAL_MEDIA, cert_key, db=db)
+        if fetched_cert:
+            cert_bytes, stored_ct, _ = fetched_cert
+            media_type = hospital.certificate_content_type or stored_ct or "application/pdf"
+            return Response(content=cert_bytes, media_type=media_type, headers={"Content-Disposition": "inline"})
+
+    # 1. Try local disk and backfill durably
     if hospital.license_certificate:
         certificate_path = os.path.join(
             os.path.dirname(__file__),
@@ -12627,6 +12669,13 @@ def get_hospital_certificate(
             }
             extension = os.path.splitext(certificate_path)[1].lower()
             media_type = allowed_types.get(extension, "application/pdf")
+            try:
+                with open(certificate_path, "rb") as rf:
+                    disk_bytes = rf.read()
+                if disk_bytes:
+                    store_object(BUCKET_HOSPITAL_MEDIA, f"certificates/{os.path.basename(hospital.license_certificate)}", disk_bytes, media_type, db=db)
+            except Exception:
+                pass
             return FileResponse(
                 path=certificate_path,
                 media_type=media_type,
@@ -13102,7 +13151,7 @@ def delete_hospital(
     current_user: dict = Depends(require_role("admin")),
 ):
     from backup_service import execute_secure_hospital_deletion
-    admin_email = current_user.get("email", "admin")
+    admin_email = current_user.get("email") or "admin"
     result = execute_secure_hospital_deletion(db, hospital_id, admin_email, reason)
     if not result.get("success"):
         raise HTTPException(
@@ -13201,10 +13250,12 @@ def get_admin_hospital_backup_detail(
 def _load_backup_json(backup) -> dict:
     if backup.is_purged:
         raise HTTPException(status_code=400, detail="Backup archive has been purged.")
-    if not backup.file_path or not os.path.isfile(backup.file_path):
-        raise HTTPException(status_code=404, detail="Backup file not found on disk.")
-    with open(backup.file_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+    from backup_service import load_backup_bytes
+    with SessionLocal() as bkp_db:
+        raw_bytes = load_backup_bytes(bkp_db, backup)
+    if not raw_bytes:
+        raise HTTPException(status_code=404, detail="Backup file not found in durable storage.")
+    return json.loads(raw_bytes.decode("utf-8"))
 
 
 @app.get("/admin/hospital-backups/{backup_id}/doctors")
@@ -13265,13 +13316,18 @@ def download_admin_hospital_backup(
         raise HTTPException(status_code=404, detail="Backup record not found.")
     if backup.is_purged:
         raise HTTPException(status_code=400, detail="Cannot download: Backup archive was purged.")
-    if not backup.file_path or not os.path.isfile(backup.file_path):
+    from backup_service import load_backup_bytes
+    try:
+        raw_bytes = load_backup_bytes(db, backup)
+    except ValueError as integrity_err:
+        raise HTTPException(status_code=500, detail=str(integrity_err))
+    if not raw_bytes:
         raise HTTPException(status_code=404, detail="Backup file is missing from secure storage.")
 
-    return FileResponse(
-        backup.file_path,
+    return Response(
+        content=raw_bytes,
         media_type="application/json",
-        filename=f"{backup.backup_id}.json",
+        headers={"Content-Disposition": f'attachment; filename="{backup.backup_id}.json"'},
     )
 
 
@@ -13283,7 +13339,7 @@ def restore_admin_hospital_backup(
 ):
     """Restores an archived hospital from its backup in unpublished status pending reapproval."""
     from backup_service import restore_hospital_from_backup
-    admin_email = current_user.get("email", "admin")
+    admin_email = current_user.get("email") or "admin"
     result = restore_hospital_from_backup(db, backup_id, admin_email)
     if not result.get("success"):
         raise HTTPException(status_code=result.get("status_code", 400), detail=result.get("message"))
@@ -13306,7 +13362,7 @@ def purge_admin_hospital_backup(
     if not confirm:
         raise HTTPException(status_code=400, detail="Explicit confirmation (confirm=true) is required for permanent deletion.")
     from backup_service import permanently_delete_backup
-    admin_email = current_user.get("email", "admin")
+    admin_email = current_user.get("email") or "admin"
     result = permanently_delete_backup(db, backup_id, admin_email, reason)
     if not result.get("success"):
         raise HTTPException(status_code=result.get("status_code", 400), detail=result.get("message"))
@@ -14205,13 +14261,15 @@ def on_app_startup():
         _MAIN_EVENT_LOOP = asyncio.get_event_loop()
     except Exception:
         pass
-    """Startup routine: purge tokens older than 90 days and patient inquiries older than 24 hours."""
+    """Startup routine: purge tokens older than 90 days, patient inquiries >24h, and expired distributed state."""
     db = SessionLocal()
     try:
         purged = purge_expired_hospital_tokens(db)
         if purged:
             logging.info("Startup Maintenance: Automatically deleted %d token(s) older than 90 days.", purged)
         purge_expired_patient_inquiries(db)
+        dist_counts = prune_expired_distributed_state(db)
+        logging.info("Startup Maintenance: Pruned distributed state: %s", dist_counts)
     except Exception as exc:
         logging.warning("Startup maintenance note: %s", exc)
     finally:
@@ -14260,6 +14318,7 @@ async def admin_upload_hospital_certificate(
     orig_name = certificate.filename or "certificate"
     ext = os.path.splitext(orig_name)[1].lower()
     unique_name = f"hospital_{secrets.token_hex(16)}{ext}"
+    store_object(BUCKET_HOSPITAL_MEDIA, f"certificates/{unique_name}", content, content_type, db=db)
     cert_path = os.path.join(UPLOAD_DIR, unique_name)
     try:
         with open(cert_path, "wb") as f:
@@ -14308,6 +14367,7 @@ async def admin_upload_hospital_photo(
 
     ext = ALLOWED_HOSPITAL_PHOTO_TYPES[content_type]
     filename = f"hospital_{hospital_id}_{uuid.uuid4().hex}{ext}"
+    store_object(BUCKET_HOSPITAL_MEDIA, f"photos/{filename}", content, content_type, db=db)
     destination = os.path.join(HOSPITAL_PHOTO_DIR, filename)
     try:
         with open(destination, "wb") as f:
@@ -14363,6 +14423,7 @@ async def hospital_upload_certificate(
     orig_name = certificate.filename or "certificate"
     ext = os.path.splitext(orig_name)[1].lower()
     unique_name = f"hospital_{secrets.token_hex(16)}{ext}"
+    store_object(BUCKET_HOSPITAL_MEDIA, f"certificates/{unique_name}", content, content_type, db=db)
     cert_path = os.path.join(UPLOAD_DIR, unique_name)
     try:
         with open(cert_path, "wb") as f:
@@ -14455,25 +14516,36 @@ async def upload_doctor_photo(
     except Exception:
         pass
 
-    with open(destination, "wb") as output_file:
-        output_file.write(processed_content)
+    stored_ct = "image/jpeg" if filename.lower().endswith(".jpg") or filename.lower().endswith(".jpeg") else content_type
+    store_object(BUCKET_DOCTOR_PHOTOS, filename, processed_content, stored_ct or "image/jpeg", db=db)
+
+    try:
+        with open(destination, "wb") as output_file:
+            output_file.write(processed_content)
+    except Exception:
+        pass
 
     old_url = doctor.image_url
     doctor.image_url = f"/doctor-photos/{filename}"
-    doctor.photo_base64 = base64.b64encode(processed_content).decode("utf-8")
+    doctor.photo_base64 = None  # Avoid duplicating binary images into Doctor table rows on new uploads
     db.commit()
     db.refresh(doctor)
     invalidate_doctor_cache()
 
-    # Clean up old file if exists
+    # Clean up old durable object + disk file if exists
     if old_url and old_url.startswith("/doctor-photos/"):
         old_name = os.path.basename(old_url)
-        old_path = os.path.join(DOCTOR_PHOTO_DIR, old_name)
-        if os.path.isfile(old_path) and old_name != filename:
+        if old_name != filename:
             try:
-                os.remove(old_path)
-            except OSError:
+                delete_object(BUCKET_DOCTOR_PHOTOS, old_name, db=db)
+            except Exception:
                 pass
+            old_path = os.path.join(DOCTOR_PHOTO_DIR, old_name)
+            if os.path.isfile(old_path):
+                try:
+                    os.remove(old_path)
+                except OSError:
+                    pass
 
     return {
         "success": True,
@@ -14484,7 +14556,7 @@ async def upload_doctor_photo(
 
 @app.get("/doctor-photos/{filename}")
 def get_doctor_photo(filename: str, db: Session = Depends(get_db)):
-    """Serve doctor photo with persistent database fallback and SVG medical avatar."""
+    """Serve doctor photo from durable object storage with legacy fallback and SVG medical avatar."""
     safe_name = os.path.basename(filename)
     file_path = os.path.join(DOCTOR_PHOTO_DIR, safe_name)
 
@@ -14493,9 +14565,23 @@ def get_doctor_photo(filename: str, db: Session = Depends(get_db)):
         "Access-Control-Allow-Origin": "*",
     }
 
-    # 1. Check local disk
+    # 1. Check durable object storage first
+    fetched = fetch_object(BUCKET_DOCTOR_PHOTOS, safe_name, db=db)
+    if fetched:
+        photo_bytes, stored_ct, _ = fetched
+        media_type = mimetypes.guess_type(safe_name)[0] or stored_ct or "image/jpeg"
+        return Response(content=photo_bytes, media_type=media_type, headers=cache_headers)
+
+    # 2. Check local disk (legacy / cached) and backfill durably if found
     if os.path.isfile(file_path):
         media_type = mimetypes.guess_type(file_path)[0] or "image/jpeg"
+        try:
+            with open(file_path, "rb") as rf:
+                disk_bytes = rf.read()
+            if disk_bytes:
+                store_object(BUCKET_DOCTOR_PHOTOS, safe_name, disk_bytes, media_type, db=db)
+        except Exception:
+            pass
         return FileResponse(file_path, media_type=media_type, headers=cache_headers)
 
     # 2. Check persistent database photo_base64
@@ -14864,9 +14950,15 @@ def cancel_doctor_leave(
 
 @app.get("/hospital-ads/{filename}")
 def get_hospital_ad_image(filename: str, db: Session = Depends(get_db)):
-    """Serve hospital advertisement banner image from disk cache or database base64."""
+    """Serve hospital advertisement banner image from durable object storage, disk cache, or database base64."""
     safe_name = os.path.basename(filename)
     local_path = os.path.join(HOSPITAL_AD_DIR, safe_name)
+
+    fetched = fetch_object(BUCKET_HOSPITAL_MEDIA, f"ads/{safe_name}", db=db)
+    if fetched:
+        raw_bytes, stored_ct, _ = fetched
+        guessed_type, _ = mimetypes.guess_type(safe_name)
+        return Response(content=raw_bytes, media_type=guessed_type or stored_ct or "image/jpeg")
 
     if os.path.isfile(local_path):
         guessed_type, _ = mimetypes.guess_type(local_path)
@@ -14880,8 +14972,12 @@ def get_hospital_ad_image(filename: str, db: Session = Depends(get_db)):
     if ad and ad.image_base64:
         try:
             img_bytes = base64.b64decode(ad.image_base64)
-            with open(local_path, "wb") as f:
-                f.write(img_bytes)
+            store_object(BUCKET_HOSPITAL_MEDIA, f"ads/{safe_name}", img_bytes, "image/jpeg", db=db)
+            try:
+                with open(local_path, "wb") as f:
+                    f.write(img_bytes)
+            except Exception:
+                pass
             return Response(content=img_bytes, media_type="image/jpeg")
         except Exception:
             pass
@@ -14890,9 +14986,15 @@ def get_hospital_ad_image(filename: str, db: Session = Depends(get_db)):
 
 
 @app.get("/hospital-ads/videos/{filename}")
-def get_hospital_ad_video(filename: str):
-    """Serve uploaded video advertisement with byte-range streaming support."""
+def get_hospital_ad_video(filename: str, db: Session = Depends(get_db)):
+    """Serve uploaded video advertisement with durable fallback and byte-range support."""
     safe_name = os.path.basename(filename)
+    fetched = fetch_object(BUCKET_HOSPITAL_MEDIA, f"ads_videos/{safe_name}", db=db)
+    if fetched:
+        raw_bytes, stored_ct, _ = fetched
+        guessed_type, _ = mimetypes.guess_type(safe_name)
+        return Response(content=raw_bytes, media_type=guessed_type or stored_ct or "video/mp4", headers={"Accept-Ranges": "bytes"})
+
     local_path = os.path.join(HOSPITAL_AD_VIDEO_DIR, safe_name)
     if os.path.isfile(local_path):
         guessed_type, _ = mimetypes.guess_type(local_path)
@@ -14960,6 +15062,7 @@ async def create_hospital_ad_order(
                 content_type = (photo.content_type or "").lower()
                 ext = ALLOWED_HOSPITAL_PHOTO_TYPES.get(content_type, ".jpg")
                 filename = f"ad_{hospital_id}_{uuid.uuid4().hex[:12]}{ext}"
+                store_object(BUCKET_HOSPITAL_MEDIA, f"ads/{filename}", content, content_type or "image/jpeg", db=db)
                 try:
                     os.makedirs(HOSPITAL_AD_DIR, exist_ok=True)
                     local_path = os.path.join(HOSPITAL_AD_DIR, filename)
@@ -14985,13 +15088,14 @@ async def create_hospital_ad_order(
                     vext = orig_ext if orig_ext in (".mp4", ".webm", ".mov", ".ogv", ".mkv") else ".mp4"
                 vfilename = f"video_{hospital_id}_{uuid.uuid4().hex[:12]}{vext}"
                 try:
+                    store_object(BUCKET_HOSPITAL_MEDIA, f"ads_videos/{vfilename}", vcontent, vcontent_type or "video/mp4", db=db)
                     os.makedirs(HOSPITAL_AD_VIDEO_DIR, exist_ok=True)
                     vlocal_path = os.path.join(HOSPITAL_AD_VIDEO_DIR, vfilename)
                     with open(vlocal_path, "wb") as vf:
                         vf.write(vcontent)
                     final_video_url = f"/hospital-ads/videos/{vfilename}"
                 except Exception as v_err:
-                    logging.warning("Could not save ad video to disk: %s", v_err)
+                    logging.warning("Could not save ad video durably: %s", v_err)
 
         if not final_video_url and video_url and video_url.strip():
             final_video_url = video_url.strip()
@@ -16573,11 +16677,8 @@ def sync_ws_events(
 
 
 # ============================================================
-# WEBSOCKET SECURE TICKET MANAGER (PHASE 2 & 4 HARDENING)
+# WEBSOCKET SECURE TICKET MANAGER (CROSS-WORKER POSTGRESQL)
 # ============================================================
-_ws_tickets: Dict[str, dict] = {}
-_ws_tickets_lock = threading.Lock()
-
 
 @app.post("/ws/ticket")
 def create_ws_ticket(
@@ -16585,8 +16686,8 @@ def create_ws_ticket(
     db: Session = Depends(get_db),
 ):
     """
-    Issues a short-lived (60s), single-use cryptographic ticket for authenticating WebSockets.
-    Prevents raw JWT exposure in WebSocket URLs, proxy access logs, and client console traces.
+    Issues a short-lived (90s), single-use cryptographic ticket for authenticating WebSockets.
+    Persisted cleanly in PostgreSQL (`distributed_ws_tickets`) so multi-worker setups work reliably.
     """
     user_id = current_user.get("user_id")
     role = current_user.get("role")
@@ -16612,20 +16713,15 @@ def create_ws_ticket(
         raise HTTPException(status_code=403, detail="Invalid role for WebSocket access.")
 
     ticket_id = f"wst_{secrets.token_urlsafe(32)}"
-    now = time.time()
-
-    with _ws_tickets_lock:
-        stale = [k for k, v in _ws_tickets.items() if now - v["created_at"] > 90]
-        for k in stale:
-            _ws_tickets.pop(k, None)
-
-        _ws_tickets[ticket_id] = {
-            "user_id": user_id,
-            "role": role,
-            "phone": phone,
-            "hospital_id": hospital_id,
-            "created_at": now,
-        }
+    issue_ws_ticket(
+        ticket_id=ticket_id,
+        user_id=user_id,
+        role=role,
+        phone=phone,
+        hospital_id=hospital_id,
+        ttl_seconds=90,
+        db=db,
+    )
 
     return {
         "success": True,
@@ -16661,10 +16757,8 @@ async def websocket_messages_endpoint(
     # STEP 1: RESOLVE AUTHENTICATION (TICKET -> JWT -> VISITOR)
     # ---------------------------------------------------------
     if ticket:
-        now = time.time()
-        with _ws_tickets_lock:
-            ticket_data = _ws_tickets.pop(ticket, None)
-        if ticket_data and (now - ticket_data["created_at"] <= 90):
+        ticket_data = consume_ws_ticket(ticket)
+        if ticket_data:
             user_id = ticket_data["user_id"]
             authenticated_role = ticket_data["role"]
             clean_phone = ticket_data["phone"]
@@ -16677,28 +16771,20 @@ async def websocket_messages_endpoint(
     elif token:
         token_str = token.strip()
         try:
-            payload = jwt.decode(token_str, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
-            u_id = payload.get("sub")
-            if u_id is not None and str(u_id).isdigit():
-                user_id = int(u_id)
-            authenticated_role = payload.get("role")
+            payload = verify_and_decode_jwt(token_str)
+            actor = _verify_active_actor_and_session(payload)
+            user_id = actor["user_id"]
+            authenticated_role = actor["role"]
             if authenticated_role == "hospital":
                 authenticated_hospital_id = user_id
-        except jwt.ExpiredSignatureError:
-            # Cross-role session self-healing grace period for web and mobile apps
-            try:
-                unverified = jwt.decode(token_str, options={"verify_signature": False, "verify_exp": False})
-                recovered = _resolve_user_from_unverified_claims(unverified.get("role"), unverified.get("sub"))
-                if recovered:
-                    user_id = recovered["user_id"]
-                    authenticated_role = recovered["role"]
-                    if authenticated_role == "hospital":
-                        authenticated_hospital_id = user_id
-                    logging.info("WebSocket authenticated via session grace recovery (role=%s, id=%s)", authenticated_role, user_id)
-            except Exception:
-                pass
+        except HTTPException as exc:
+            logging.warning("WebSocket JWT verification rejected: %s", exc.detail)
+            await websocket.close(code=4403, reason=str(exc.detail)[:120])
+            return
         except Exception as e:
-            logging.warning("WebSocket JWT decode failed: %s", e)
+            logging.warning("WebSocket JWT verification failed: %s", e)
+            await websocket.close(code=4403, reason="Invalid or expired authentication token")
+            return
 
         if not user_id or not authenticated_role:
             logging.warning("WebSocket JWT verification rejected")
@@ -17955,18 +18041,33 @@ def retry_refund_endpoint(
     refund_res = execute_cashfree_refund(db, token, "Admin manual retry refund")
     db.refresh(token)
 
+    if not refund_res or not refund_res.get("success"):
+        log_admin_action(
+            db,
+            current_user.get("email") or "admin",
+            "RETRY_REFUND_FAILED",
+            target_type="TOKEN",
+            target_id=str(token_id),
+            details=f"Refund retry failed for Token #{token.token_number} ({refund_res.get('status') if refund_res else 'error'}): {str((refund_res or {}).get('error') or '')[:180]}",
+        )
+        raise HTTPException(
+            status_code=502,
+            detail=f"Cashfree refund gateway failed ({(refund_res or {}).get('status', 'refund_failed')}). Payment status remains '{token.payment_status}'.",
+        )
+
     log_admin_action(
         db,
-        current_user.get("email", "admin"),
+        current_user.get("email") or "admin",
         "RETRY_REFUND",
         target_type="TOKEN",
         target_id=str(token_id),
-        details=f"Refund resolved for Token #{token.token_number} (Patient: {token.patient_name}, Amount: ₹{token.total_amount})"
+        details=f"Refund resolved for Token #{token.token_number} (Patient: {token.patient_name}, Amount: ₹{token.total_amount}, Status: {token.payment_status})"
     )
 
     return {
         "success": True,
-        "message": f"Refund for Token #{token.token_number} has been recorded as REFUNDED.",
+        "status": token.payment_status,
+        "message": f"Refund for Token #{token.token_number} processed with status '{token.payment_status.upper()}'.",
         "token": token_to_dict(token)
     }
 
@@ -17975,8 +18076,7 @@ def retry_refund_endpoint(
 # ADMIN - PLATFORM ANALYTICS (PEAK HOURS, DEPARTMENTS, QUEUE)
 # ============================================================
 
-_ANALYTICS_CACHE: dict = {}
-_ANALYTICS_CACHE_TTL = 60.0  # 60-second cache
+_ANALYTICS_CACHE_TTL = 60.0  # 60-second cross-worker cache
 
 
 @app.get("/admin/analytics")
@@ -17984,12 +18084,10 @@ def get_admin_analytics(
     db: Session = Depends(get_db),
     current_user: dict = Depends(require_role("admin")),
 ):
-    # 60-second in-memory cache to avoid repeated full-table scans
-    cached = _ANALYTICS_CACHE.get("analytics")
-    if cached:
-        ts, data = cached
-        if (time.time() - ts) < _ANALYTICS_CACHE_TTL:
-            return data
+    # 60-second cross-worker PostgreSQL cache to avoid repeated full-table scans
+    cached = dist_cache_get("admin_analytics:summary")
+    if cached is not None:
+        return cached
 
     today = date.today()
     fourteen_days_ago = today - timedelta(days=13)
@@ -18123,7 +18221,7 @@ def get_admin_analytics(
         }
     }
 
-    _ANALYTICS_CACHE["analytics"] = (time.time(), result)
+    dist_cache_set("admin_analytics:summary", result, ttl_seconds=_ANALYTICS_CACHE_TTL)
     return result
 
 

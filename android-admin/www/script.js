@@ -12,7 +12,7 @@ function resolveApiBase() {
 }
 
 let API = resolveApiBase();
-const FRONTEND = "https://qarovia-admin.vercel.app";
+const FRONTEND = "https://carepath-admin.vercel.app";
 
 // Pre-warm backend immediately on load to reduce Render cold-start lag
 try {

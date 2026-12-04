@@ -1419,8 +1419,8 @@
       if (activeHospitalId && activeHospitalId !== "ALL") {
         const match = PRESEED_HOSPITALS.find(h => String(h.id) === String(activeHospitalId));
         if (match) activeHospitalName = match.name;
-        if (heroTitle) heroTitle.innerHTML = `🏥 ${activeHospitalName || "Hospital"} Specialists`;
-        if (sub) sub.innerHTML = `Showing verified specialists exclusively at <strong>${activeHospitalName || "selected hospital"}</strong> • <a href="doctor.html" style="color: #38bdf8; text-decoration: underline; font-weight: 700;">Show All Q-Arovia Doctors</a>`;
+        if (heroTitle) heroTitle.innerHTML = `🏥 ${escapeHtml(activeHospitalName || "Hospital")} Specialists`;
+        if (sub) sub.innerHTML = `Showing verified specialists exclusively at <strong>${escapeHtml(activeHospitalName || "selected hospital")}</strong> • <a href="doctor.html" style="color: #38bdf8; text-decoration: underline; font-weight: 700;">Show All Q-Arovia Doctors</a>`;
       } else {
         if (heroTitle) heroTitle.textContent = "Find Your Specialist";
         if (sub) sub.textContent = "Book confirmed OPD token with verified specialists across all hospitals";

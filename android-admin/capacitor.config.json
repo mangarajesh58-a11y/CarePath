@@ -6,6 +6,12 @@
     "url": "https://carepath-admin.vercel.app",
     "cleartext": false,
     "errorPath": "offline.html",
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "allowNavigation": [
+      "carepath-admin.vercel.app",
+      "*.vercel.app",
+      "carepath-3q9q.onrender.com",
+      "accounts.google.com"
+    ]
   }
 }

@@ -29,13 +29,14 @@ if DATABASE_URL.startswith("postgresql://"):
 if "pooler.supabase.com:5432" in DATABASE_URL:
     DATABASE_URL = DATABASE_URL.replace("pooler.supabase.com:5432", "pooler.supabase.com:6543")
 
+# Safe per-worker SQLAlchemy pool sizing: 2 workers * (4 + 2) = 12 max connections (<= 15 limit)
 engine = create_engine(
     DATABASE_URL,
     echo=os.getenv("DB_ECHO", "false").lower() in ("true", "1", "yes"),
     pool_pre_ping=True,
     pool_recycle=int(os.getenv("DB_POOL_RECYCLE", "300")),
-    pool_size=int(os.getenv("DB_POOL_SIZE", "10")),
-    max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "5")),
+    pool_size=int(os.getenv("DB_POOL_SIZE", "4")),
+    max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "2")),
     pool_timeout=int(os.getenv("DB_POOL_TIMEOUT", "30")),
 )
 

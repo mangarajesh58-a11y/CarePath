@@ -1781,6 +1781,8 @@ async function loadCampaigns() {
             return;
         }
 
+        const escAdHtml = (v) => String(v ?? "").replace(/[&<>"']/g, s => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[s]));
+
         container.innerHTML = ads.map(a => {
             const isVideo = a.ad_type === "video" || (a.video_url && a.video_url.length > 0);
             const statusLabel = a.status === "active" ? "🟢 Live" : (a.status === "pending" ? "🟡 Pending Payment" : "⚪ Expired");
@@ -1796,27 +1798,27 @@ async function loadCampaigns() {
             <div class="ad-item">
                 <div class="ad-item-main">
                     ${bannerSrc 
-                        ? `<img src="${bannerSrc}" alt="Ad" class="ad-thumb" onerror="this.style.display='none'">` 
+                        ? `<img src="${escAdHtml(bannerSrc)}" alt="Ad" class="ad-thumb" onerror="this.style.display='none'">` 
                         : (isVideo ? `<div class="ad-thumb" style="display: flex; align-items: center; justify-content: center; background: #f3e8ff; font-size: 24px; border-radius: 8px;">🎬</div>` : "")}
                     <div class="ad-item-content">
                         <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                            <span class="ad-item-title">${a.title}</span>
+                            <span class="ad-item-title">${escAdHtml(a.title)}</span>
                             ${formatBadge}
                         </div>
                         <div class="ad-item-meta">
                             <span class="${badgeClass}">${statusLabel}</span>
-                            <span>Fee: ₹${a.amount_paid || (isVideo ? 1999 : 999)}</span>
-                            ${a.expires_at ? `<span>Expires: ${new Date(a.expires_at).toLocaleDateString()}</span>` : ""}
+                            <span>Fee: ₹${escAdHtml(a.amount_paid || (isVideo ? 1999 : 999))}</span>
+                            ${a.expires_at ? `<span>Expires: ${escAdHtml(new Date(a.expires_at).toLocaleDateString())}</span>` : ""}
                         </div>
                     </div>
                 </div>
                 <div class="ad-item-actions">
                     ${isVideo && videoSrc ? `
-                        <button type="button" class="btn-watch-ad" onclick="watchVideoModal('${videoSrc}', '${encodeURIComponent(a.title)}')">
+                        <button type="button" class="btn-watch-ad" onclick="watchVideoModal('${escAdHtml(videoSrc)}', '${encodeURIComponent(a.title)}')">
                             ▶ Watch Video
                         </button>
                     ` : ""}
-                    <button type="button" class="btn-delete-ad" onclick="deleteHospitalAd(${a.id})">
+                    <button type="button" class="btn-delete-ad" onclick="deleteHospitalAd(${Number(a.id) || 0})">
                         🗑️ Delete
                     </button>
                 </div>
@@ -1828,7 +1830,7 @@ async function loadCampaigns() {
         console.error("Load campaigns error:", e);
         loading.style.display = "none";
         container.style.display = "block";
-        container.innerHTML = `<div style="color: #ef4444; font-size: 13px; text-align: center; padding: 20px;">Could not load campaigns: ${e.message}</div>`;
+        container.innerHTML = `<div style="color: #ef4444; font-size: 13px; text-align: center; padding: 20px;">Could not load campaigns: ${String(e.message || "").replace(/[&<>"']/g, s => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[s]))}</div>`;
     }
 }
 

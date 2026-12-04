@@ -327,9 +327,10 @@ def build_unified_centers_router(
             SupportTicket.status.in_(["OPEN", "IN_PROGRESS", "REOPENED"]),
         ).scalar() or 0
 
+        can_finance = has_hospital_perm(current_user, "finance")
         return {
             "success": True,
-            "hospital": hospital_to_dict(hosp),
+            "hospital": hospital_to_dict(hosp, include_finance=can_finance),
             "actor": {
                 "is_staff": bool(current_user.get("staff_id")),
                 "staff_id": current_user.get("staff_id"),
@@ -590,9 +591,10 @@ def build_unified_centers_router(
         start_i = (safe_page - 1) * activity_page_size
         act_items = activities[start_i : start_i + activity_page_size]
 
+        can_finance = has_hospital_perm(current_user, "finance")
         return {
             "success": True,
-            "hospital": hospital_to_dict(hosp),
+            "hospital": hospital_to_dict(hosp, include_finance=can_finance),
             "actor": {
                 "is_staff": bool(current_user.get("staff_id")),
                 "staff_id": current_user.get("staff_id"),

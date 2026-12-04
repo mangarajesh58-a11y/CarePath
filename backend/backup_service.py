@@ -26,6 +26,13 @@ from models import (
     HospitalAccountClosureRequest,
     HospitalBackup,
 )
+from storage_service import (
+    BUCKET_HOSPITAL_BACKUPS,
+    compute_sha256_bytes,
+    store_object,
+    fetch_object,
+    delete_object,
+)
 
 # Secure private backup directory (NOT in any public static mount)
 BACKUP_STORAGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "secure_backups", "hospitals")
@@ -138,24 +145,42 @@ def create_hospital_backup(
 
     json_str = json.dumps(payload, indent=2, ensure_ascii=False)
     json_bytes = json_str.encode("utf-8")
-    checksum = compute_sha256(json_bytes)
+    checksum = compute_sha256_bytes(json_bytes)
     file_size = len(json_bytes)
+    object_key = f"backups/{backup_id}.json"
 
-    # 2. Write file to private secure storage
+    # 2. Persist durably in object storage (PostgreSQL + optional Supabase Storage)
+    store_object(
+        bucket=BUCKET_HOSPITAL_BACKUPS,
+        object_key=object_key,
+        data=json_bytes,
+        content_type="application/json",
+        db=db,
+    )
+
+    # Best-effort local disk mirror for fast inspection
     file_name = f"{backup_id}.json"
     file_path = os.path.join(BACKUP_STORAGE_DIR, file_name)
+    try:
+        with open(file_path, "wb") as f:
+            f.write(json_bytes)
+    except Exception:
+        pass
 
-    with open(file_path, "wb") as f:
-        f.write(json_bytes)
-
-    # 3. Integrity verification: read back and verify checksum
-    with open(file_path, "rb") as f:
-        read_bytes = f.read()
-    verified_checksum = compute_sha256(read_bytes)
-
-    if verified_checksum != checksum:
+    # 3. Integrity verification: read back from durable storage and verify checksum
+    fetched = fetch_object(
+        bucket=BUCKET_HOSPITAL_BACKUPS,
+        object_key=object_key,
+        db=db,
+        expected_sha256=checksum,
+    )
+    if not fetched or compute_sha256_bytes(fetched[0]) != checksum:
+        delete_object(BUCKET_HOSPITAL_BACKUPS, object_key, db=db)
         if os.path.exists(file_path):
-            os.remove(file_path)
+            try:
+                os.remove(file_path)
+            except Exception:
+                pass
         raise IOError(f"Backup integrity verification failed: checksum mismatch for hospital ID {hospital_id}.")
 
     # 4. Save metadata record to database
@@ -172,6 +197,8 @@ def create_hospital_backup(
         checksum_sha256=checksum,
         backup_version="1.0.0",
         file_path=file_path,
+        storage_bucket=BUCKET_HOSPITAL_BACKUPS,
+        storage_object_key=object_key,
         file_size_bytes=file_size,
         encrypted=False,
         manifest_data=json.dumps(manifest),
@@ -298,6 +325,36 @@ def execute_secure_hospital_deletion(
     }
 
 
+def load_backup_bytes(db: Session, backup: HospitalBackup) -> Optional[bytes]:
+    """Loads and checksum-verifies backup archive bytes from durable storage with local fallback."""
+    bucket = backup.storage_bucket or BUCKET_HOSPITAL_BACKUPS
+    obj_key = backup.storage_object_key or f"backups/{backup.backup_id}.json"
+    fetched = fetch_object(
+        bucket=bucket,
+        object_key=obj_key,
+        db=db,
+        expected_sha256=backup.checksum_sha256,
+    )
+    if fetched:
+        return fetched[0]
+
+    if backup.file_path and os.path.isfile(backup.file_path):
+        with open(backup.file_path, "rb") as f:
+            file_bytes = f.read()
+        if backup.checksum_sha256 and compute_sha256(file_bytes) != backup.checksum_sha256:
+            raise ValueError("Integrity check failed: backup file corrupted.")
+        # Opportunistically mirror legacy disk backup to durable store
+        try:
+            store_object(bucket=bucket, object_key=obj_key, data=file_bytes, content_type="application/json", db=db)
+            backup.storage_bucket = bucket
+            backup.storage_object_key = obj_key
+            db.commit()
+        except Exception:
+            pass
+        return file_bytes
+    return None
+
+
 def restore_hospital_from_backup(
     db: Session,
     backup_id: str,
@@ -315,14 +372,13 @@ def restore_hospital_from_backup(
     if backup.is_purged:
         return {"success": False, "status_code": 400, "message": "Cannot restore: backup files have been purged."}
 
-    if not backup.file_path or not os.path.isfile(backup.file_path):
-        return {"success": False, "status_code": 404, "message": "Backup data file missing from storage."}
+    try:
+        file_bytes = load_backup_bytes(db, backup)
+    except ValueError as integrity_err:
+        return {"success": False, "status_code": 400, "message": str(integrity_err)}
 
-    # Verify backup integrity before restoring
-    with open(backup.file_path, "rb") as f:
-        file_bytes = f.read()
-    if compute_sha256(file_bytes) != backup.checksum_sha256:
-        return {"success": False, "status_code": 400, "message": "Integrity check failed: backup file corrupted."}
+    if not file_bytes:
+        return {"success": False, "status_code": 404, "message": "Backup data file missing from storage."}
 
     try:
         data = json.loads(file_bytes.decode("utf-8"))
@@ -414,7 +470,16 @@ def permanently_delete_backup(
     if backup.is_purged:
         return {"success": True, "status_code": 200, "message": "Backup file is already purged."}
 
-    # Delete physical file
+    # Delete durable object storage + local file cache
+    try:
+        delete_object(
+            bucket=backup.storage_bucket or BUCKET_HOSPITAL_BACKUPS,
+            object_key=backup.storage_object_key or f"backups/{backup.backup_id}.json",
+            db=db,
+        )
+    except Exception as e:
+        return {"success": False, "status_code": 500, "message": f"Could not remove durable backup object: {e}"}
+
     if backup.file_path and os.path.isfile(backup.file_path):
         try:
             os.remove(backup.file_path)
