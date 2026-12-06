@@ -8,9 +8,9 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 env_path = os.path.join(os.path.dirname(__file__), ".env")
 if os.path.exists(env_path):
-    load_dotenv(dotenv_path=env_path, override=True)
+    load_dotenv(dotenv_path=env_path, override=False)
 else:
-    load_dotenv()
+    load_dotenv(override=False)
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 
@@ -29,16 +29,27 @@ if DATABASE_URL.startswith("postgresql://"):
 if "pooler.supabase.com:5432" in DATABASE_URL:
     DATABASE_URL = DATABASE_URL.replace("pooler.supabase.com:5432", "pooler.supabase.com:6543")
 
-# Safe per-worker SQLAlchemy pool sizing: 2 workers * (4 + 2) = 12 max connections (<= 15 limit)
-engine = create_engine(
-    DATABASE_URL,
-    echo=os.getenv("DB_ECHO", "false").lower() in ("true", "1", "yes"),
-    pool_pre_ping=True,
-    pool_recycle=int(os.getenv("DB_POOL_RECYCLE", "300")),
-    pool_size=int(os.getenv("DB_POOL_SIZE", "4")),
-    max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "2")),
-    pool_timeout=int(os.getenv("DB_POOL_TIMEOUT", "30")),
-)
+_is_sqlite = DATABASE_URL.startswith("sqlite")
+_is_tx_pooler = "pooler.supabase.com:6543" in DATABASE_URL
+_default_pool_size = "4" if _is_tx_pooler else "3"
+_default_max_overflow = "2" if _is_tx_pooler else "2"
+
+if _is_sqlite:
+    engine = create_engine(
+        DATABASE_URL,
+        echo=os.getenv("DB_ECHO", "false").lower() in ("true", "1", "yes"),
+        connect_args={"check_same_thread": False},
+    )
+else:
+    engine = create_engine(
+        DATABASE_URL,
+        echo=os.getenv("DB_ECHO", "false").lower() in ("true", "1", "yes"),
+        pool_pre_ping=True,
+        pool_recycle=int(os.getenv("DB_POOL_RECYCLE", "300")),
+        pool_size=int(os.getenv("DB_POOL_SIZE", _default_pool_size)),
+        max_overflow=int(os.getenv("DB_MAX_OVERFLOW", _default_max_overflow)),
+        pool_timeout=int(os.getenv("DB_POOL_TIMEOUT", "10")),
+    )
 
 SessionLocal = sessionmaker(
     autocommit=False,

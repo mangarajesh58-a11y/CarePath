@@ -39,6 +39,14 @@ def _cf_http_get(url: str, headers: dict, timeout: int = 12):
 
 from database import Base, engine, SessionLocal
 
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
 from google import genai
 import time
 
@@ -446,7 +454,7 @@ def verify_and_decode_jwt(raw_token: str) -> dict:
     return payload
 
 
-def _verify_active_actor_and_session(payload: dict) -> dict:
+def _verify_active_actor_and_session(payload: dict, db: Optional[Session] = None) -> dict:
     """Verifies session revocation (`sid`) and active database standing/role for persisted accounts."""
     user_id = int(payload["sub"])
     role = payload["role"]
@@ -457,7 +465,8 @@ def _verify_active_actor_and_session(payload: dict) -> dict:
     permissions = payload.get("permissions")
 
     resolved_email = payload.get("email")
-    db_session = SessionLocal()
+    own_db = not hasattr(db, "query")
+    db_session = db if not own_db else SessionLocal()
     try:
         if sid is not None:
             try:
@@ -482,7 +491,7 @@ def _verify_active_actor_and_session(payload: dict) -> dict:
         elif role == "hospital":
             hosp = db_session.query(Hospital).filter(Hospital.id == user_id).first()
             if hosp:
-                if getattr(hosp, "is_deleted", False):
+                if getattr(hosp, "is_deleted", False) or str(getattr(hosp, "account_status", "ACTIVE") or "").upper() in ("SUSPENDED", "DEACTIVATED"):
                     raise HTTPException(status_code=401, detail="Hospital account has been deactivated.")
                 if str(getattr(hosp, "approval_status", "") or "").upper() in ("SUSPENDED", "REJECTED"):
                     raise HTTPException(status_code=403, detail="Hospital account is suspended or not approved.")
@@ -498,6 +507,11 @@ def _verify_active_actor_and_session(payload: dict) -> dict:
                     if staff.hospital_id != user_id or not getattr(staff, "is_active", True):
                         raise HTTPException(status_code=403, detail="Staff account is inactive or unauthorized.")
                     staff_role = staff.role or staff_role
+                    if getattr(staff, "permissions_json", None):
+                        try:
+                            permissions = json.loads(staff.permissions_json)
+                        except Exception:
+                            pass
                     if getattr(staff, "email", None):
                         resolved_email = staff.email
         elif role == "admin":
@@ -505,12 +519,18 @@ def _verify_active_actor_and_session(payload: dict) -> dict:
             if adm:
                 if getattr(adm, "is_deleted", False) or not getattr(adm, "is_active", True):
                     raise HTTPException(status_code=403, detail="Admin account is inactive or suspended.")
-                if getattr(adm, "role", None) and not admin_role:
+                if getattr(adm, "role", None):
                     admin_role = adm.role
+                if getattr(adm, "permissions_json", None):
+                    try:
+                        permissions = json.loads(adm.permissions_json)
+                    except Exception:
+                        pass
                 if not resolved_email and getattr(adm, "email", None):
                     resolved_email = adm.email
     finally:
-        db_session.close()
+        if own_db:
+            db_session.close()
 
     actor = {
         "user_id": user_id,
@@ -531,6 +551,7 @@ def _verify_active_actor_and_session(payload: dict) -> dict:
 def get_document_auth_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_security),
     token: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
 ) -> dict:
     raw_token = None
     if credentials and credentials.credentials:
@@ -545,7 +566,7 @@ def get_document_auth_user(
         )
 
     payload = verify_and_decode_jwt(raw_token)
-    actor = _verify_active_actor_and_session(payload)
+    actor = _verify_active_actor_and_session(payload, db=db)
     return {"user_id": actor["user_id"], "role": actor["role"], "staff_id": actor.get("staff_id"), "staff_role": actor.get("staff_role")}
 
 
@@ -715,6 +736,7 @@ def revoke_all_user_sessions(db: Session, user_id: int, role: str) -> int:
 
 def get_optional_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_security),
+    db: Session = Depends(get_db),
 ) -> Optional[dict]:
     if not JWT_SECRET_KEY or not credentials or not credentials.credentials:
         return None
@@ -726,7 +748,7 @@ def get_optional_user(
         )
     try:
         payload = verify_and_decode_jwt(token)
-        return _verify_active_actor_and_session(payload)
+        return _verify_active_actor_and_session(payload, db=db)
     except HTTPException:
         return None
 
@@ -734,6 +756,7 @@ def get_optional_user(
 def get_optional_auth_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_security),
     token: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
 ) -> Optional[dict]:
     """Resolves optional user strictly from Bearer header credentials or token query param."""
     raw_token = None
@@ -745,7 +768,7 @@ def get_optional_auth_user(
         return None
     try:
         payload = verify_and_decode_jwt(raw_token)
-        return _verify_active_actor_and_session(payload)
+        return _verify_active_actor_and_session(payload, db=db)
     except HTTPException:
         return None
 
@@ -777,6 +800,7 @@ def mask_patient_name(name: Optional[str]) -> str:
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db),
 ):
     if not JWT_SECRET_KEY:
         raise HTTPException(
@@ -791,7 +815,7 @@ def get_current_user(
         )
 
     payload = verify_and_decode_jwt(credentials.credentials.strip())
-    return _verify_active_actor_and_session(payload)
+    return _verify_active_actor_and_session(payload, db=db)
 
 
 def require_role(required_role: str):
@@ -2027,36 +2051,43 @@ Q-Arovia Healthcare Team
 
 
 # ============================================================
-# DATABASE SESSION
+# CREATE TABLES & FAST SCHEMA PREFETCH
 # ============================================================
 
-def get_db():
-
-    db = SessionLocal()
-
-    try:
-
-        yield db
-
-    finally:
-
-        db.close()
+_migration_table_columns_cache = {}
 
 
-# ============================================================
-# CREATE TABLES
-# ============================================================
+def _bootstrap_schema_and_column_cache():
+    global _migration_table_columns_cache
+    if engine.dialect.name == "postgresql":
+        try:
+            with engine.connect() as conn:
+                rows = conn.execute(
+                    text(
+                        "SELECT table_name, column_name "
+                        "FROM information_schema.columns "
+                        "WHERE table_schema = current_schema()"
+                    )
+                ).fetchall()
+            prefetched = {}
+            for tbl, col in rows:
+                prefetched.setdefault(tbl, set()).add(col)
+            _migration_table_columns_cache.update(prefetched)
+            missing_tables = [t for t in Base.metadata.tables if t not in _migration_table_columns_cache]
+            if not missing_tables:
+                return
+        except Exception as exc:
+            logging.warning("Fast schema prefetch notice: %s", exc)
+    Base.metadata.create_all(bind=engine)
+    _migration_table_columns_cache.clear()
 
-Base.metadata.create_all(
-    bind=engine
-)
+
+_bootstrap_schema_and_column_cache()
 
 
 # ============================================================
 # DATABASE MIGRATION
 # ============================================================
-
-_migration_table_columns_cache = {}
 
 def add_column_if_missing(
     table_name,
@@ -2535,14 +2566,19 @@ def run_database_migration():
 
     # Ensure token_sequences table exists for concurrent safe token allocation
     try:
-        with engine.begin() as connection:
-            if engine.dialect.name == "postgresql":
-                # Acquire advisory lock to prevent concurrent worker startup deadlocks (QA-DB-001)
+        if engine.dialect.name == "postgresql":
+            with engine.connect() as ro_conn:
+                idx_exists = ro_conn.execute(text("""
+                    SELECT 1 FROM pg_indexes WHERE indexname = 'uq_tokens_doc_date_num' LIMIT 1;
+                """)).scalar()
+            if idx_exists:
+                return
+            with engine.begin() as connection:
+                # Acquire advisory lock only when migration is actually needed
                 advisory_locked = connection.execute(text("SELECT pg_try_advisory_lock(987654321);")).scalar()
                 if not advisory_locked:
                     return
                 try:
-                    # Check if index already exists to avoid redundant lock contention
                     idx_exists = connection.execute(text("""
                         SELECT 1 FROM pg_indexes WHERE indexname = 'uq_tokens_doc_date_num' LIMIT 1;
                     """)).scalar()
@@ -2602,7 +2638,8 @@ def run_database_migration():
                         """))
                 finally:
                     connection.execute(text("SELECT pg_advisory_unlock(987654321);"))
-            else:
+        else:
+            with engine.begin() as connection:
                 connection.execute(
                     text("""
                         CREATE TABLE IF NOT EXISTS token_sequences (
@@ -5494,7 +5531,7 @@ def health():
         "success": True,
 
         "status": "healthy",
-        "deploy_version": "2026-11-28-v4-doc-auth-fixed",
+        "deploy_version": "2026-12-06-v5-fastboot-remediated",
         "fastapi_version": fastapi.__version__,
     }
 
@@ -5812,10 +5849,11 @@ def request_patient_account_deletion_public(
     auth_verified = False
     if credentials and credentials.credentials:
         try:
-            payload = jwt.decode(credentials.credentials.strip(), JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
-            if payload.get("role") == "patient" and int(payload.get("sub", 0)) == patient.id:
+            payload = verify_and_decode_jwt(credentials.credentials.strip())
+            actor = _verify_active_actor_and_session(payload, db=db)
+            if actor.get("role") == "patient" and int(actor.get("user_id", 0)) == patient.id:
                 auth_verified = True
-            elif payload.get("role") == "admin":
+            elif actor.get("role") == "admin":
                 auth_verified = True
         except Exception:
             pass
@@ -6537,6 +6575,7 @@ async def register_hospital(
     # SAVE FILE
     # --------------------------------------------------------
 
+    store_object(BUCKET_HOSPITAL_MEDIA, f"certificates/{unique_name}", certificate_data, content_type, db=db)
     try:
 
         with open(
@@ -6553,11 +6592,6 @@ async def register_hospital(
         print(
             "Certificate save error:",
             error,
-        )
-
-        raise HTTPException(
-            status_code=500,
-            detail="Unable to save certificate",
         )
 
     # --------------------------------------------------------
@@ -6788,6 +6822,8 @@ async def register_hospital(
 
 
 
+    invalidate_admin_hospitals_cache(db=db)
+
     # --------------------------------------------------------
     # RESPONSE
     # --------------------------------------------------------
@@ -7003,6 +7039,9 @@ async def upload_hospital_photo(
                 except OSError:
                     pass
 
+    invalidate_hospital_cache(hospital_id, db=db)
+    invalidate_admin_hospitals_cache(db=db)
+
     return {
         "success": True,
         "message": "Hospital photo uploaded successfully.",
@@ -7084,14 +7123,14 @@ def get_hospital_photo(filename: str, db: Session = Depends(get_db)):
 # ============================================================
 _PUBLIC_HOSPITALS_CACHE_TTL = 60.0
 
-def get_cached_public_hospitals():
-    return dist_cache_get("public_hospitals:all")
+def get_cached_public_hospitals(db: Optional[Session] = None):
+    return dist_cache_get("public_hospitals:all", db=db)
 
-def set_cached_public_hospitals(data):
-    dist_cache_set("public_hospitals:all", data, ttl_seconds=_PUBLIC_HOSPITALS_CACHE_TTL)
+def set_cached_public_hospitals(data, db: Optional[Session] = None):
+    dist_cache_set("public_hospitals:all", data, ttl_seconds=_PUBLIC_HOSPITALS_CACHE_TTL, db=db)
 
-def invalidate_public_hospitals_cache():
-    dist_cache_delete("public_hospitals:all")
+def invalidate_public_hospitals_cache(db: Optional[Session] = None):
+    dist_cache_delete("public_hospitals:all", db=db)
 
 
 @app.get("/hospitals")
@@ -7099,7 +7138,7 @@ def get_hospitals(
     response: Response = None,
     db: Session = Depends(get_db),
 ):
-    cached = get_cached_public_hospitals()
+    cached = get_cached_public_hospitals(db=db)
     if cached is not None:
         if response:
             response.headers["Cache-Control"] = "public, max-age=60"
@@ -7125,7 +7164,7 @@ def get_hospitals(
         public_hospital_to_dict(hospital)
         for hospital in hospitals
     ]
-    set_cached_public_hospitals(data)
+    set_cached_public_hospitals(data, db=db)
     if response:
         response.headers["Cache-Control"] = "public, max-age=60"
         response.headers["X-Cache"] = "MISS"
@@ -7140,18 +7179,18 @@ def get_hospitals(
 # ============================================================
 _HOSPITAL_CACHE_TTL = 60.0
 
-def get_cached_hospital(hosp_id: int):
-    return dist_cache_get(f"hospital:{int(hosp_id)}")
+def get_cached_hospital(hosp_id: int, db: Optional[Session] = None):
+    return dist_cache_get(f"hospital:{int(hosp_id)}", db=db)
 
-def set_cached_hospital(hosp_id: int, data):
-    dist_cache_set(f"hospital:{int(hosp_id)}", data, ttl_seconds=_HOSPITAL_CACHE_TTL)
+def set_cached_hospital(hosp_id: int, data, db: Optional[Session] = None):
+    dist_cache_set(f"hospital:{int(hosp_id)}", data, ttl_seconds=_HOSPITAL_CACHE_TTL, db=db)
 
-def invalidate_hospital_cache(hosp_id: Optional[int] = None):
+def invalidate_hospital_cache(hosp_id: Optional[int] = None, db: Optional[Session] = None):
     if hosp_id is not None:
-        dist_cache_delete(f"hospital:{int(hosp_id)}")
+        dist_cache_delete(f"hospital:{int(hosp_id)}", db=db)
     else:
-        dist_cache_invalidate_prefix("hospital:")
-    invalidate_public_hospitals_cache()
+        dist_cache_invalidate_prefix("hospital:", db=db)
+    invalidate_public_hospitals_cache(db=db)
 
 @app.get("/hospitals/me")
 @app.get("/api/hospitals/me")
@@ -7177,9 +7216,10 @@ def get_hospital(
     is_authorized = False
     if credentials and credentials.credentials:
         try:
-            payload = decode_access_token(credentials.credentials)
-            role = payload.get("role")
-            user_id = payload.get("sub")
+            payload = verify_and_decode_jwt(credentials.credentials.strip())
+            actor = _verify_active_actor_and_session(payload, db=db)
+            role = actor.get("role")
+            user_id = actor.get("user_id")
             if (role == "hospital" and user_id and int(user_id) == hospital_id) or role == "admin":
                 is_authorized = True
         except Exception:
@@ -7199,7 +7239,7 @@ def get_hospital(
         return hospital_to_dict(hospital)
 
     # Public patient view
-    cached = get_cached_hospital(hospital_id)
+    cached = get_cached_hospital(hospital_id, db=db)
     if cached is not None:
         if response:
             response.headers["Cache-Control"] = "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
@@ -7208,6 +7248,10 @@ def get_hospital(
 
     hospital = (
         db.query(Hospital)
+        .options(
+            defer(Hospital.certificate_base64),
+            defer(Hospital.photo_base64),
+        )
         .filter(
             Hospital.id == hospital_id,
             Hospital.approval_status == "APPROVED",
@@ -7223,7 +7267,7 @@ def get_hospital(
         )
 
     result = public_hospital_to_dict(hospital)
-    set_cached_hospital(hospital_id, result)
+    set_cached_hospital(hospital_id, result, db=db)
     if response:
         response.headers["Cache-Control"] = "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
         response.headers["X-Cache"] = "MISS"
@@ -7488,8 +7532,8 @@ def update_hospital(
 
     db.refresh(hospital)
 
-    invalidate_hospital_cache(hospital_id)
-    invalidate_admin_hospitals_cache()
+    invalidate_hospital_cache(hospital_id, db=db)
+    invalidate_admin_hospitals_cache(db=db)
 
     return {
 
@@ -7614,14 +7658,14 @@ def get_departments(
 # ============================================================
 _DOCTOR_CACHE_TTL = 60.0  # Cache for 60 seconds
 
-def get_cached_doctors(cache_key: str):
-    return dist_cache_get(f"doctors:{cache_key}")
+def get_cached_doctors(cache_key: str, db: Optional[Session] = None):
+    return dist_cache_get(f"doctors:{cache_key}", db=db)
 
-def set_cached_doctors(cache_key: str, data):
-    dist_cache_set(f"doctors:{cache_key}", data, ttl_seconds=_DOCTOR_CACHE_TTL)
+def set_cached_doctors(cache_key: str, data, db: Optional[Session] = None):
+    dist_cache_set(f"doctors:{cache_key}", data, ttl_seconds=_DOCTOR_CACHE_TTL, db=db)
 
-def invalidate_doctor_cache():
-    dist_cache_invalidate_prefix("doctors:")
+def invalidate_doctor_cache(db: Optional[Session] = None):
+    dist_cache_invalidate_prefix("doctors:", db=db)
 
 # ============================================================
 # GET DOCTORS (CACHED & FAST)
@@ -7635,7 +7679,7 @@ def get_doctors(
     db: Session = Depends(get_db),
 ):
     cache_key = f"all_{hospital_id}_{department}"
-    cached = get_cached_doctors(cache_key)
+    cached = get_cached_doctors(cache_key, db=db)
     if cached is not None:
         if response:
             response.headers["Cache-Control"] = "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
@@ -7701,7 +7745,7 @@ def get_doctors(
         doctor_to_dict(doctor, hospitals_by_id.get(doctor.hospital_id))
         for doctor in doctors
     ]
-    set_cached_doctors(cache_key, result)
+    set_cached_doctors(cache_key, result, db=db)
 
     if response:
         response.headers["Cache-Control"] = "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
@@ -7723,7 +7767,7 @@ def get_hospital_doctors(
     db: Session = Depends(get_db),
 ):
     cache_key = f"hosp_{hospital_id}_{department}"
-    cached = get_cached_doctors(cache_key)
+    cached = get_cached_doctors(cache_key, db=db)
     if cached is not None:
         if response:
             response.headers["Cache-Control"] = "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
@@ -7772,7 +7816,7 @@ def get_hospital_doctors(
         doctor_to_dict(doctor, hospital)
         for doctor in doctors
     ]
-    set_cached_doctors(cache_key, result)
+    set_cached_doctors(cache_key, result, db=db)
 
     if response:
         response.headers["Cache-Control"] = "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
@@ -8988,7 +9032,7 @@ def create_free_token(
     if target_date < ist_today:
         raise HTTPException(status_code=400, detail="Cannot book appointment for past date.")
 
-    allocated_num = allocate_token_number(db, hospital.id, doctor.name, target_date, doctor.id)
+    allocated_num = allocate_token_number(db, hospital.id, doctor.department, doctor.name, target_date, doctor.id)
 
     new_token = Token(
         patient_id=patient.id,
@@ -9945,7 +9989,7 @@ async def upload_token_documents(
     Securely uploads one or multiple medical documents (PDF, JPG, JPEG, PNG) for a specific token.
     Validates token ownership, file magic bytes, file extensions, and file sizes.
     """
-    current_user = get_document_auth_user(credentials, token)
+    current_user = get_document_auth_user(credentials, token, db=db)
     token = db.query(Token).filter(Token.id == token_id).first()
     if not token:
         raise HTTPException(status_code=404, detail="Token record not found.")
@@ -10090,7 +10134,7 @@ def get_token_documents(
     token: Optional[str] = Query(None),
 ):
     """Retrieves all medical documents uploaded for a specific token with verified authorization."""
-    current_user = get_document_auth_user(credentials, token)
+    current_user = get_document_auth_user(credentials, token, db=db)
     token_record = db.query(Token).filter(Token.id == token_id).first()
     if not token_record:
         raise HTTPException(status_code=404, detail="Token record not found.")
@@ -10172,7 +10216,7 @@ def get_medical_document_file(
     token: Optional[str] = Query(None),
 ):
     """Allows authorized patients and hospitals to preview (inline) or download an uploaded medical document."""
-    current_user = get_document_auth_user(credentials, token)
+    current_user = get_document_auth_user(credentials, token, db=db)
     doc = db.query(MedicalDocument).filter(MedicalDocument.id == document_id).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Medical document not found.")
@@ -10267,7 +10311,7 @@ def delete_medical_document(
     token: Optional[str] = Query(None),
 ):
     """Allows authorized patient or hospital to delete an uploaded document."""
-    current_user = get_document_auth_user(credentials, token)
+    current_user = get_document_auth_user(credentials, token, db=db)
     doc = db.query(MedicalDocument).filter(MedicalDocument.id == document_id).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Medical document not found.")
@@ -10352,7 +10396,7 @@ def get_batch_token_documents(
         return {"success": True, "documents_by_token": {}}
 
     # Strictly enforce mandatory authentication on batch medical documents (QA-SEC-003)
-    current_user = get_document_auth_user(credentials, token)
+    current_user = get_document_auth_user(credentials, token, db=db)
     if not current_user:
         raise HTTPException(
             status_code=401,
@@ -11322,7 +11366,7 @@ def get_token_live_status(
 
     # Authorize caller for full private medical details
     is_authorized = False
-    current_user = get_optional_auth_user(credentials, token)
+    current_user = get_optional_auth_user(credentials, token, db=db)
 
     if current_user:
         role = current_user.get("role")
@@ -11973,10 +12017,11 @@ async def register_heartbeat(
     token_verified = False
     if auth_header and auth_header.startswith("Bearer "):
         try:
-            token_str = auth_header.split(" ")[1]
-            payload = jwt.decode(token_str, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
-            user_id = int(payload.get("sub"))
-            role = payload.get("role", "visitor")
+            token_str = auth_header.split(" ", 1)[1].strip()
+            payload = verify_and_decode_jwt(token_str)
+            actor = _verify_active_actor_and_session(payload, db=db)
+            user_id = int(actor["user_id"])
+            role = actor["role"]
             token_verified = True
         except Exception:
             pass
@@ -12324,14 +12369,14 @@ def admin_login(
 
 _ADMIN_HOSPITALS_CACHE_TTL = 60.0
 
-def get_cached_admin_hospitals():
-    return dist_cache_get("admin_hospitals:all")
+def get_cached_admin_hospitals(db: Optional[Session] = None):
+    return dist_cache_get("admin_hospitals:all", db=db)
 
-def set_cached_admin_hospitals(data):
-    dist_cache_set("admin_hospitals:all", data, ttl_seconds=_ADMIN_HOSPITALS_CACHE_TTL)
+def set_cached_admin_hospitals(data, db: Optional[Session] = None):
+    dist_cache_set("admin_hospitals:all", data, ttl_seconds=_ADMIN_HOSPITALS_CACHE_TTL, db=db)
 
-def invalidate_admin_hospitals_cache():
-    dist_cache_delete("admin_hospitals:all")
+def invalidate_admin_hospitals_cache(db: Optional[Session] = None):
+    dist_cache_delete("admin_hospitals:all", db=db)
 
 @app.get("/admin/hospitals")
 def admin_get_hospitals(
@@ -12341,7 +12386,7 @@ def admin_get_hospitals(
     current_user: dict = Depends(require_role("admin")),
 ):
     if not include_deleted:
-        cached = get_cached_admin_hospitals()
+        cached = get_cached_admin_hospitals(db=db)
         if cached is not None:
             if response:
                 response.headers["Cache-Control"] = "private, max-age=60"
@@ -12403,7 +12448,7 @@ def admin_get_hospitals(
         result.append(hospital_data)
 
     if not include_deleted:
-        set_cached_admin_hospitals(result)
+        set_cached_admin_hospitals(result, db=db)
     if response:
         response.headers["Cache-Control"] = "private, max-age=60"
         response.headers["X-Cache"] = "MISS"
@@ -12527,9 +12572,8 @@ def verify_hospital_certificate(
     db.commit()
     db.refresh(hospital)
 
-    invalidate_admin_hospitals_cache()
-    invalidate_public_hospitals_cache()
-    invalidate_hospital_cache(hospital.id)
+    invalidate_admin_hospitals_cache(db=db)
+    invalidate_hospital_cache(hospital.id, db=db)
 
     return {
         "success": True,
@@ -12582,9 +12626,8 @@ def reject_hospital_certificate(
         details=f"Certificate rejection reason: {hospital.rejection_reason}"
     )
 
-    invalidate_admin_hospitals_cache()
-    invalidate_public_hospitals_cache()
-    invalidate_hospital_cache(hospital.id)
+    invalidate_admin_hospitals_cache(db=db)
+    invalidate_hospital_cache(hospital.id, db=db)
 
     if hospital.email:
         subj = f"Q-Arovia Notice: Certificate Rejected for {hospital.name}"
@@ -12800,9 +12843,8 @@ def approve_hospital(
     except Exception as ws_err:
         logging.warning("Hospital approve WS broadcast skipped: %s", ws_err)
 
-    invalidate_admin_hospitals_cache()
-    invalidate_public_hospitals_cache()
-    invalidate_hospital_cache(hospital.id)
+    invalidate_admin_hospitals_cache(db=db)
+    invalidate_hospital_cache(hospital.id, db=db)
 
     if hospital.email:
         subj = f"🎉 [Q-Arovia] Congratulations! {hospital.name} Has Been Verified & Approved"
@@ -12928,9 +12970,8 @@ def reject_hospital(
         details=f"Reason: {hospital.rejection_reason}"
     )
 
-    invalidate_admin_hospitals_cache()
-    invalidate_public_hospitals_cache()
-    invalidate_hospital_cache(hospital.id)
+    invalidate_admin_hospitals_cache(db=db)
+    invalidate_hospital_cache(hospital.id, db=db)
 
     if hospital.email:
         subj = f"Q-Arovia Action Required: Hospital Registration Status for {hospital.name}"
@@ -13004,9 +13045,8 @@ def publish_hospital(
     except Exception as ws_err:
         logging.warning("Hospital publish WS broadcast skipped: %s", ws_err)
 
-    invalidate_admin_hospitals_cache()
-    invalidate_public_hospitals_cache()
-    invalidate_hospital_cache(hospital.id)
+    invalidate_admin_hospitals_cache(db=db)
+    invalidate_hospital_cache(hospital.id, db=db)
 
     if hospital.email:
         subj = f"🚀 [Q-Arovia] Your Hospital {hospital.name} is Now Live & Published!"
@@ -13131,9 +13171,8 @@ def unpublish_hospital(
     except Exception as ws_err:
         logging.warning("Hospital unpublish WS broadcast skipped: %s", ws_err)
 
-    invalidate_admin_hospitals_cache()
-    invalidate_public_hospitals_cache()
-    invalidate_hospital_cache(hospital.id)
+    invalidate_admin_hospitals_cache(db=db)
+    invalidate_hospital_cache(hospital.id, db=db)
 
     return {
         "success": True,
@@ -13343,10 +13382,9 @@ def restore_admin_hospital_backup(
     result = restore_hospital_from_backup(db, backup_id, admin_email)
     if not result.get("success"):
         raise HTTPException(status_code=result.get("status_code", 400), detail=result.get("message"))
-    invalidate_doctor_cache()
-    invalidate_hospital_cache()
-    invalidate_public_hospitals_cache()
-    invalidate_admin_hospitals_cache()
+    invalidate_doctor_cache(db=db)
+    invalidate_hospital_cache(db=db)
+    invalidate_admin_hospitals_cache(db=db)
     return result
 
 
@@ -14254,14 +14292,8 @@ def broadcast_now(coro):
     except Exception as e:
         logging.warning("WebSocket broadcast_now warning: %s", e)
 
-@app.on_event("startup")
-def on_app_startup():
-    global _MAIN_EVENT_LOOP
-    try:
-        _MAIN_EVENT_LOOP = asyncio.get_event_loop()
-    except Exception:
-        pass
-    """Startup routine: purge tokens older than 90 days, patient inquiries >24h, and expired distributed state."""
+def _run_startup_maintenance_worker():
+    """Background startup maintenance: purge expired tokens, inquiries, and distributed state."""
     db = SessionLocal()
     try:
         purged = purge_expired_hospital_tokens(db)
@@ -14274,6 +14306,20 @@ def on_app_startup():
         logging.warning("Startup maintenance note: %s", exc)
     finally:
         db.close()
+
+
+@app.on_event("startup")
+def on_app_startup():
+    global _MAIN_EVENT_LOOP
+    try:
+        _MAIN_EVENT_LOOP = asyncio.get_event_loop()
+    except Exception:
+        pass
+    threading.Thread(
+        target=_run_startup_maintenance_worker,
+        name="startup-maintenance",
+        daemon=True,
+    ).start()
 
 print()
 print("================================================")
@@ -14379,6 +14425,9 @@ async def admin_upload_hospital_photo(
     hospital.photo_base64 = base64.b64encode(content).decode("utf-8")
     db.commit()
     db.refresh(hospital)
+
+    invalidate_hospital_cache(hospital_id, db=db)
+    invalidate_admin_hospitals_cache(db=db)
 
     return {
         "success": True,
@@ -15359,17 +15408,14 @@ def get_active_ads(response: Response, db: Session = Depends(get_db)):
     response.headers["Expires"] = "0"
 
     now = datetime.utcnow()
-    # Auto-expire past ads only when expires_at is explicitly set
-    db.query(HospitalAdvertisement).filter(
-        HospitalAdvertisement.is_active == True,
-        HospitalAdvertisement.expires_at != None,
-        HospitalAdvertisement.expires_at <= now,
-    ).update({"is_active": False}, synchronize_session=False)
-    db.commit()
-
     rows = (
         db.query(HospitalAdvertisement, Hospital)
         .join(Hospital, Hospital.id == HospitalAdvertisement.hospital_id)
+        .options(
+            defer(Hospital.certificate_base64),
+            defer(Hospital.photo_base64),
+            defer(HospitalAdvertisement.image_base64),
+        )
         .filter(
             Hospital.is_published == True,
             Hospital.approval_status == "APPROVED",
@@ -15380,25 +15426,26 @@ def get_active_ads(response: Response, db: Session = Depends(get_db)):
                 HospitalAdvertisement.approval_status == "APPROVED",
                 HospitalAdvertisement.approval_status == None,
             ),
-            or_(
-                HospitalAdvertisement.expires_at == None,
-                HospitalAdvertisement.expires_at > now,
-            ),
         )
         .order_by(HospitalAdvertisement.id.desc())
         .all()
     )
 
+    expired_ad_ids = []
     ads_list = []
     for ad, hospital in rows:
+        if ad.expires_at is not None and ad.expires_at <= now:
+            expired_ad_ids.append(ad.id)
+            continue
+
         hosp_name = hospital.name if hospital else "Featured Healthcare Partner"
         hosp_city = (hospital.city or "") if hospital else ""
         hosp_img = (hospital.image_url or "") if hospital else ""
         hosp_phone = (hospital.phone or "") if hospital else ""
         hosp_id = hospital.id if hospital else (ad.hospital_id or 0)
 
-        # Asset fallback: ad image -> base64 -> hospital image
-        ad_img = ad.image_url or getattr(ad, "image_base64", None) or hosp_img or ""
+        # Asset fallback: ad image -> deferred base64 only when image_url missing -> hospital image
+        ad_img = ad.image_url or (getattr(ad, "image_base64", None) if not ad.image_url else None) or hosp_img or ""
 
         ads_list.append({
             "id": ad.id,
@@ -15418,6 +15465,15 @@ def get_active_ads(response: Response, db: Session = Depends(get_db)):
             "expires_at": ad.expires_at.strftime("%b %d, %Y") if ad.expires_at else "Active",
             "activated_at": ad.activated_at.strftime("%b %d, %Y") if ad.activated_at else "",
         })
+
+    if expired_ad_ids:
+        try:
+            db.query(HospitalAdvertisement).filter(
+                HospitalAdvertisement.id.in_(expired_ad_ids)
+            ).update({"is_active": False}, synchronize_session=False)
+            db.commit()
+        except Exception:
+            db.rollback()
 
     # Shuffle so view is dynamic and rotating (not fixed to one hospital)
     random.shuffle(ads_list)
@@ -16390,7 +16446,7 @@ class ConnectionManager:
             return None
 
     async def broadcast_to_hospital(self, hospital_id: int, message: dict):
-        self.persist_distributed_event("hospital", str(hospital_id), message)
+        await asyncio.to_thread(self.persist_distributed_event, "hospital", str(hospital_id), message)
         try:
             h_int = int(hospital_id)
             sockets = list(self.hospital_connections.get(h_int, set()))
@@ -16406,7 +16462,7 @@ class ConnectionManager:
         if not phone:
             return
         clean_phone = "".join(filter(str.isdigit, str(phone)))[-10:]
-        self.persist_distributed_event("patient", clean_phone, message)
+        await asyncio.to_thread(self.persist_distributed_event, "patient", clean_phone, message)
         sockets = list(self.patient_connections.get(clean_phone, set()))
         for ws in sockets:
             try:
@@ -16415,7 +16471,7 @@ class ConnectionManager:
                 self.disconnect(ws)
 
     async def broadcast_to_admins(self, message: dict):
-        self.persist_distributed_event("admin", None, message)
+        await asyncio.to_thread(self.persist_distributed_event, "admin", None, message)
         sockets = list(self.admin_connections)
         for ws in sockets:
             try:
@@ -16753,47 +16809,50 @@ async def websocket_messages_endpoint(
     clean_phone = None
     authenticated_hospital_id = None
 
-    # ---------------------------------------------------------
-    # STEP 1: RESOLVE AUTHENTICATION (TICKET -> JWT -> VISITOR)
-    # ---------------------------------------------------------
-    if ticket:
-        ticket_data = consume_ws_ticket(ticket)
-        if ticket_data:
-            user_id = ticket_data["user_id"]
-            authenticated_role = ticket_data["role"]
-            clean_phone = ticket_data["phone"]
-            authenticated_hospital_id = ticket_data["hospital_id"]
-        else:
-            logging.warning("WebSocket ticket rejected or expired: %s", (ticket[:10] if ticket else ""))
-            await websocket.close(code=4403, reason="Invalid or expired WebSocket ticket")
-            return
+    close_code = None
+    close_reason = None
 
-    elif token:
-        token_str = token.strip()
-        try:
-            payload = verify_and_decode_jwt(token_str)
-            actor = _verify_active_actor_and_session(payload)
-            user_id = actor["user_id"]
-            authenticated_role = actor["role"]
-            if authenticated_role == "hospital":
-                authenticated_hospital_id = user_id
-        except HTTPException as exc:
-            logging.warning("WebSocket JWT verification rejected: %s", exc.detail)
-            await websocket.close(code=4403, reason=str(exc.detail)[:120])
-            return
-        except Exception as e:
-            logging.warning("WebSocket JWT verification failed: %s", e)
-            await websocket.close(code=4403, reason="Invalid or expired authentication token")
-            return
+    with SessionLocal() as db_ws:
+        # ---------------------------------------------------------
+        # STEP 1: RESOLVE AUTHENTICATION (TICKET -> JWT -> VISITOR)
+        # ---------------------------------------------------------
+        if ticket:
+            ticket_data = consume_ws_ticket(ticket, db=db_ws)
+            if ticket_data:
+                user_id = ticket_data["user_id"]
+                authenticated_role = ticket_data["role"]
+                clean_phone = ticket_data["phone"]
+                authenticated_hospital_id = ticket_data["hospital_id"]
+            else:
+                logging.warning("WebSocket ticket rejected or expired: %s", (ticket[:10] if ticket else ""))
+                close_code = 4403
+                close_reason = "Invalid or expired WebSocket ticket"
 
-        if not user_id or not authenticated_role:
-            logging.warning("WebSocket JWT verification rejected")
-            await websocket.close(code=4403, reason="Invalid or expired authentication token")
-            return
+        elif token:
+            token_str = token.strip()
+            try:
+                payload = verify_and_decode_jwt(token_str)
+                actor = _verify_active_actor_and_session(payload, db=db_ws)
+                user_id = actor["user_id"]
+                authenticated_role = actor["role"]
+                if authenticated_role == "hospital":
+                    authenticated_hospital_id = user_id
+            except HTTPException as exc:
+                logging.warning("WebSocket JWT verification rejected: %s", exc.detail)
+                close_code = 4403
+                close_reason = str(exc.detail)[:120]
+            except Exception as e:
+                logging.warning("WebSocket JWT verification failed: %s", e)
+                close_code = 4403
+                close_reason = "Invalid or expired authentication token"
 
-    elif role in ("public_display", "visitor", "display", "hospital") and hospital_id:
-        with SessionLocal() as db_check:
-            hosp = db_check.query(Hospital).filter(
+            if close_code is None and (not user_id or not authenticated_role):
+                logging.warning("WebSocket JWT verification rejected")
+                close_code = 4403
+                close_reason = "Invalid or expired authentication token"
+
+        elif role in ("public_display", "visitor", "display", "hospital") and hospital_id:
+            hosp = db_ws.query(Hospital).filter(
                 Hospital.id == hospital_id,
                 Hospital.approval_status == "APPROVED",
                 Hospital.is_published == True,
@@ -16801,60 +16860,66 @@ async def websocket_messages_endpoint(
             ).first()
             if not hosp:
                 logging.warning("Public display WebSocket rejected: hospital %s not found or unpublished", hospital_id)
-                await websocket.close(code=4404, reason="Hospital display not found or unpublished")
-                return
-            authenticated_role = "visitor"
-            authenticated_hospital_id = hosp.id
-            user_id = None
-            clean_phone = None
+                close_code = 4404
+                close_reason = "Hospital display not found or unpublished"
+            else:
+                authenticated_role = "visitor"
+                authenticated_hospital_id = hosp.id
+                user_id = None
+                clean_phone = None
 
-    else:
-        logging.warning("WebSocket connection attempt missing credentials (role=%s, phone=%s, hosp=%s)", role, phone, hospital_id)
-        await websocket.close(code=4403, reason="Authentication token or ticket required")
+        else:
+            logging.warning("WebSocket connection attempt missing credentials (role=%s, phone=%s, hosp=%s)", role, phone, hospital_id)
+            close_code = 4403
+            close_reason = "Authentication token or ticket required"
+
+        # ---------------------------------------------------------
+        # STEP 2: STRICT DATABASE VERIFICATION & OWNERSHIP CHECKS
+        # ---------------------------------------------------------
+        if close_code is None:
+            if authenticated_role == "patient":
+                pat = db_ws.query(Patient).filter(Patient.id == user_id).first()
+                if not pat or getattr(pat, "is_deleted", False) or str(getattr(pat, "account_status", "") or "").upper() in ("SUSPENDED", "ARCHIVED", "DEACTIVATED"):
+                    logging.warning("WebSocket rejected: patient ID %s not found or deactivated", user_id)
+                    close_code = 4404
+                    close_reason = "Patient account not found or deactivated"
+                else:
+                    patient_phone = normalize_phone_last10(pat.phone)
+                    if phone:
+                        requested_phone = normalize_phone_last10(phone)
+                        if requested_phone and requested_phone != patient_phone:
+                            logging.warning("WebSocket phone mismatch rejected: authed=%s, requested=%s", patient_phone, requested_phone)
+                            close_code = 4403
+                            close_reason = "Unauthorized phone identity mismatch"
+                    if close_code is None:
+                        clean_phone = patient_phone
+
+            elif authenticated_role == "hospital":
+                hosp = db_ws.query(Hospital).filter(
+                    Hospital.id == user_id,
+                    or_(Hospital.is_deleted == False, Hospital.is_deleted.is_(None)),
+                ).first()
+                if not hosp or str(getattr(hosp, "account_status", "ACTIVE") or "").upper() in ("SUSPENDED", "DEACTIVATED") or str(getattr(hosp, "approval_status", "") or "").upper() in ("SUSPENDED", "REJECTED"):
+                    logging.warning("WebSocket rejected: hospital ID %s not found or deleted/suspended", user_id)
+                    close_code = 4404
+                    close_reason = "Hospital account not found or deactivated"
+                elif hospital_id and int(hospital_id) != hosp.id:
+                    logging.warning("WebSocket hospital ownership mismatch: authed=%s, requested=%s", hosp.id, hospital_id)
+                    close_code = 4403
+                    close_reason = "Unauthorized hospital ID mismatch"
+                else:
+                    authenticated_hospital_id = hosp.id
+
+            elif authenticated_role == "admin":
+                adm = db_ws.query(Admin).filter(Admin.id == user_id).first()
+                if not adm or getattr(adm, "is_deleted", False) or not getattr(adm, "is_active", True):
+                    logging.warning("WebSocket rejected: admin ID %s not found or inactive", user_id)
+                    close_code = 4404
+                    close_reason = "Admin account not found or inactive"
+
+    if close_code is not None:
+        await websocket.close(code=close_code, reason=close_reason)
         return
-
-    # ---------------------------------------------------------
-    # STEP 2: STRICT DATABASE VERIFICATION & OWNERSHIP CHECKS
-    # ---------------------------------------------------------
-    with SessionLocal() as db_session:
-        if authenticated_role == "patient":
-            pat = db_session.query(Patient).filter(Patient.id == user_id).first()
-            if not pat:
-                logging.warning("WebSocket rejected: patient ID %s not found in DB", user_id)
-                await websocket.close(code=4404, reason="Patient account not found")
-                return
-            patient_phone = normalize_phone_last10(pat.phone)
-            # Enforce phone ownership check if phone query was passed
-            if phone:
-                requested_phone = normalize_phone_last10(phone)
-                if requested_phone and requested_phone != patient_phone:
-                    logging.warning("WebSocket phone mismatch rejected: authed=%s, requested=%s", patient_phone, requested_phone)
-                    await websocket.close(code=4403, reason="Unauthorized phone identity mismatch")
-                    return
-            clean_phone = patient_phone
-
-        elif authenticated_role == "hospital":
-            hosp = db_session.query(Hospital).filter(
-                Hospital.id == user_id,
-                or_(Hospital.is_deleted == False, Hospital.is_deleted.is_(None)),
-            ).first()
-            if not hosp:
-                logging.warning("WebSocket rejected: hospital ID %s not found or deleted", user_id)
-                await websocket.close(code=4404, reason="Hospital account not found or deactivated")
-                return
-            # Enforce hospital ownership check if hospital_id query was passed
-            if hospital_id and int(hospital_id) != hosp.id:
-                logging.warning("WebSocket hospital ownership mismatch: authed=%s, requested=%s", hosp.id, hospital_id)
-                await websocket.close(code=4403, reason="Unauthorized hospital ID mismatch")
-                return
-            authenticated_hospital_id = hosp.id
-
-        elif authenticated_role == "admin":
-            adm = db_session.query(Admin).filter(Admin.id == user_id).first()
-            if not adm:
-                logging.warning("WebSocket rejected: admin ID %s not found in DB", user_id)
-                await websocket.close(code=4404, reason="Admin account not found")
-                return
 
     client_info = {
         "role": authenticated_role,

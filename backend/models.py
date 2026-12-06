@@ -16,6 +16,8 @@ from sqlalchemy import (
     LargeBinary,
 )
 
+from sqlalchemy.orm import deferred
+
 from database import Base
 
 
@@ -75,8 +77,8 @@ class Hospital(Base):
         String(30), default="PENDING", nullable=False
     )
     license_id = Column(String(255), nullable=True)
-    certificate_base64 = Column(Text, nullable=True)
-    photo_base64 = Column(Text, nullable=True)
+    certificate_base64 = deferred(Column(Text, nullable=True))
+    photo_base64 = deferred(Column(Text, nullable=True))
 
     # Login
     password = Column(String(255), nullable=False)
@@ -156,7 +158,7 @@ class Doctor(Base):
     specialization = Column(String(255), nullable=True)
     experience = Column(String(100), nullable=True)
     image_url = Column(String(500), nullable=True)
-    photo_base64 = Column(Text, nullable=True)
+    photo_base64 = deferred(Column(Text, nullable=True))
     room_number = Column(String(50), nullable=True)
     daily_token_limit = Column(Integer, default=50, nullable=True)
     token_fee = Column(Integer, default=50, nullable=True)
@@ -435,7 +437,7 @@ class HospitalAdvertisement(Base):
     title = Column(String(255), nullable=False)
     description = Column(String(1000), nullable=True)
     image_url = Column(String(500), nullable=True)
-    image_base64 = Column(Text, nullable=True)
+    image_base64 = deferred(Column(Text, nullable=True))
     target_phone = Column(String(50), nullable=True)
     target_link = Column(String(500), nullable=True)
     amount_paid = Column(Float, default=999.0)

@@ -541,7 +541,8 @@
 
   }
 
-  async function loadHospitalsForCards() {
+  async function loadHospitalsForCards(retryAttempt) {
+    const attempt = typeof retryAttempt === "number" ? retryAttempt : 0;
     const container = byId("hospitalCards");
     const empty = byId("emptyHospitals");
     const count = byId("hospitalCount");
@@ -588,12 +589,13 @@
 
     const timeoutId = setTimeout(function () {
       controller.abort();
-    }, 12000);
+    }, 25000);
 
     try {
       const response = await fetch(API_BASE + "/hospitals", {
         method: "GET",
         headers: { Accept: "application/json" },
+        cache: "no-store",
         signal: controller.signal
       });
 
@@ -624,12 +626,17 @@
 
       renderHospitalCards();
       renderRecentHospitals();
-      fetchActiveAds();
     } catch (error) {
       if (error.name === "AbortError") {
         console.error("Q-Arovia: Hospital request timed out or was cancelled.");
       } else {
         console.error("Q-Arovia hospital loading error:", error);
+      }
+
+      if (attempt < 1) {
+        setTimeout(function () {
+          loadHospitalsForCards(attempt + 1);
+        }, 2000);
       }
 
       // If we already have cached hospitals rendered, do NOT wipe the UI with an error box!
