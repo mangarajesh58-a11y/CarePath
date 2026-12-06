@@ -13,6 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="qarovia-i18n.js"></script>
   <script src="qarovia-instant-nav.js"></script>
+  <script src="./patient-bottom-nav.js"></script>
   <script>
     (function() {
       try {
@@ -148,7 +149,7 @@
     /* Slide-out Drawer (Hidden by Default) */
     .drawer-backdrop {
       position: fixed; inset: 0; background: rgba(15, 23, 42, 0.52);
-      z-index: 120; opacity: 0; pointer-events: none; transition: opacity 0.22s ease;
+      z-index: 10010; opacity: 0; pointer-events: none; transition: opacity 0.22s ease;
       backdrop-filter: blur(2px);
     }
     .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
@@ -156,7 +157,7 @@
       position: fixed; top: 0; right: 0; bottom: 0;
       width: min(350px, 88vw); max-width: 100%;
       background: var(--surface); border-left: 1px solid var(--border);
-      z-index: 130; transform: translateX(100%);
+      z-index: 10020; transform: translateX(100%);
       transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
       display: flex; flex-direction: column;
       box-shadow: -12px 0 36px rgba(15, 23, 42, 0.22);
@@ -305,19 +306,6 @@
       gap: 10px; margin-bottom: 14px;
     }
 
-    .mobile-bottom-dock {
-      position: fixed; bottom: 0; left: 0; right: 0; z-index: 60;
-      background: var(--surface); border-top: 1px solid var(--border);
-      display: flex; justify-content: space-around;
-      padding: 8px 6px calc(8px + var(--safe-bottom));
-    }
-    .dock-item {
-      text-decoration: none; color: var(--muted); font-size: 11px; font-weight: 700;
-      display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 56px;
-    }
-    .dock-item.active { color: var(--primary); }
-    .dock-icon { font-size: 18px; }
-
     @media (max-width: 640px) {
       .kv-list { grid-template-columns: 1fr; }
       .dash-sections-grid { grid-template-columns: 1fr; }
@@ -458,7 +446,8 @@
         <span data-i18n="sec_offers">OFFERS &amp; REWARDS</span><span>▾</span>
       </button>
       <div class="acc-items" id="grp-offers">
-        <button type="button" class="menu-btn" data-menu="offers" onclick="openMenu('offers')"><span>🎁 <span data-i18n="m_offers">Offers &amp; Discounts</span></span></button>
+        <a href="offers.html" class="menu-btn" style="text-decoration:none;box-sizing:border-box;"><span>🎁 <span>Offers</span></span><span class="menu-badge">Open →</span></a>
+        <button type="button" class="menu-btn" data-menu="offers" onclick="openMenu('offers')"><span>🏷️ <span data-i18n="m_offers">Offers &amp; Discounts</span></span></button>
         <button type="button" class="menu-btn" data-menu="rewards" onclick="openMenu('rewards')"><span>🏆 <span data-i18n="m_rewards">My Rewards</span></span></button>
         <button type="button" class="menu-btn" data-menu="referrals" onclick="openMenu('referrals')"><span>🤝 <span data-i18n="m_refer">Refer &amp; Earn</span></span></button>
         <button type="button" class="menu-btn" data-menu="membership" onclick="openMenu('membership')"><span>👑 <span data-i18n="m_membership">Membership Plans</span></span></button>
@@ -504,14 +493,6 @@
     </div>
   </div>
 </aside>
-
-<nav class="mobile-bottom-dock" aria-label="Mobile Navigation">
-  <a href="dashboard.html" class="dock-item"><span class="dock-icon">🏥</span><span>Hospitals</span></a>
-  <a href="doctor.html" class="dock-item"><span class="dock-icon">🩺</span><span>Doctors</span></a>
-  <a href="offers.html" class="dock-item"><span class="dock-icon">🎁</span><span>Offers</span></a>
-  <a href="my-tokens.html" class="dock-item"><span class="dock-icon">🎟️</span><span>Tokens</span></a>
-  <a href="profile.html" class="dock-item active"><span class="dock-icon">👤</span><span>Account</span></a>
-</nav>
 
 <script>
 const API = (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost")

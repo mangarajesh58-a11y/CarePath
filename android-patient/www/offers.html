@@ -129,32 +129,8 @@
             font-size: 11px;
             font-weight: 800;
         }
-        .mobile-bottom-dock {
-            position: fixed;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            background: rgba(255,255,255,0.96);
-            backdrop-filter: blur(12px);
-            border-top: 1px solid #e2e8f0;
-            display: flex;
-            justify-content: space-around;
-            padding: 8px 6px calc(8px + env(safe-area-inset-bottom, 0px));
-            z-index: 50;
-        }
-        .dock-item {
-            text-decoration: none;
-            color: #64748b;
-            font-size: 11px;
-            font-weight: 700;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 2px;
-        }
-        .dock-item.active { color: #0284c7; }
-        .dock-icon { font-size: 18px; }
     </style>
+    <script src="./patient-bottom-nav.js"></script>
 </head>
 
 <body>
@@ -193,14 +169,6 @@
 
     <div id="tabContent">Loading live offers...</div>
 </div>
-
-<nav class="mobile-bottom-dock" aria-label="Mobile Navigation">
-    <a href="dashboard.html" class="dock-item"><span class="dock-icon">🏥</span><span>Hospitals</span></a>
-    <a href="doctor.html" class="dock-item"><span class="dock-icon">🩺</span><span>Doctors</span></a>
-    <a href="offers.html" class="dock-item active"><span class="dock-icon">🎁</span><span>Offers</span></a>
-    <a href="my-tokens.html" class="dock-item"><span class="dock-icon">🎟️</span><span>Tokens</span></a>
-    <a href="profile.html" class="dock-item"><span class="dock-icon">👤</span><span>Profile</span></a>
-</nav>
 
 <script>
 const API = localStorage.getItem('qarovia_api') || 'https://carepath-3q9q.onrender.com';
