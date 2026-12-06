@@ -119,8 +119,9 @@
             }
         });
 
-        // Hide navigation links pointing to owner-only pages in Staff Mode
+        // Hide navigation links pointing to owner-only pages in Staff Mode (never hide shared bottom nav)
         document.querySelectorAll("a[href]").forEach(function (link) {
+            if (link.closest && link.closest("#qarovia-hospital-bottom-nav")) return;
             var href = link.getAttribute("href") || "";
             if (OWNER_ONLY_PAGE_RE.test(href)) {
                 if (staffMode) {

@@ -7,6 +7,7 @@
   <title>Q-Arovia — Hospital Management Center</title>
   <link rel="icon" type="image/png" href="qarovia-ai-small.png">
   <script src="./qarovia-hospital-roles.js"></script>
+  <script src="./hospital-bottom-nav.js"></script>
   <script>guardOwnerOnlyPage("dashboard.html");</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -326,6 +327,7 @@
     <div class="acc-grp">
       <button type="button" class="acc-head" onclick="toggleGrp('g-opd')"><span>OPD &amp; Operations</span><span>▾</span></button>
       <div class="acc-items" id="g-opd">
+        <button class="m-btn" data-k="call_console" onclick="window.location.href='dashboard.html'"><span>📢 OPD Call Console</span></button>
         <button class="m-btn" data-k="schedules" data-perm="doctors" onclick="openHMenu('schedules')"><span>📆 OPD Schedules</span></button>
         <button class="m-btn" data-k="queue_settings" data-perm="settings" onclick="openHMenu('queue_settings')"><span>🎫 Token &amp; Queue Settings</span></button>
         <button class="m-btn" data-k="duty" data-perm="doctors" onclick="openHMenu('duty')"><span>✅ Doctor Duty &amp; Availability</span></button>
@@ -372,14 +374,6 @@
     </div>
   </div>
 </aside>
-
-<nav class="mobile-bottom-dock">
-  <a href="dashboard.html" class="dock-item"><span>🏠</span><span>Call</span></a>
-  <a href="token-queue.html" class="dock-item"><span>🎟️</span><span>Queue</span></a>
-  <a href="doctors.html" class="dock-item"><span>🩺</span><span>Doctors</span></a>
-  <a href="offers.html" class="dock-item"><span>🎁</span><span>Offers</span></a>
-  <a href="profile.html" class="dock-item active"><span>⚙️</span><span>Center</span></a>
-</nav>
 
 <script src="script.js"></script>
 <script>
