@@ -1722,11 +1722,18 @@
     // UNIFIED REAL-TIME AUTO-SYNCHRONIZATION (WEB, ANDROID, IOS)
     // ============================================================
     if (typeof QAroviaRealtime !== "undefined") {
-      const activePhone = currentPhone || localStorage.getItem("patientPhone") || "";
+      const activePhone =
+        localStorage.getItem("patientPhone") ||
+        localStorage.getItem("patient_phone") ||
+        localStorage.getItem("phone") ||
+        sessionStorage.getItem("patientPhone") ||
+        sessionStorage.getItem("patient_phone") ||
+        "";
+      const activeToken = getPatientAuthToken();
       QAroviaRealtime.connect({
         role: "patient",
         phone: activePhone,
-        token: currentToken,
+        token: activeToken,
       });
 
       // Synchronize immediately when a token is booked, called, completed, or cancelled

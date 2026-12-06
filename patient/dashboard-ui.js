@@ -10,12 +10,26 @@
   const API_BASE = "https://carepath-3q9q.onrender.com";
   const RECENT_KEY = "QAroviaRecentlyViewed";
 
-  const FALLBACK_HOSPITAL_PHOTOS = [
-    "https://images.unsplash.com/photo-1586773860418-d37222d8fce3?auto=format&fit=crop&w=900&q=80",
-    "https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?auto=format&fit=crop&w=900&q=80",
-    "https://images.unsplash.com/photo-1538108149393-fbbd81895907?auto=format&fit=crop&w=900&q=80",
-    "https://images.unsplash.com/photo-1516549655169-df83a0774514?auto=format&fit=crop&w=900&q=80"
-  ];
+  function attachRealImageWithRetry(imgEl, realUrl, maxRetries) {
+    if (!imgEl || !realUrl) return;
+    const limit = typeof maxRetries === "number" ? maxRetries : 2;
+    let attempt = 0;
+    imgEl.src = realUrl;
+    imgEl.onerror = function () {
+      if (attempt >= limit || /^data:/i.test(realUrl)) {
+        imgEl.onerror = null;
+        imgEl.style.display = "none";
+        return;
+      }
+      attempt += 1;
+      const sep = realUrl.indexOf("?") === -1 ? "?" : "&";
+      setTimeout(function () {
+        if (imgEl.isConnected) {
+          imgEl.src = realUrl + sep + "_r=" + attempt;
+        }
+      }, 1500 * attempt);
+    };
+  }
 
   let hospitalRecords = [];
   let activeSponsoredAds = [];
@@ -716,7 +730,7 @@
     return Number.isFinite(fee) && fee >= 0 ? fee : 0;
   }
 
-  function hospitalPhoto(hospital, index) {
+  function hospitalPhoto(hospital) {
     const images = Array.isArray(hospital.images)
       ? hospital.images
       : [];
@@ -735,7 +749,7 @@
     if (typeof candidate === "string" && candidate.trim()) {
       const value = candidate.trim();
 
-      if (/^https?:\/\//i.test(value)) {
+      if (/^https?:\/\//i.test(value) || /^data:image\//i.test(value)) {
         return value;
       }
 
@@ -746,9 +760,7 @@
       return API_BASE + "/" + value;
     }
 
-    return FALLBACK_HOSPITAL_PHOTOS[
-      index % FALLBACK_HOSPITAL_PHOTOS.length
-    ];
+    return "";
   }
 
   
@@ -870,20 +882,15 @@
     items.forEach(function (hospital, index) {
       const card = makeElement("article", "hospital-card");
       const cover = makeElement("div", "hospital-cover");
-      const photo = makeElement("img", "hospital-photo");
+      const realPhotoUrl = hospitalPhoto(hospital);
 
-      photo.src = hospitalPhoto(hospital, index);
-      photo.alt = hospitalName(hospital) + " hospital building";
-      photo.loading = "lazy";
-
-      photo.onerror = function () {
-        photo.onerror = null;
-        photo.src = FALLBACK_HOSPITAL_PHOTOS[
-          (index + 1) % FALLBACK_HOSPITAL_PHOTOS.length
-        ];
-      };
-
-      cover.appendChild(photo);
+      if (realPhotoUrl) {
+        const photo = makeElement("img", "hospital-photo");
+        photo.alt = hospitalName(hospital) + " hospital building";
+        photo.loading = "eager";
+        attachRealImageWithRetry(photo, realPhotoUrl, 2);
+        cover.appendChild(photo);
+      }
       cover.appendChild(makeElement("span", "hospital-photo-shade"));
 
       if (isVerified(hospital)) {
@@ -1066,20 +1073,21 @@
       if (rawPoster && !rawPoster.startsWith("http") && !rawPoster.startsWith("data:")) {
         finalPoster = API_BASE + (finalPoster.startsWith("/") ? "" : "/") + rawPoster;
       }
-      if (!finalPoster) {
-        finalPoster = FALLBACK_HOSPITAL_PHOTOS[0];
+      if (finalPoster) {
+        video.poster = finalPoster;
       }
-      video.poster = finalPoster;
 
       video.onerror = function () {
         console.warn("Q-Arovia video ad playback error on:", rawVideoUrl);
         cover.classList.remove("sponsored-video-cover");
         cover.innerHTML = "";
-        const fallbackImg = makeElement("img", "hospital-photo sponsored-photo");
-        fallbackImg.src = finalPoster;
-        fallbackImg.alt = (ad.title || ad.hospital_name || "Q-Arovia") + " sponsored";
-        fallbackImg.loading = "lazy";
-        cover.appendChild(fallbackImg);
+        if (finalPoster) {
+          const fallbackImg = makeElement("img", "hospital-photo sponsored-photo");
+          fallbackImg.alt = (ad.title || ad.hospital_name || "Q-Arovia") + " sponsored";
+          fallbackImg.loading = "lazy";
+          attachRealImageWithRetry(fallbackImg, finalPoster, 2);
+          cover.appendChild(fallbackImg);
+        }
         cover.appendChild(makeElement("span", "hospital-photo-shade"));
         cover.appendChild(makeElement("span", "sponsored-badge", "📢 SPONSORED"));
       };
@@ -1123,26 +1131,19 @@
       cover.appendChild(makeElement("span", "sponsored-badge video-badge", "🎬 SPONSORED VIDEO"));
     } else {
       cover = makeElement("div", "hospital-cover sponsored-cover");
-      const photo = makeElement("img", "hospital-photo sponsored-photo");
 
       const rawUrl = ad.image_url || ad.hospital_image || "";
       let finalSrc = rawUrl;
       if (rawUrl && !rawUrl.startsWith("http") && !rawUrl.startsWith("data:")) {
         finalSrc = API_BASE + (rawUrl.startsWith("/") ? "" : "/") + rawUrl;
       }
-      if (!finalSrc) {
-        finalSrc = FALLBACK_HOSPITAL_PHOTOS[0];
+      if (finalSrc) {
+        const photo = makeElement("img", "hospital-photo sponsored-photo");
+        photo.alt = (ad.title || ad.hospital_name || "Q-Arovia") + " sponsored banner";
+        photo.loading = "lazy";
+        attachRealImageWithRetry(photo, finalSrc, 2);
+        cover.appendChild(photo);
       }
-
-      photo.src = finalSrc;
-      photo.alt = (ad.title || ad.hospital_name || "Q-Arovia") + " sponsored banner";
-      photo.loading = "lazy";
-      photo.onerror = function () {
-        photo.onerror = null;
-        photo.src = FALLBACK_HOSPITAL_PHOTOS[0];
-      };
-
-      cover.appendChild(photo);
       cover.appendChild(makeElement("span", "hospital-photo-shade"));
 
       // Sponsored badge
@@ -1375,22 +1376,19 @@
     // Hide the entire section when there are no valid recent hospitals
     section.hidden = displayRecent.length === 0;
 
-    displayRecent.forEach(function (hospital, index) {
+    displayRecent.forEach(function (hospital) {
       const card = makeElement("button", "recent-hospital-card");
       card.type = "button";
       card.setAttribute("aria-label", "View " + hospitalName(hospital));
 
-      const image = makeElement("img", "recent-hospital-image");
-      image.src = hospitalPhoto(hospital, index);
-      image.alt = "";
-      image.loading = "lazy";
-
-      image.onerror = function () {
-        image.onerror = null;
-        image.src = FALLBACK_HOSPITAL_PHOTOS[
-          index % FALLBACK_HOSPITAL_PHOTOS.length
-        ];
-      };
+      const realRecentPhoto = hospitalPhoto(hospital);
+      if (realRecentPhoto) {
+        const image = makeElement("img", "recent-hospital-image");
+        image.alt = "";
+        image.loading = "eager";
+        attachRealImageWithRetry(image, realRecentPhoto, 2);
+        card.appendChild(image);
+      }
 
       const content = makeElement("div", "recent-hospital-content");
       content.appendChild(
@@ -1403,7 +1401,6 @@
         makeElement("span", "recent-hospital-action", "View hospital →")
       );
 
-      card.appendChild(image);
       card.appendChild(content);
 
       card.addEventListener("click", function () {
