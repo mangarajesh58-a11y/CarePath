@@ -9,10 +9,12 @@
   <script src="./qarovia-hospital-roles.js"></script>
   <script src="./hospital-bottom-nav.js"></script>
   <script>guardOwnerOnlyPage("dashboard.html");</script>
+  <script src="./qarovia-instant-nav.js"></script>
+  <link rel="preconnect" href="https://carepath-3q9q.onrender.com" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <script src="./qarovia-instant-nav.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
   <style>
     :root {
       --primary: #2563eb;
@@ -375,7 +377,7 @@
   </div>
 </aside>
 
-<script src="script.js"></script>
+<script src="script.js" defer></script>
 <script>
 const H_API = (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost")
   ? "http://127.0.0.1:8000"
@@ -446,47 +448,214 @@ function closeHDrawer(popBack = true) {
   } catch (_) {}
 }
 
+const H_SUMMARY_CACHE_PREFIX = "qarovia_hosp_summary_";
+const H_DASH_CACHE_PREFIX = "qarovia_hosp_dash_";
+
+function getHospitalCacheScopeId() {
+  const direct = localStorage.getItem("hospital_id") || localStorage.getItem("hospitalId");
+  if (direct) return String(direct);
+  try {
+    const raw = JSON.parse(localStorage.getItem("hospital") || "null");
+    if (raw && raw.id) return String(raw.id);
+  } catch (_) {}
+  return "default";
+}
+
+function readHospitalProfileCache(kind) {
+  const prefix = kind === "dash" ? H_DASH_CACHE_PREFIX : H_SUMMARY_CACHE_PREFIX;
+  try {
+    const raw = localStorage.getItem(prefix + getHospitalCacheScopeId()) || localStorage.getItem(prefix + "default");
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeHospitalProfileCache(kind, data) {
+  if (!data || typeof data !== "object") return;
+  const prefix = kind === "dash" ? H_DASH_CACHE_PREFIX : H_SUMMARY_CACHE_PREFIX;
+  const hid = (data.hospital && data.hospital.id) || getHospitalCacheScopeId();
+  try {
+    localStorage.setItem(prefix + String(hid), JSON.stringify(data));
+  } catch (_) {}
+}
+
+function clearHospitalProfileCaches() {
+  try {
+    const toRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith(H_SUMMARY_CACHE_PREFIX) || k.startsWith(H_DASH_CACHE_PREFIX))) {
+        toRemove.push(k);
+      }
+    }
+    toRemove.forEach(k => localStorage.removeItem(k));
+  } catch (_) {}
+}
+
+function buildStarterHospitalSummary() {
+  let stored = null;
+  try { stored = JSON.parse(localStorage.getItem("hospital") || "null"); } catch (_) {}
+  if (!stored || typeof stored !== "object") return null;
+  const hid = stored.id || getHospitalCacheScopeId();
+  let cachedDocs = [];
+  let cachedTokens = [];
+  try { cachedDocs = JSON.parse(localStorage.getItem(`cached_hospital_doctors_${hid}`) || "[]"); } catch (_) {}
+  try { cachedTokens = JSON.parse(localStorage.getItem(`cached_hospital_tokens_${hid}`) || "[]"); } catch (_) {}
+  const role = (localStorage.getItem("hospitalAccountRole") || "owner").toLowerCase();
+  const isStaff = role !== "owner";
+  return {
+    hospital: stored,
+    counts: {
+      branches: 1,
+      doctors: Array.isArray(cachedDocs) ? cachedDocs.length : 0,
+      staff: 0,
+      tokens: Array.isArray(cachedTokens) ? cachedTokens.length : 0
+    },
+    actor: {
+      is_staff: isStaff,
+      staff_role: role.toUpperCase(),
+      permissions: isStaff ? [] : ["*"]
+    },
+    settings: {},
+    _starter: true
+  };
+}
+
+function buildStarterHospitalDash(summary) {
+  const h = (summary && summary.hospital) || {};
+  const c = (summary && summary.counts) || {};
+  const hid = h.id || getHospitalCacheScopeId();
+  let cachedDocs = [];
+  let cachedTokens = [];
+  try { cachedDocs = JSON.parse(localStorage.getItem(`cached_hospital_doctors_${hid}`) || "[]"); } catch (_) {}
+  try { cachedTokens = JSON.parse(localStorage.getItem(`cached_hospital_tokens_${hid}`) || "[]"); } catch (_) {}
+  const onDuty = Array.isArray(cachedDocs) ? cachedDocs.filter(d => d && d.is_available !== false) : [];
+  const activeTokens = Array.isArray(cachedTokens) ? cachedTokens.filter(t => ["WAITING", "CALLED", "SERVING"].includes(String(t?.status || "").toUpperCase())) : [];
+  return {
+    hospital: h,
+    actor: (summary && summary.actor) || { staff_role: "owner" },
+    overview: {
+      todays_appointments: activeTokens.length,
+      todays_tokens: c.tokens || (Array.isArray(cachedTokens) ? cachedTokens.length : 0),
+      active_queue: activeTokens.length,
+      doctors_on_duty: onDuty.length,
+      pending_patient_inquiries: 0,
+      verified_collections: 0,
+      pending_settlements: 0,
+      open_tickets: 0
+    },
+    hospital_info: {
+      registration: {},
+      verification: {
+        approval_status: h.approval_status || "PENDING",
+        certificate_verification_status: h.certificate_verification_status || "PENDING",
+        account_status: h.account_status || "ACTIVE"
+      },
+      working_hours: {
+        opening_time: h.opening_time || "09:00",
+        closing_time: h.closing_time || "21:00",
+        break_start_time: h.break_start_time || "13:00",
+        break_end_time: h.break_end_time || "14:00"
+      },
+      contact: {
+        phone: h.phone || "—",
+        ambulance_phone: h.ambulance_phone || "—"
+      },
+      facilities: Array.isArray(h.facilities) ? h.facilities : [],
+      branches: []
+    },
+    opd_overview: {
+      doctors_on_duty: onDuty,
+      schedules: Array.isArray(cachedDocs) ? cachedDocs : [],
+      current_queue: activeTokens.slice(0, 5),
+      upcoming_appointments: []
+    },
+    financial_overview: {
+      verified_payment_collections: 0,
+      platform_commission: 0,
+      hospital_funded_discounts: 0,
+      qarovia_funded_discounts: 0,
+      refunds_count: 0,
+      refunds_amount: 0,
+      completed_settlements: 0,
+      pending_settlements: 0,
+      hospital_net_earnings: 0
+    },
+    growth_overview: {
+      active_offers_count: 0,
+      hospital_specific_offers_count: 0,
+      active_promotions_count: 0,
+      campaign_performance: { redemptions_count: 0, total_discount_given: 0 },
+      patient_acquisition: { unique_patients: 0, repeat_patients: 0, new_patients_last_30_days: 0 }
+    },
+    hospital_activity: { items: [], page: 1, total_pages: 1, total: 0 },
+    _starter: true
+  };
+}
+
+function applyCenterSummaryToHero(data) {
+  if (!data || typeof data !== "object") return;
+  const h = data.hospital || {};
+  const c = data.counts || {};
+  const a = data.actor || {};
+  document.getElementById("heroHospName").textContent = h.name || "Partner Hospital";
+  const idEl = document.getElementById("heroHospIdPill");
+  if (idEl) idEl.textContent = `ID #${h.id || "—"}`;
+  document.getElementById("heroHospMeta").textContent = `Email: ${h.email || "—"} • Phone: ${h.phone || "Not set"}`;
+  const addrEl = document.getElementById("heroHospAddress");
+  if (addrEl) addrEl.textContent = `Address: ${h.address || "—"}${h.city ? ", " + h.city : ""}`;
+  document.getElementById("heroApprovalPill").textContent = h.approval_status || "PENDING";
+  const certEl = document.getElementById("heroCertPill");
+  if (certEl) certEl.textContent = `CERT: ${h.certificate_verification_status || "PENDING"}`;
+  document.getElementById("heroPubPill").textContent = h.is_published ? "PUBLISHED LIVE" : "UNPUBLISHED";
+  const heroImg = document.getElementById("heroHospImg");
+  const heroEmoji = document.getElementById("heroHospEmoji");
+  const imgUrl = (typeof h.image_url === "string" && h.image_url.trim()) ? h.image_url.trim() : "";
+  if (imgUrl && heroImg && heroEmoji) {
+    heroImg.onerror = () => {
+      heroImg.style.display = "none";
+      heroEmoji.style.display = "block";
+    };
+    if (heroImg.getAttribute("src") !== imgUrl) heroImg.src = imgUrl;
+    heroImg.style.display = "block";
+    heroEmoji.style.display = "none";
+  } else if (heroImg && heroEmoji) {
+    heroImg.style.display = "none";
+    heroEmoji.style.display = "block";
+  }
+  document.getElementById("actorRolePill").textContent = (a.staff_role || "OWNER").toUpperCase();
+  document.getElementById("topActorSub").textContent = a.is_staff ? `Staff Mode (${a.staff_role})` : "Hospital Owner Full Control";
+  document.getElementById("kBranches").textContent = c.branches || 0;
+  document.getElementById("kDoctors").textContent = c.doctors || 0;
+  document.getElementById("kStaff").textContent = c.staff || 0;
+  document.getElementById("kTokens").textContent = c.tokens || 0;
+
+  document.querySelectorAll(".m-btn[data-perm]").forEach(btn => {
+    const ok = hasPerm(btn.dataset.perm);
+    btn.classList.toggle("locked", !ok);
+  });
+}
+
 async function loadCenterSummary() {
   if (!hToken()) { window.location.replace("index.html"); return; }
-  hDashData = null;
+  const prevHid = centerData?.hospital?.id ? String(centerData.hospital.id) : null;
   try {
-    centerData = await hFetch("/hospital/center/summary");
-    const h = centerData.hospital || {};
-    const c = centerData.counts || {};
-    const a = centerData.actor || {};
-    document.getElementById("heroHospName").textContent = h.name || "Partner Hospital";
-    const idEl = document.getElementById("heroHospIdPill");
-    if (idEl) idEl.textContent = `ID #${h.id || "—"}`;
-    document.getElementById("heroHospMeta").textContent = `Email: ${h.email || "—"} • Phone: ${h.phone || "Not set"}`;
-    const addrEl = document.getElementById("heroHospAddress");
-    if (addrEl) addrEl.textContent = `Address: ${h.address || "—"}${h.city ? ", " + h.city : ""}`;
-    document.getElementById("heroApprovalPill").textContent = h.approval_status || "PENDING";
-    const certEl = document.getElementById("heroCertPill");
-    if (certEl) certEl.textContent = `CERT: ${h.certificate_verification_status || "PENDING"}`;
-    document.getElementById("heroPubPill").textContent = h.is_published ? "PUBLISHED LIVE" : "UNPUBLISHED";
-    if (h.image_url || h.photo_base64) {
-      const heroImg = document.getElementById("heroHospImg");
-      heroImg.onerror = () => {
-        heroImg.style.display = "none";
-        document.getElementById("heroHospEmoji").style.display = "block";
-      };
-      heroImg.src = h.photo_base64 || h.image_url;
-      heroImg.style.display = "block";
-      document.getElementById("heroHospEmoji").style.display = "none";
+    const fresh = await hFetch("/hospital/center/summary");
+    if (!fresh || !fresh.hospital) return;
+    if (fresh.actor && fresh.actor.is_staff) {
+      window.location.replace("dashboard.html");
+      return;
     }
-    document.getElementById("actorRolePill").textContent = (a.staff_role || "OWNER").toUpperCase();
-    document.getElementById("topActorSub").textContent = a.is_staff ? `Staff Mode (${a.staff_role})` : "Hospital Owner Full Control";
-    document.getElementById("kBranches").textContent = c.branches || 0;
-    document.getElementById("kDoctors").textContent = c.doctors || 0;
-    document.getElementById("kStaff").textContent = c.staff || 0;
-    document.getElementById("kTokens").textContent = c.tokens || 0;
-
-    document.querySelectorAll(".m-btn[data-perm]").forEach(btn => {
-      const ok = hasPerm(btn.dataset.perm);
-      btn.classList.toggle("locked", !ok);
-    });
+    const newHid = String(fresh.hospital.id || "");
+    if (prevHid && newHid && prevHid !== newHid) {
+      hDashData = null;
+    }
+    centerData = fresh;
+    writeHospitalProfileCache("summary", centerData);
+    applyCenterSummaryToHero(centerData);
   } catch (err) {
-    hToast(err.message, false);
+    if (!centerData) hToast(err.message, false);
   }
 }
 
@@ -550,9 +719,17 @@ async function renderHospitalOverview(page = 1, forceRefresh = false) {
       host.innerHTML = `<div class="dash-stats-grid"><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div></div><div class="dash-sections-grid"><div class="skel-box" style="min-height:190px;"></div><div class="skel-box" style="min-height:190px;"></div></div>`;
     }
     try {
-      hDashData = await hFetch(`/hospital/profile/dashboard?activity_page=${encodeURIComponent(page)}&activity_page_size=8`);
+      const fresh = await hFetch(`/hospital/profile/dashboard?activity_page=${encodeURIComponent(page)}&activity_page_size=8`);
+      if (fresh && fresh.hospital) {
+        hDashData = fresh;
+        if (page === 1) writeHospitalProfileCache("dash", fresh);
+      }
     } catch (err) {
-      host.innerHTML = `<div class="dash-section-card" style="border-color:var(--danger);color:var(--danger);"><strong>Unable to load hospital profile dashboard</strong><div>${esc(err.message)}</div><button type="button" class="btn btn-primary btn-sm" onclick="renderHospitalOverview(${page}, true)">Retry</button></div>`;
+      if (!hDashData) {
+        host.innerHTML = `<div class="dash-section-card" style="border-color:var(--danger);color:var(--danger);"><strong>Unable to load hospital profile dashboard</strong><div>${esc(err.message)}</div><button type="button" class="btn btn-primary btn-sm" onclick="renderHospitalOverview(${page}, true)">Retry</button></div>`;
+      } else {
+        hToast(err.message, false);
+      }
       return;
     }
   }
@@ -1363,6 +1540,7 @@ async function hospitalLogout() {
   try {
     if (hToken()) await fetch(`${H_API}/auth/logout`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${hToken()}` }, body: JSON.stringify({ refresh_token: ref }) }).catch(()=>{});
   } finally {
+    clearHospitalProfileCaches();
     if (typeof clearHospitalSessionStorage === "function") clearHospitalSessionStorage();
     ["hospitalToken","hospitalRefreshToken","hospitalAccountRole","hospital_id","hospitalId","hospital_logged_in","hospital","hospitalStaffInfo"].forEach(k=>localStorage.removeItem(k));
     window.location.replace("index.html");
@@ -1400,13 +1578,41 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   } catch (_) {}
 
-  await loadCenterSummary();
-  if (typeof verifyHospitalSessionRole === "function") {
-    await verifyHospitalSessionRole({ ownerOnly: true, redirectUrl: "dashboard.html" });
+  const startHash = (window.location.hash || "#overview").replace("#", "") || "overview";
+  const verifyPromise = (typeof verifyHospitalSessionRole === "function")
+    ? verifyHospitalSessionRole({ ownerOnly: true, redirectUrl: "dashboard.html" })
+    : Promise.resolve();
+  if (startHash === "overview") {
+    await Promise.allSettled([
+      loadCenterSummary(),
+      verifyPromise,
+      renderHospitalOverview(1, true)
+    ]);
+  } else {
+    await Promise.allSettled([
+      loadCenterSummary(),
+      verifyPromise
+    ]);
+    await openHMenu(startHash, false);
+  }
+});
+
+(function hydrateHospitalProfileInstant() {
+  if (!hToken()) { window.location.replace("index.html"); return; }
+  const cachedSummary = readHospitalProfileCache("summary") || buildStarterHospitalSummary();
+  if (cachedSummary) {
+    centerData = cachedSummary;
+    applyCenterSummaryToHero(centerData);
   }
   const startHash = (window.location.hash || "#overview").replace("#", "") || "overview";
-  await openHMenu(startHash, false);
-});
+  if (startHash === "overview") {
+    const cachedDash = readHospitalProfileCache("dash") || buildStarterHospitalDash(centerData);
+    if (cachedDash) {
+      hDashData = cachedDash;
+      renderHospitalOverview(1, false);
+    }
+  }
+})();
 </script>
 </body>
 </html>

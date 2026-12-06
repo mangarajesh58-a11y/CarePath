@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, and_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from models import (
     Admin,
@@ -338,7 +338,12 @@ def build_unified_centers_router(
         current_user: dict = Depends(require_role("hospital")),
     ):
         hid = int(current_user["user_id"])
-        hosp = db.query(Hospital).filter(Hospital.id == hid).first()
+        hosp = (
+        db.query(Hospital)
+        .options(defer(Hospital.certificate_base64), defer(Hospital.photo_base64))
+        .filter(Hospital.id == hid)
+        .first()
+    )
         if not hosp:
             raise HTTPException(status_code=404, detail="Hospital not found.")
         settings = get_or_create_hospital_settings(db, hid)
@@ -402,7 +407,12 @@ def build_unified_centers_router(
         Enforces Staff RBAC (finance stats redacted unless actor is Owner or holds 'finance' permission).
         """
         hid = int(current_user["user_id"])
-        hosp = db.query(Hospital).filter(Hospital.id == hid).first()
+        hosp = (
+        db.query(Hospital)
+        .options(defer(Hospital.certificate_base64), defer(Hospital.photo_base64))
+        .filter(Hospital.id == hid)
+        .first()
+    )
         if not hosp:
             raise HTTPException(status_code=404, detail="Hospital not found.")
 
@@ -1280,7 +1290,12 @@ def build_unified_centers_router(
         if current_user.get("staff_id"):
             raise HTTPException(status_code=403, detail="Only Hospital Owner can change main hospital account password.")
         hid = int(current_user["user_id"])
-        hosp = db.query(Hospital).filter(Hospital.id == hid).first()
+        hosp = (
+        db.query(Hospital)
+        .options(defer(Hospital.certificate_base64), defer(Hospital.photo_base64))
+        .filter(Hospital.id == hid)
+        .first()
+    )
         if not hosp or not verify_password(data.current_password, hosp.password or ""):
             raise HTTPException(status_code=400, detail="Current password is incorrect.")
         hosp.password = hash_password(data.new_password)
@@ -1296,7 +1311,12 @@ def build_unified_centers_router(
         if current_user.get("staff_id"):
             raise HTTPException(status_code=403, detail="Only Hospital Owner can request account deactivation/closure.")
         hid = int(current_user["user_id"])
-        hosp = db.query(Hospital).filter(Hospital.id == hid).first()
+        hosp = (
+        db.query(Hospital)
+        .options(defer(Hospital.certificate_base64), defer(Hospital.photo_base64))
+        .filter(Hospital.id == hid)
+        .first()
+    )
         if not hosp or not verify_password(data.password, hosp.password or ""):
             raise HTTPException(status_code=400, detail="Owner password verification failed.")
 

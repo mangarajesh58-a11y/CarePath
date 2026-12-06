@@ -729,7 +729,51 @@ function applySummaryPreferences(summaryObj) {
   applyTranslations();
 }
 
+function buildStarterPatientDash() {
+  const pid = localStorage.getItem("patientId") || "";
+  const fullName = localStorage.getItem("patientName") || "Patient";
+  const email = localStorage.getItem("patientEmail") || "";
+  const phone = localStorage.getItem("patientPhone") || "";
+  let cachedTokens = [];
+  try {
+    const raw = (pid && localStorage.getItem(`cached_patient_tokens_${pid}`)) || localStorage.getItem("cached_patient_tokens") || "[]";
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) cachedTokens = parsed;
+  } catch (_) {}
+  const activeToken = cachedTokens.find(t => ["WAITING", "CALLED", "SERVING"].includes(String(t?.status || "").toUpperCase())) || null;
+  return {
+    patient: { id: pid, full_name: fullName, email, phone, is_verified: true },
+    overview: {
+      total_appointments: cachedTokens.length,
+      upcoming_appointments: activeToken ? 1 : 0,
+      completed_consultations: cachedTokens.filter(t => String(t?.status || "").toUpperCase() === "COMPLETED").length,
+      medical_records_count: 0,
+      family_members_count: 0,
+      total_paid: 0
+    },
+    current_live_queue: activeToken ? {
+      token_number: activeToken.token_number || activeToken.token || "—",
+      status: activeToken.status || "WAITING",
+      hospital: activeToken.hospital_name || activeToken.hospital || "Hospital",
+      doctor: activeToken.doctor_name || activeToken.doctor || "Doctor",
+      department: activeToken.department || "OPD",
+      room_number: activeToken.room_number || "",
+      people_ahead: activeToken.people_ahead ?? "—"
+    } : null,
+    family_members: [],
+    medical_records: { recent: [], count: 0 },
+    recent_consultations: [],
+    upcoming_appointments: [],
+    recent_payments: [],
+    recent_activity: { items: [], page: 1, total_pages: 1, total: 0 },
+    account_status_info: { account_status: "ACTIVE" },
+    _starter: true
+  };
+}
+
+let instantHydratedDone = false;
 function hydrateProfileShellInstant() {
+  instantHydratedDone = true;
   const token = getToken();
   const credential = sessionStorage.getItem("patientGoogleCredential");
   if (!token && !credential) {
@@ -741,7 +785,9 @@ function hydrateProfileShellInstant() {
   document.getElementById("authShell").style.display = "block";
 
   const cachedDash = readCachedProfileJson("dash");
-  const cachedSum = readCachedProfileJson("summary") || buildSummaryFromDashboard(cachedDash);
+  const starterDash = (!cachedDash && token) ? buildStarterPatientDash() : null;
+  const initialDash = cachedDash || starterDash;
+  const cachedSum = readCachedProfileJson("summary") || buildSummaryFromDashboard(initialDash);
   if (cachedSum) {
     summaryData = cachedSum;
     hydrateHero(cachedSum);
@@ -757,9 +803,9 @@ function hydrateProfileShellInstant() {
       stats: {}
     });
   }
-  if (cachedDash) {
-    dashboardData = cachedDash;
-    renderOverviewDashboardHtml(cachedDash);
+  if (initialDash) {
+    dashboardData = initialDash;
+    renderOverviewDashboardHtml(initialDash);
   }
   return { authenticated: true, hasCachedDash: !!cachedDash };
 }
@@ -2121,7 +2167,9 @@ window.addEventListener("DOMContentLoaded", async () => {
   } catch (_) {}
 
   // Instant 0ms shell + cache hydration before any network await
-  const initState = hydrateProfileShellInstant();
+  const initState = instantHydratedDone
+    ? { authenticated: !!(getToken() || sessionStorage.getItem("patientGoogleCredential")) }
+    : hydrateProfileShellInstant();
   if (!initState.authenticated) return;
 
   const startHash = (window.location.hash || "#overview").replace("#", "") || "overview";
@@ -2135,6 +2183,9 @@ window.addEventListener("DOMContentLoaded", async () => {
     ]);
   }
 });
+
+// Execute synchronous 0ms hydration immediately before waiting on deferred scripts or DOMContentLoaded
+hydrateProfileShellInstant();
 </script>
 </body>
 </html>
