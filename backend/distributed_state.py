@@ -18,6 +18,7 @@ from typing import Optional, Any
 
 from fastapi import HTTPException
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from database import SessionLocal, DATABASE_URL
@@ -188,13 +189,16 @@ def record_and_check_rate_limit(
     window_seconds: int,
     max_requests: int,
     error_detail: str,
+    db: Optional[Session] = None,
 ) -> None:
     """Enforces cross-worker sliding-window rate limits using PostgreSQL."""
     now = datetime.utcnow()
     expires_at = now + timedelta(seconds=window_seconds)
     clean_key = str(client_key or "unknown")[:128]
 
-    with SessionLocal() as session:
+    own_db = db is None
+    session = db or SessionLocal()
+    try:
         session.query(DistributedRateLimit).filter(
             DistributedRateLimit.bucket_name == bucket_name,
             DistributedRateLimit.client_key == clean_key,
@@ -223,16 +227,21 @@ def record_and_check_rate_limit(
             )
         )
         session.commit()
+    finally:
+        if own_db:
+            session.close()
 
 
 # ============================================================
 # 3. SHARED CROSS-WORKER JSON CACHE
 # ============================================================
 
-def dist_cache_get(cache_key: str) -> Optional[Any]:
+def dist_cache_get(cache_key: str, db: Optional[Session] = None) -> Optional[Any]:
     now = datetime.utcnow()
     clean_key = str(cache_key)[:255]
-    with SessionLocal() as session:
+    own_db = db is None
+    session = db or SessionLocal()
+    try:
         row = (
             session.query(DistributedCacheEntry)
             .filter(
@@ -247,52 +256,88 @@ def dist_cache_get(cache_key: str) -> Optional[Any]:
             return json.loads(row.value_json)
         except Exception:
             return None
+    finally:
+        if own_db:
+            session.close()
 
 
-def dist_cache_set(cache_key: str, value: Any, ttl_seconds: float = 60.0) -> None:
+def dist_cache_set(
+    cache_key: str,
+    value: Any,
+    ttl_seconds: float = 60.0,
+    db: Optional[Session] = None,
+) -> None:
     now = datetime.utcnow()
     expires_at = now + timedelta(seconds=float(ttl_seconds))
     clean_key = str(cache_key)[:255]
     payload_str = json.dumps(value, default=str)
 
-    with SessionLocal() as session:
-        existing = (
-            session.query(DistributedCacheEntry)
-            .filter(DistributedCacheEntry.cache_key == clean_key)
-            .first()
-        )
-        if existing:
-            existing.value_json = payload_str
-            existing.expires_at = expires_at
-            existing.updated_at = now
-        else:
-            session.add(
-                DistributedCacheEntry(
-                    cache_key=clean_key,
-                    value_json=payload_str,
-                    expires_at=expires_at,
-                    updated_at=now,
-                )
+    own_db = db is None
+    session = db or SessionLocal()
+    try:
+        try:
+            session.execute(
+                text(
+                    "INSERT INTO distributed_cache_entries (cache_key, value_json, expires_at, updated_at) "
+                    "VALUES (:k, :v, :exp, :now) "
+                    "ON CONFLICT (cache_key) DO UPDATE SET "
+                    "value_json = EXCLUDED.value_json, "
+                    "expires_at = EXCLUDED.expires_at, "
+                    "updated_at = EXCLUDED.updated_at"
+                ),
+                {"k": clean_key, "v": payload_str, "exp": expires_at, "now": now},
             )
-        session.commit()
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            session.query(DistributedCacheEntry).filter(
+                DistributedCacheEntry.cache_key == clean_key
+            ).update(
+                {
+                    "value_json": payload_str,
+                    "expires_at": expires_at,
+                    "updated_at": now,
+                },
+                synchronize_session=False,
+            )
+            session.commit()
+    except Exception as exc:
+        logging.warning("dist_cache_set warning (%s): %s", clean_key, exc)
+        try:
+            session.rollback()
+        except Exception:
+            pass
+    finally:
+        if own_db:
+            session.close()
 
 
-def dist_cache_delete(cache_key: str) -> None:
+def dist_cache_delete(cache_key: str, db: Optional[Session] = None) -> None:
     clean_key = str(cache_key)[:255]
-    with SessionLocal() as session:
+    own_db = db is None
+    session = db or SessionLocal()
+    try:
         session.query(DistributedCacheEntry).filter(
             DistributedCacheEntry.cache_key == clean_key
         ).delete(synchronize_session=False)
         session.commit()
+    finally:
+        if own_db:
+            session.close()
 
 
-def dist_cache_invalidate_prefix(prefix: str) -> None:
+def dist_cache_invalidate_prefix(prefix: str, db: Optional[Session] = None) -> None:
     clean_prefix = str(prefix)[:250]
-    with SessionLocal() as session:
+    own_db = db is None
+    session = db or SessionLocal()
+    try:
         session.query(DistributedCacheEntry).filter(
             DistributedCacheEntry.cache_key.like(f"{clean_prefix}%")
         ).delete(synchronize_session=False)
         session.commit()
+    finally:
+        if own_db:
+            session.close()
 
 
 # ============================================================
