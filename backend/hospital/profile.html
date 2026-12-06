@@ -471,8 +471,13 @@ async function loadCenterSummary() {
     if (certEl) certEl.textContent = `CERT: ${h.certificate_verification_status || "PENDING"}`;
     document.getElementById("heroPubPill").textContent = h.is_published ? "PUBLISHED LIVE" : "UNPUBLISHED";
     if (h.image_url || h.photo_base64) {
-      document.getElementById("heroHospImg").src = h.photo_base64 || h.image_url;
-      document.getElementById("heroHospImg").style.display = "block";
+      const heroImg = document.getElementById("heroHospImg");
+      heroImg.onerror = () => {
+        heroImg.style.display = "none";
+        document.getElementById("heroHospEmoji").style.display = "block";
+      };
+      heroImg.src = h.photo_base64 || h.image_url;
+      heroImg.style.display = "block";
       document.getElementById("heroHospEmoji").style.display = "none";
     }
     document.getElementById("actorRolePill").textContent = (a.staff_role || "OWNER").toUpperCase();
@@ -962,7 +967,8 @@ async function renderStaffManager() {
         <div class="fg"><label>Confirm Password *</label><input id="stConfirmPass" type="password" minlength="8" required autocomplete="new-password"></div>
         <input id="stRole" type="hidden" value="hospital_staff">
       </div>
-      <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;margin-top:8px;">+ Create Staff Login</button>
+      <div id="stFormErr" role="status" aria-live="polite" style="display:none;margin-top:8px;padding:8px 10px;border-radius:8px;font-size:12.5px;font-weight:600;background:#fee2e2;color:#991b1b;"></div>
+      <button type="submit" id="stSubmitBtn" class="btn btn-primary btn-sm" style="width:fit-content;margin-top:8px;">+ Create Staff Login</button>
     </form>
     <div class="cards-grid">${list.map(s => `
       <div class="item-card">
@@ -982,25 +988,43 @@ async function renderStaffManager() {
 
 async function addStaffSubmit(e) {
   e.preventDefault();
+  const errEl = document.getElementById("stFormErr");
+  const btn = document.getElementById("stSubmitBtn");
+  const showErr = (msg) => {
+    if (errEl) {
+      errEl.textContent = msg;
+      errEl.style.display = "block";
+    }
+    hToast(msg, false);
+  };
+  if (errEl) errEl.style.display = "none";
+
   const pwd = document.getElementById("stPass").value;
   const cpwd = document.getElementById("stConfirmPass").value;
   if (pwd !== cpwd) {
-    hToast("Password and confirm password do not match.", false);
+    showErr("Password and confirm password do not match.");
     return;
   }
-  await hFetch("/hospital/staff", {
-    method: "POST",
-    body: JSON.stringify({
-      full_name: document.getElementById("stName").value.trim(),
-      email: document.getElementById("stEmail").value.trim(),
-      password: pwd,
-      confirm_password: cpwd,
-      role: document.getElementById("stRole").value
-    })
-  });
-  hToast("Staff account created! They can log in via Hospital Staff tab.");
-  await loadCenterSummary();
-  await renderStaffManager();
+  if (btn) btn.disabled = true;
+  try {
+    await hFetch("/hospital/staff", {
+      method: "POST",
+      body: JSON.stringify({
+        full_name: document.getElementById("stName").value.trim(),
+        email: document.getElementById("stEmail").value.trim(),
+        password: pwd,
+        confirm_password: cpwd,
+        role: document.getElementById("stRole").value
+      })
+    });
+    hToast("Staff account created! They can log in via Hospital Staff tab.");
+    await loadCenterSummary();
+    await renderStaffManager();
+  } catch (err) {
+    showErr(err && err.message ? err.message : "Unable to create staff account.");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function resetStaffPwdPrompt(id, name) {
@@ -1015,24 +1039,36 @@ async function resetStaffPwdPrompt(id, name) {
     hToast("Passwords do not match.", false);
     return;
   }
-  await hFetch(`/hospital/staff/${id}/reset-password`, {
-    method: "POST",
-    body: JSON.stringify({ new_password: newPwd, confirm_password: confPwd })
-  });
-  hToast("Staff password reset successfully.");
+  try {
+    await hFetch(`/hospital/staff/${id}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify({ new_password: newPwd, confirm_password: confPwd })
+    });
+    hToast("Staff password reset successfully.");
+  } catch (err) {
+    hToast(err && err.message ? err.message : "Unable to reset staff password.", false);
+  }
 }
 
 async function toggleStaffActive(id, st) {
-  await hFetch(`/hospital/staff/${id}`, { method: "PUT", body: JSON.stringify({ is_active: st }) });
-  hToast("Staff access updated.");
-  await renderStaffManager();
+  try {
+    await hFetch(`/hospital/staff/${id}`, { method: "PUT", body: JSON.stringify({ is_active: st }) });
+    hToast("Staff access updated.");
+    await renderStaffManager();
+  } catch (err) {
+    hToast(err && err.message ? err.message : "Unable to update staff status.", false);
+  }
 }
 
 async function delStaff(id) {
-  await hFetch(`/hospital/staff/${id}`, { method: "DELETE" });
-  hToast("Staff removed.");
-  await loadCenterSummary();
-  await renderStaffManager();
+  try {
+    await hFetch(`/hospital/staff/${id}`, { method: "DELETE" });
+    hToast("Staff removed.");
+    await loadCenterSummary();
+    await renderStaffManager();
+  } catch (err) {
+    hToast(err && err.message ? err.message : "Unable to delete staff account.", false);
+  }
 }
 
 function renderSettingsListView(mode) {
