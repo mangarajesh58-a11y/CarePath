@@ -514,6 +514,8 @@ def _verify_active_actor_and_session(payload: dict, db: Optional[Session] = None
                             pass
                     if getattr(staff, "email", None):
                         resolved_email = staff.email
+                elif sid is not None:
+                    raise HTTPException(status_code=403, detail="Staff account is inactive or unauthorized.")
         elif role == "admin":
             adm = db_session.query(Admin).filter(Admin.id == user_id).first()
             if adm:
@@ -535,6 +537,7 @@ def _verify_active_actor_and_session(payload: dict, db: Optional[Session] = None
     actor = {
         "user_id": user_id,
         "role": role,
+        "account_role": ("hospital_staff" if staff_id is not None else "hospital_owner") if role == "hospital" else role,
         "sid": sid,
         "staff_id": staff_id,
         "staff_role": staff_role,
@@ -567,7 +570,13 @@ def get_document_auth_user(
 
     payload = verify_and_decode_jwt(raw_token)
     actor = _verify_active_actor_and_session(payload, db=db)
-    return {"user_id": actor["user_id"], "role": actor["role"], "staff_id": actor.get("staff_id"), "staff_role": actor.get("staff_role")}
+    return {
+        "user_id": actor["user_id"],
+        "role": actor["role"],
+        "account_role": actor.get("account_role"),
+        "staff_id": actor.get("staff_id"),
+        "staff_role": actor.get("staff_role"),
+    }
 
 
 def create_access_token(user_id: int, role: str, extra_claims: Optional[dict] = None) -> str:
@@ -626,7 +635,18 @@ def create_user_session(
     token_hash = hash_refresh_token(raw_refresh_token)
 
     client_ip = request.client.host if (request and request.client) else "unknown"
-    device_info = (request.headers.get("user-agent") or "unknown")[:250] if request else "unknown"
+    base_device_info = (request.headers.get("user-agent") or "unknown") if request else "unknown"
+    merged_claims = dict(extra_claims or {})
+    if role == "hospital":
+        if merged_claims.get("staff_id") is not None:
+            merged_claims["account_role"] = "hospital_staff"
+            staff_tag = f" | staff:{int(merged_claims['staff_id'])}"
+            device_info = f"{base_device_info[:max(0, 250 - len(staff_tag))]}{staff_tag}"
+        else:
+            merged_claims.setdefault("account_role", "hospital_owner")
+            device_info = base_device_info[:250]
+    else:
+        device_info = base_device_info[:250]
     expires_at = datetime.utcnow() + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
 
     session = UserSession(
@@ -643,7 +663,6 @@ def create_user_session(
     db.add(session)
     db.flush()
 
-    merged_claims = dict(extra_claims or {})
     merged_claims["sid"] = session.id
     access_token = create_access_token(user_id=user_id, role=role, extra_claims=merged_claims)
 
@@ -668,13 +687,25 @@ def rotate_user_session(
     if not session:
         raise HTTPException(status_code=401, detail="Invalid refresh token.")
 
-    # REUSE DETECTION: If this refresh token was already revoked, immediately revoke ALL sessions for this user
+    # REUSE DETECTION: If this refresh token was already revoked, immediately revoke active sessions for this specific actor
     if session.is_revoked:
-        db.query(UserSession).filter(
+        reuse_q = db.query(UserSession).filter(
             UserSession.user_id == session.user_id,
             UserSession.role == session.role,
             UserSession.is_revoked == False,
-        ).update({"is_revoked": True})
+        )
+        if session.role == "hospital":
+            staff_reuse_match = re.search(r"\| staff:(\d+)$", session.device_info or "")
+            if staff_reuse_match:
+                reuse_q = reuse_q.filter(UserSession.device_info.like(f"%| staff:{int(staff_reuse_match.group(1))}"))
+            else:
+                reuse_q = reuse_q.filter(
+                    or_(
+                        ~UserSession.device_info.like("%| staff:%"),
+                        UserSession.device_info.is_(None),
+                    )
+                )
+        reuse_q.update({"is_revoked": True}, synchronize_session=False)
         db.commit()
         raise HTTPException(
             status_code=401,
@@ -689,6 +720,34 @@ def rotate_user_session(
             detail="Refresh token has expired. Please log in again.",
         )
 
+    refresh_extra_claims = None
+    if session.role == "hospital":
+        hosp = db.query(Hospital).filter(Hospital.id == session.user_id).first()
+        if not hosp or getattr(hosp, "is_deleted", False) or getattr(hosp, "account_status", "ACTIVE") in ("SUSPENDED", "DEACTIVATED"):
+            session.is_revoked = True
+            db.commit()
+            raise HTTPException(status_code=403, detail="Hospital account is inactive or suspended.")
+        staff_match = re.search(r"\| staff:(\d+)$", session.device_info or "")
+        if staff_match:
+            staff = db.query(HospitalStaff).filter(HospitalStaff.id == int(staff_match.group(1))).first()
+            if not staff or int(staff.hospital_id) != int(session.user_id) or not getattr(staff, "is_active", True):
+                session.is_revoked = True
+                db.commit()
+                raise HTTPException(status_code=403, detail="Staff account is inactive or unauthorized.")
+            try:
+                staff_perms = json.loads(staff.permissions_json or "[]")
+            except Exception:
+                staff_perms = ["queue", "patients", "support"]
+            refresh_extra_claims = {
+                "staff_id": staff.id,
+                "staff_role": staff.role,
+                "staff_name": staff.full_name,
+                "permissions": staff_perms,
+                "account_role": "hospital_staff",
+            }
+        else:
+            refresh_extra_claims = {"account_role": "hospital_owner"}
+
     # Invalidate current token (one-time use rotation)
     session.is_revoked = True
     session.last_active = datetime.utcnow()
@@ -699,6 +758,7 @@ def rotate_user_session(
         user_id=session.user_id,
         role=session.role,
         request=request,
+        extra_claims=refresh_extra_claims,
     )
     return new_access, new_refresh
 
@@ -719,17 +779,21 @@ def revoke_user_session_by_token(db: Session, raw_refresh_token: str) -> bool:
     return False
 
 
-def revoke_all_user_sessions(db: Session, user_id: int, role: str) -> int:
-    """Invalidates all active sessions for a specific user upon logout-all or password change."""
-    count = (
-        db.query(UserSession)
-        .filter(
-            UserSession.user_id == user_id,
-            UserSession.role == role,
-            UserSession.is_revoked == False,
-        )
-        .update({"is_revoked": True})
+def revoke_all_user_sessions(
+    db: Session,
+    user_id: int,
+    role: str,
+    staff_id: Optional[int] = None,
+) -> int:
+    """Invalidates all active sessions for a specific user/staff actor upon logout-all or password change."""
+    q = db.query(UserSession).filter(
+        UserSession.user_id == user_id,
+        UserSession.role == role,
+        UserSession.is_revoked == False,
     )
+    if role == "hospital" and staff_id is not None:
+        q = q.filter(UserSession.device_info.like(f"%| staff:{int(staff_id)}"))
+    count = q.update({"is_revoked": True}, synchronize_session=False)
     db.commit()
     return count
 
@@ -831,6 +895,18 @@ def require_role(required_role: str):
         return current_user
 
     return role_checker
+
+
+def require_hospital_owner(
+    current_user: dict = Depends(require_role("hospital")),
+):
+    """Restricts owner-only endpoints so hospital staff accounts receive HTTP 403."""
+    if current_user.get("staff_id") is not None:
+        raise HTTPException(
+            status_code=403,
+            detail="Hospital Owner permission required. Staff accounts cannot perform this action.",
+        )
+    return current_user
 
 # Check configuration without displaying secret values
 print("Environment file exists:", ENV_FILE.is_file())
@@ -4195,7 +4271,12 @@ async def logout_user(
     if token:
         revoke_user_session_by_token(db, token)
     elif current_user:
-        revoke_all_user_sessions(db, current_user["user_id"], current_user["role"])
+        revoke_all_user_sessions(
+            db,
+            current_user["user_id"],
+            current_user["role"],
+            staff_id=current_user.get("staff_id"),
+        )
 
     response = JSONResponse(content={"success": True, "message": "Successfully logged out."})
     response.delete_cookie("refresh_token")
@@ -4208,7 +4289,12 @@ def logout_all_sessions(
     current_user: dict = Depends(get_current_user),
 ):
     """Revokes all active sessions for the authenticated user across all devices (QA-AUTH-001)."""
-    count = revoke_all_user_sessions(db, current_user["user_id"], current_user["role"])
+    count = revoke_all_user_sessions(
+        db,
+        current_user["user_id"],
+        current_user["role"],
+        staff_id=current_user.get("staff_id"),
+    )
     return {"success": True, "message": f"Successfully revoked {count} active sessions."}
 
 
@@ -5345,6 +5431,11 @@ def reset_doctor_queue(
     """Resets the token counter for a specific doctor on a given date (authorized hospital or admin only)."""
     user_role = current_user.get("role")
     if user_role == "hospital":
+        if current_user.get("staff_id") is not None:
+            raise HTTPException(
+                status_code=403,
+                detail="Hospital Owner permission required to access financial collection history.",
+            )
         check_hospital_perm(current_user, "finance")
     auth_user_id = current_user.get("user_id")
 
@@ -6884,6 +6975,7 @@ def hospital_login(
         user_id=hospital.id,
         role="hospital",
         request=request,
+        extra_claims={"account_role": "hospital_owner"},
     )
 
     return {
@@ -6893,6 +6985,7 @@ def hospital_login(
         "refresh_token": refresh_token,
         "token_type": "bearer",
         "expires_in": JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        "account_role": "hospital_owner",
         "hospital": hospital_to_dict(hospital),
     }
 
@@ -6950,6 +7043,7 @@ def hospital_google_login(
         user_id=hospital.id,
         role="hospital",
         request=request,
+        extra_claims={"account_role": "hospital_owner"},
     )
 
     return {
@@ -6959,6 +7053,7 @@ def hospital_google_login(
         "refresh_token": refresh_token,
         "token_type": "bearer",
         "expires_in": JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        "account_role": "hospital_owner",
         "hospital": hospital_to_dict(hospital),
     }
 
@@ -6980,7 +7075,7 @@ async def upload_hospital_photo(
     hospital_id: int,
     photo: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     """Upload a public hospital cover photo for patient browsing cards."""
     hospital = (
@@ -7202,8 +7297,13 @@ def get_my_hospital_profile(
     hospital = db.query(Hospital).filter(Hospital.id == hospital_id).first()
     if not hospital or getattr(hospital, "is_deleted", False):
         raise HTTPException(status_code=404, detail="Hospital account not found or has been deactivated.")
-    can_finance = has_hospital_perm(current_user, "finance") if current_user.get("staff_id") else True
-    return hospital_to_dict(hospital, include_finance=can_finance)
+    is_staff = current_user.get("staff_id") is not None
+    result = hospital_to_dict(hospital, include_finance=(not is_staff))
+    result["account_role"] = "hospital_staff" if is_staff else "hospital_owner"
+    result["is_staff"] = is_staff
+    result["staff_id"] = current_user.get("staff_id")
+    result["staff_role"] = current_user.get("staff_role") or "owner"
+    return result
 
 @app.get("/hospitals/{hospital_id}")
 def get_hospital(
@@ -7214,6 +7314,7 @@ def get_hospital(
 ):
     # Check if request has hospital or admin auth for this hospital
     is_authorized = False
+    include_finance = False
     if credentials and credentials.credentials:
         try:
             payload = verify_and_decode_jwt(credentials.credentials.strip())
@@ -7222,6 +7323,7 @@ def get_hospital(
             user_id = actor.get("user_id")
             if (role == "hospital" and user_id and int(user_id) == hospital_id) or role == "admin":
                 is_authorized = True
+                include_finance = (role == "admin") or (actor.get("staff_id") is None)
         except Exception:
             pass
 
@@ -7236,7 +7338,7 @@ def get_hospital(
                 status_code=404,
                 detail="Hospital not found",
             )
-        return hospital_to_dict(hospital)
+        return hospital_to_dict(hospital, include_finance=include_finance)
 
     # Public patient view
     cached = get_cached_hospital(hospital_id, db=db)
@@ -7280,7 +7382,7 @@ def get_hospital(
 def delete_doctor(
     doctor_id: int,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     doctor = (
         db.query(Doctor)
@@ -7318,7 +7420,7 @@ def update_doctor(
     doctor_id: int,
     data: DoctorUpdateRequest,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     doctor = db.query(Doctor).filter(Doctor.id == doctor_id).first()
     if not doctor:
@@ -7363,7 +7465,7 @@ def update_doctor(
 def toggle_doctor_availability_endpoint(
     doctor_id: int,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     doctor = db.query(Doctor).filter(Doctor.id == doctor_id).first()
     if not doctor:
@@ -7397,7 +7499,7 @@ def update_hospital_doctor(
     doctor_id: int,
     data: DoctorUpdateRequest,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     return update_doctor(doctor_id, data, db, current_user)
 
@@ -7407,7 +7509,7 @@ def toggle_hospital_doctor_availability(
     hospital_id: int,
     doctor_id: int,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     return toggle_doctor_availability_endpoint(doctor_id, db, current_user)
 
@@ -7420,7 +7522,7 @@ def update_hospital(
     hospital_id: int,
     data: HospitalUpdate,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     hospital = (
         db.query(Hospital)
@@ -7557,7 +7659,7 @@ def save_hospital_location(
     latitude: str,
     longitude: str,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
 
     hospital = (
@@ -7849,7 +7951,7 @@ def get_doctor_by_id(
 def add_doctor(
     data: DoctorCreate,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
 
     hospital = (
@@ -7967,7 +8069,7 @@ def save_payment_account(
     hospital_id: int,
     data: PaymentAccountRequest,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     hospital = (
         db.query(Hospital)
@@ -13414,7 +13516,7 @@ def add_hospital_doctor(
     hospital_id: int,
     data: HospitalDoctorCreate,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     # Check hospital
     hospital = (
@@ -13819,6 +13921,11 @@ def get_hospital_collection_summary(
     """
     user_role = current_user.get("role")
     if user_role == "hospital":
+        if current_user.get("staff_id") is not None:
+            raise HTTPException(
+                status_code=403,
+                detail="Hospital Owner permission required to access financial collection history.",
+            )
         check_hospital_perm(current_user, "finance")
     auth_user_id = current_user.get("user_id")
 
@@ -14208,7 +14315,7 @@ def hospital_tokens(
 def hospital_purge_expired_tokens(
     hospital_id: int,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     """Hospital: Purge tokens older than 90 days for this hospital."""
     if hospital_id != current_user["user_id"]:
@@ -14444,7 +14551,7 @@ async def hospital_upload_certificate(
     hospital_id: int,
     certificate: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     hospital = db.query(Hospital).filter(Hospital.id == hospital_id).first()
     if not hospital:
@@ -14505,7 +14612,7 @@ async def upload_doctor_photo(
     doctor_id: int,
     photo: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     """Upload a doctor photo for patient browsing cards."""
     doctor = db.query(Doctor).filter(Doctor.id == doctor_id).first()
@@ -14684,7 +14791,7 @@ def schedule_hospital_closure(
     hospital_id: int,
     data: HospitalClosureRequest,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     """Schedules a hospital closure. Must be updated minimum 3 days and maximum 10 days before.
     Automatically cancels and refunds 100% of all active patient tokens on that date."""
@@ -14815,7 +14922,7 @@ def delete_hospital_closure(
     hospital_id: int,
     closure_id: int,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     """Deletes/cancels a scheduled hospital closure."""
     if current_user["user_id"] != hospital_id:
@@ -14847,7 +14954,7 @@ def mark_doctor_on_leave(
     doctor_id: int,
     data: DoctorLeaveRequest,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     """Marks a doctor on leave for a given date. Automatically cancels all active tokens
     for this doctor on that date, updates payment status to 'refunded', and logs 100% refund."""
@@ -14970,7 +15077,7 @@ def cancel_doctor_leave(
     doctor_id: int,
     leave_date: str,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     """Cancels a doctor's leave for a specific date if doctor resumes OPD."""
     if current_user["user_id"] != hospital_id:
@@ -15073,7 +15180,7 @@ async def create_hospital_ad_order(
     video_file: UploadFile = File(None),
     custom_fee: Optional[float] = Form(None),
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     """Create an advertisement order with Cashfree payment session using dynamic Admin-configured fees."""
     try:
@@ -15263,7 +15370,7 @@ def verify_hospital_ad_payment(
     hospital_id: int,
     data: VerifyAdPaymentRequest,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     """Verify Cashfree payment and activate the advertisement for 30 days."""
     if hospital_id != current_user["user_id"]:
@@ -15360,6 +15467,8 @@ def get_hospital_ads(
     role = current_user.get("role")
     user_id = current_user.get("user_id")
     if role == "hospital":
+        if current_user.get("staff_id") is not None:
+            raise HTTPException(status_code=403, detail="Hospital Owner permission required to access advertisements.")
         if user_id != hospital_id:
             raise HTTPException(status_code=403, detail="Unauthorized")
     elif role != "admin":
@@ -18326,6 +18435,8 @@ def delete_hospital_ad(
     role = current_user.get("role")
     user_id = current_user.get("user_id")
     if role == "hospital":
+        if current_user.get("staff_id") is not None:
+            raise HTTPException(status_code=403, detail="Hospital Owner permission required to delete advertisements.")
         if user_id != hospital_id:
             raise HTTPException(status_code=403, detail="You cannot delete another hospital's ad.")
     elif role != "admin":

@@ -13,6 +13,7 @@
     <script src="./broadcast-banner.js"></script>
     <script src="./qarovia-permissions.js"></script>
     <script src="./qarovia-realtime.js"></script>
+    <script src="./qarovia-hospital-roles.js"></script>
 
     <style>
         :root {
@@ -1220,7 +1221,7 @@
             </div>
 
             <div class="app-header-actions">
-                <a href="ads.html" class="header-action-btn ads-btn" title="Promote with Ads & Video Spotlight">
+                <a href="ads.html" data-owner-only="true" class="header-action-btn ads-btn" title="Promote with Ads & Video Spotlight">
                     <span class="btn-icon">📢</span>
                     <span class="btn-text">Ads</span>
                 </a>
@@ -1354,7 +1355,7 @@
     <!-- =====================================================
          TOKEN COLLECTION HISTORY (PER DAY & PER MONTH)
     ===================================================== -->
-    <section class="list-card" id="collectionHistorySection" aria-label="Token Collection History">
+    <section class="list-card" id="collectionHistorySection" data-owner-only="true" aria-label="Token Collection History">
 
         <div class="panel-header-row">
             <div class="panel-header-left">
@@ -1581,7 +1582,7 @@
         </div>
 
         <!-- RETENTION & COMPLIANCE NOTICE -->
-        <div class="compliance-banner">
+        <div class="compliance-banner" data-owner-only="true">
             <div class="compliance-text">
                 <span style="font-size: 22px;">🛡️</span>
                 <span><strong>90-Day Retention Policy:</strong> Tokens are stored and organized strictly by appointment date and token number. Records are automatically preserved for 90 days and safely purged thereafter for healthcare privacy & database performance.</span>
@@ -2888,11 +2889,9 @@ function hospitalLogout() {
         "hospitalToken"
 
     ].forEach(key =>
-
         localStorage.removeItem(key)
-
     );
-
+    if (typeof clearHospitalSessionStorage === "function") clearHospitalSessionStorage();
 
     location.href = "index.html";
 
@@ -2951,6 +2950,9 @@ loadWalkInDepartments();
             return;
 
         }
+
+        if (typeof applyHospitalRoleRestrictions === "function") applyHospitalRoleRestrictions();
+        if (typeof verifyHospitalSessionRole === "function") verifyHospitalSessionRole();
 
 
         // Instant 0ms cache hydration
@@ -3028,6 +3030,7 @@ function scrollToCollectionHistory() {
 }
 
 async function fetchHospitalCollectionSummary() {
+    if (typeof isHospitalStaff === "function" && isHospitalStaff()) return;
     const hospId = hospitalId || localStorage.getItem("hospital_id") || localStorage.getItem("hospitalId") || "";
     if (!hospId) return;
 
@@ -3464,7 +3467,7 @@ window.renderPrintableOpdSlip = renderPrintableOpdSlip;
         <span class="dock-icon">🎟️</span>
         <span>Queue</span>
     </a>
-    <a href="doctors.html" class="dock-item">
+    <a href="doctors.html" data-owner-only="true" class="dock-item">
         <span class="dock-icon">👨‍⚕️</span>
         <span>Doctors</span>
     </a>
@@ -3472,11 +3475,11 @@ window.renderPrintableOpdSlip = renderPrintableOpdSlip;
         <span class="dock-icon">👥</span>
         <span>Patients</span>
     </a>
-    <a href="ads.html" class="dock-item">
+    <a href="ads.html" data-owner-only="true" class="dock-item">
         <span class="dock-icon">📢</span>
         <span>Ads</span>
     </a>
-    <a href="profile.html" class="dock-item">
+    <a href="profile.html" data-owner-only="true" class="dock-item">
         <span class="dock-icon">🏥</span>
         <span>Profile</span>
     </a>

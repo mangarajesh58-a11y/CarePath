@@ -8,6 +8,8 @@
     <title>Offers &amp; Discounts - Q-Arovia Hospital</title>
     <link rel="stylesheet" href="style.css">
     <link rel="icon" type="image/png" href="qarovia-ai-small.png">
+    <script src="./qarovia-hospital-roles.js"></script>
+    <script>guardOwnerOnlyPage("dashboard.html");</script>
     <style>
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -403,7 +405,11 @@ async function loadHospRedemptions() {
     }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+    if (typeof verifyHospitalSessionRole === "function") {
+        const me = await verifyHospitalSessionRole({ ownerOnly: true, redirectUrl: "dashboard.html" });
+        if (!me || me.is_staff) return;
+    }
     loadHospDoctors();
     loadHospOverview();
     loadHospOffers();

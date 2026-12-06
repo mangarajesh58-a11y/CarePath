@@ -219,6 +219,7 @@
         }
     </style>
     <script src="./qarovia-instant-nav.js"></script>
+    <script src="./qarovia-hospital-roles.js"></script>
 </head>
 
 <body>
@@ -231,7 +232,7 @@
         </div>
 
         <div style="display: flex; gap: 10px; align-items: center;">
-            <button type="button" onclick="window.location.href='ads.html'" style="background: #0284c7; color: white; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
+            <button type="button" data-owner-only="true" onclick="window.location.href='ads.html'" style="background: #0284c7; color: white; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
                 📢 Ads & Promotion
             </button>
             <button type="button" class="logout" onclick="hospitalLogout()">
@@ -810,24 +811,30 @@ function goDashboard() {
 }
 
 function hospitalLogout() {
-    [
-        "hospital_id",
-        "hospital_name",
-        "hospital_email",
-        "hospital_token_fee",
-        "hospital_approval_status",
-        "hospital_is_published",
-        "hospital_latitude",
-        "hospital_longitude",
-        "hospitalLoggedIn",
-        "hospitalToken"
-    ].forEach(function(key) {
-        localStorage.removeItem(key);
-    });
+    if (typeof clearHospitalSessionStorage === "function") {
+        clearHospitalSessionStorage();
+    } else {
+        [
+            "hospital_id",
+            "hospital_name",
+            "hospital_email",
+            "hospital_token_fee",
+            "hospital_approval_status",
+            "hospital_is_published",
+            "hospital_latitude",
+            "hospital_longitude",
+            "hospitalLoggedIn",
+            "hospitalToken"
+        ].forEach(function(key) {
+            localStorage.removeItem(key);
+        });
+    }
 
     window.location.href = "index.html";
 }
 
+if (typeof applyHospitalRoleRestrictions === "function") applyHospitalRoleRestrictions();
+if (typeof verifyHospitalSessionRole === "function") verifyHospitalSessionRole();
 loadQueueDepartments();
 
 // Smart Adaptive Queue Sync
@@ -1025,7 +1032,7 @@ scheduleAdaptivePatientPoll();
         <span class="dock-icon">🎟️</span>
         <span>Queue</span>
     </a>
-    <a href="doctors.html" class="dock-item">
+    <a href="doctors.html" data-owner-only="true" class="dock-item">
         <span class="dock-icon">👨‍⚕️</span>
         <span>Doctors</span>
     </a>
@@ -1033,11 +1040,11 @@ scheduleAdaptivePatientPoll();
         <span class="dock-icon">👥</span>
         <span>Patients</span>
     </a>
-    <a href="ads.html" class="dock-item">
+    <a href="ads.html" data-owner-only="true" class="dock-item">
         <span class="dock-icon">📢</span>
         <span>Ads</span>
     </a>
-    <a href="profile.html" class="dock-item">
+    <a href="profile.html" data-owner-only="true" class="dock-item">
         <span class="dock-icon">🏥</span>
         <span>Profile</span>
     </a>

@@ -19,6 +19,7 @@
     <link rel="prefetch" href="profile.html" as="document">
     <script src="./broadcast-banner.js"></script>
     <script src="./qarovia-permissions.js"></script>
+    <script src="./qarovia-hospital-roles.js"></script>
 
     <style>
         :root {
@@ -1587,6 +1588,7 @@
                             <span class="status-dot"></span>
                             <span id="opdStatusLabel">OPD ACTIVE</span>
                         </span>
+                        <span class="status-pill" id="hospitalModeBadge" style="background: #ecfdf5; border-color: #a7f3d0; color: #047857;">Hospital Owner</span>
                     </div>
                     <div class="app-status-sub" id="hospitalMetaSubtitle">
                         Loading OPD hours...
@@ -1598,10 +1600,10 @@
                 <button type="button" class="icon-btn-round" onclick="toggleHospitalAudio()" id="btnHospitalAudioToggle" title="Audio Chime Toggle" style="color: #15803d; border-color: #86efac; background: #f0fdf4;">
                     <span id="hospitalAudioIcon">🔊</span>
                 </button>
-                <button type="button" class="icon-btn-round" onclick="openHospitalSettingsModal()" id="btnHospitalSettings" title="Patient Quota & Ambulance Settings" style="color: #dc2626; border-color: #fca5a5; background: #fef2f2;">
+                <button type="button" data-owner-only="true" class="icon-btn-round" onclick="openHospitalSettingsModal()" id="btnHospitalSettings" title="Patient Quota & Ambulance Settings" style="color: #dc2626; border-color: #fca5a5; background: #fef2f2;">
                     🚑
                 </button>
-                <button type="button" class="icon-btn-round" onclick="openHospitalBreakModal()" id="btnHospitalBreakTime" title="Break Time" style="color: #854d0e; border-color: #fde047; background: #fefce8;">
+                <button type="button" data-owner-only="true" class="icon-btn-round" onclick="openHospitalBreakModal()" id="btnHospitalBreakTime" title="Break Time" style="color: #854d0e; border-color: #fde047; background: #fefce8;">
                     🍱
                 </button>
                 <button type="button" class="icon-btn-round" onclick="openAdminMessagesModal()" id="btnHospitalAdminMessages" title="Admin Notices & Patient Inquiries" style="color: #2563eb; border-color: #bfdbfe; background: #eff6ff;">
@@ -1625,19 +1627,19 @@
         <button type="button" class="quick-chip-pill" onclick="scrollToWalkInCard()" style="background: #ecfdf5; color: #065f46; border-color: #a7f3d0; font-weight: 800;">
             ➕ Add Walk-in
         </button>
-        <button type="button" class="quick-chip-pill" onclick="openHospitalSettingsModal()" style="background: #fef2f2; color: #991b1b; border-color: #fecaca; font-weight: 800;">
+        <button type="button" data-owner-only="true" class="quick-chip-pill" onclick="openHospitalSettingsModal()" style="background: #fef2f2; color: #991b1b; border-color: #fecaca; font-weight: 800;">
             🚑 Ambulance & Capacity
         </button>
-        <button type="button" class="quick-chip-pill" onclick="openHospitalBreakModal()" style="background: #fefce8; color: #854d0e; border-color: #fde047; font-weight: 800;">
+        <button type="button" data-owner-only="true" class="quick-chip-pill" onclick="openHospitalBreakModal()" style="background: #fefce8; color: #854d0e; border-color: #fde047; font-weight: 800;">
             🍱 Set Lunch Break
         </button>
         <button type="button" class="quick-chip-pill" onclick="copyHospitalPatientLink()" id="btnCopyPatientLink" style="background: #f0fdf4; color: #166534; border-color: #bbf7d0;">
             📋 Copy Patient Link
         </button>
-        <a href="ads.html" class="quick-chip-pill" style="background: #eff6ff; color: #1e40af; border-color: #bfdbfe;">
+        <a href="ads.html" data-owner-only="true" class="quick-chip-pill" style="background: #eff6ff; color: #1e40af; border-color: #bfdbfe;">
             📢 Promote (₹999)
         </a>
-        <a href="offers.html" class="quick-chip-pill" style="background: #fff1f2; color: #be123c; border-color: #fecdd3; font-weight: 800;">
+        <a href="offers.html" data-owner-only="true" class="quick-chip-pill" style="background: #fff1f2; color: #be123c; border-color: #fecdd3; font-weight: 800;">
             🎁 Offers &amp; Discounts
         </a>
     </div>
@@ -1731,10 +1733,10 @@
                 <button type="button" class="btn-caller-secondary" id="btnSkipPatient" onclick="skipCurrentToken()" title="Skip patient and advance queue" style="border-color: rgba(251, 191, 36, 0.45); color: #fcd34d; background: rgba(245, 158, 11, 0.14); font-weight: 700;">
                     <span>⏭️</span> Skip
                 </button>
-                <a href="ads.html" class="btn-caller-secondary" title="Promote hospital with Ads & Video Spotlight">
+                <a href="ads.html" data-owner-only="true" class="btn-caller-secondary" title="Promote hospital with Ads & Video Spotlight">
                     <span>📢</span> Ads
                 </a>
-                <a href="offers.html" class="btn-caller-secondary" title="Manage Promotional Offers & Coupons" style="border-color: rgba(244, 63, 94, 0.45); color: #fda4af; background: rgba(244, 63, 94, 0.14); font-weight: 700;">
+                <a href="offers.html" data-owner-only="true" class="btn-caller-secondary" title="Manage Promotional Offers & Coupons" style="border-color: rgba(244, 63, 94, 0.45); color: #fda4af; background: rgba(244, 63, 94, 0.14); font-weight: 700;">
                     <span>🎁</span> Offers
                 </a>
             </div>
@@ -1778,7 +1780,7 @@
         </div>
 
         <!-- 4. TOKEN COLLECTION -->
-        <div class="vital-card purple" onclick="openCollectionHistoryModal()" style="cursor: pointer; transition: all 0.2s;" title="Tap to view Daily & Monthly Collection History">
+        <div class="vital-card purple" data-owner-only="true" onclick="openCollectionHistoryModal()" style="cursor: pointer; transition: all 0.2s;" title="Tap to view Daily & Monthly Collection History">
             <div class="vital-header">
                 <span class="vital-title">Token Collection</span>
                 <div class="vital-icon-badge" style="background: rgba(168, 85, 247, 0.15); color: #7c3aed;">💰</div>
@@ -1947,7 +1949,7 @@
     <!-- =====================================================
          6. COMPREHENSIVE TOKEN COLLECTION & REVENUE HISTORY
     ===================================================== -->
-    <div class="card-panel" id="collectionHistoryPanel" style="border-top: 3px solid #7c3aed; margin-bottom: 20px;">
+    <div class="card-panel" id="collectionHistoryPanel" data-owner-only="true" style="border-top: 3px solid #7c3aed; margin-bottom: 20px;">
         <div class="panel-header" style="flex-wrap: wrap; gap: 12px; align-items: center;">
             <div>
                 <h2 class="panel-title" style="color: #7c3aed; display: flex; align-items: center; gap: 8px;">
@@ -2056,7 +2058,7 @@
             <h2 class="panel-title">
                 <span>🩺</span> Doctor OPD Rooms &amp; Duty
             </h2>
-            <a href="doctors.html" style="font-size: 12.5px; font-weight: 700; color: var(--primary); text-decoration: none;">
+            <a href="doctors.html" data-owner-only="true" style="font-size: 12.5px; font-weight: 700; color: var(--primary); text-decoration: none;">
                 Manage →
             </a>
         </div>
@@ -2064,6 +2066,55 @@
         <div id="doctorRosterContainer" class="doctor-roster-list">
             <div style="text-align: center; color: var(--slate-400); padding: 18px 10px; font-size: 13px;">
                 Loading doctor roster...
+            </div>
+        </div>
+    </div>
+
+    <!-- 👥 STAFF MANAGEMENT (HOSPITAL OWNER ONLY) -->
+    <div class="card-panel" id="staffManagementSection" data-owner-only="true">
+        <div class="panel-header">
+            <h2 class="panel-title" id="staffMgmtHeading">
+                <span>👥</span> Staff Management
+            </h2>
+            <span style="font-size: 10px; background: #eff6ff; color: #1d4ed8; font-weight: 800; padding: 3px 8px; border-radius: var(--radius-pill); border: 1px solid #bfdbfe;">
+                OWNER ONLY
+            </span>
+        </div>
+        <p style="font-size: 12.5px; color: var(--slate-500); margin: 0 0 12px; line-height: 1.4;">
+            Create and manage restricted hospital staff accounts for token queue operations.
+        </p>
+
+        <form id="ownerCreateStaffForm" aria-labelledby="staffMgmtHeading" onsubmit="createDashboardStaff(event)" autocomplete="off" style="margin-bottom: 16px;">
+            <div class="walkin-grid-2col">
+                <div class="walkin-field-group">
+                    <label for="dashStaffName" class="walkin-label">Staff Name <span aria-hidden="true" style="color:#dc2626;">*</span></label>
+                    <input type="text" id="dashStaffName" name="staff_name" class="walkin-input" placeholder="e.g. Ananya Rao" required minlength="2" maxlength="150" autocomplete="name">
+                </div>
+                <div class="walkin-field-group">
+                    <label for="dashStaffEmail" class="walkin-label">Staff Email Address <span aria-hidden="true" style="color:#dc2626;">*</span></label>
+                    <input type="email" id="dashStaffEmail" name="staff_email" class="walkin-input" placeholder="staff@hospital.com" required maxlength="200" autocomplete="email">
+                </div>
+            </div>
+            <div class="walkin-grid-2col">
+                <div class="walkin-field-group">
+                    <label for="dashStaffPassword" class="walkin-label">Password <span aria-hidden="true" style="color:#dc2626;">*</span></label>
+                    <input type="password" id="dashStaffPassword" name="staff_password" class="walkin-input" placeholder="Minimum 8 characters" required minlength="8" maxlength="128" autocomplete="new-password" aria-describedby="dashStaffPwdHint">
+                    <span id="dashStaffPwdHint" style="font-size: 11px; color: var(--slate-500); display: block; margin-top: 3px;">At least 8 characters.</span>
+                </div>
+                <div class="walkin-field-group">
+                    <label for="dashStaffConfirmPassword" class="walkin-label">Confirm Password <span aria-hidden="true" style="color:#dc2626;">*</span></label>
+                    <input type="password" id="dashStaffConfirmPassword" name="staff_confirm_password" class="walkin-input" placeholder="Re-enter password" required minlength="8" maxlength="128" autocomplete="new-password">
+                </div>
+            </div>
+            <div id="dashStaffFormFeedback" role="status" aria-live="polite" style="display: none; font-size: 12.5px; font-weight: 600; padding: 8px 12px; border-radius: 8px; margin-bottom: 10px;"></div>
+            <button type="submit" id="btnCreateDashboardStaff" class="btn-walkin-submit" style="background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);">
+                <span>➕</span> Create Staff Account
+            </button>
+        </form>
+
+        <div id="dashStaffListContainer" style="display: flex; flex-direction: column; gap: 8px;">
+            <div style="text-align: center; color: var(--slate-400); padding: 12px; font-size: 13px;">
+                Loading staff accounts...
             </div>
         </div>
     </div>
@@ -2092,7 +2143,7 @@
     </div>
 
     <!-- 🏛️ PLATFORM ADMIN NOTICES -->
-    <div class="card-panel">
+    <div class="card-panel" data-owner-only="true">
         <div class="panel-header">
             <h2 class="panel-title">
                 <span>🏛️</span> Admin Direct Channel
@@ -2112,7 +2163,7 @@
     </div>
 
     <!-- 📢 PROMOTIONS WIDGET -->
-    <div class="promotion-box-widget">
+    <div class="promotion-box-widget" data-owner-only="true">
         <h4><span>📢</span> Grow Your Hospital OPD</h4>
         <p>Feature your hospital banner inside the patient app feed for 30 days to reach local patients.</p>
 
@@ -2141,11 +2192,11 @@
         <span class="dock-icon">🎟️</span>
         <span>Queue</span>
     </a>
-    <a href="doctors.html" class="dock-item" id="doctorsButton">
+    <a href="doctors.html" data-owner-only="true" class="dock-item" id="doctorsButton">
         <span class="dock-icon">🩺</span>
         <span>Doctors</span>
     </a>
-    <a href="offers.html" class="dock-item" id="offersButton">
+    <a href="offers.html" data-owner-only="true" class="dock-item" id="offersButton">
         <span class="dock-icon">🎁</span>
         <span>Offers</span>
     </a>
@@ -2153,7 +2204,7 @@
         <span class="dock-icon">👥</span>
         <span>Patients</span>
     </a>
-    <a href="profile.html" class="dock-item" id="profileButton">
+    <a href="profile.html" data-owner-only="true" class="dock-item" id="profileButton">
         <span class="dock-icon">⚙️</span>
         <span>Profile</span>
     </a>
@@ -2369,6 +2420,31 @@
     </div>
 </div>
 
+<!-- RESET STAFF PASSWORD DIALOG (HOSPITAL OWNER ONLY) -->
+<dialog id="resetStaffPasswordDialog" aria-labelledby="resetStaffPwdTitle" style="border: none; border-radius: 14px; padding: 0; width: min(420px, 92vw); box-shadow: 0 20px 50px rgba(15, 23, 42, 0.35);">
+    <div style="padding: 16px 20px; background: #1e293b; color: #fff; display: flex; justify-content: space-between; align-items: center;">
+        <h3 id="resetStaffPwdTitle" style="margin: 0; font-size: 16px; font-weight: 800;">🔑 Reset Staff Password</h3>
+        <button type="button" onclick="closeResetStaffPasswordModal()" aria-label="Close dialog" style="background: rgba(255,255,255,0.16); border: none; color: #fff; width: 28px; height: 28px; border-radius: 50%; cursor: pointer; font-size: 16px;">&times;</button>
+    </div>
+    <form id="resetStaffPasswordForm" onsubmit="submitResetStaffPassword(event)" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; margin: 0;">
+        <input type="hidden" id="resetStaffIdInput">
+        <div id="resetStaffTargetLabel" style="font-size: 12.5px; color: #475569; font-weight: 600;"></div>
+        <div>
+            <label for="resetStaffNewPwd" style="display: block; font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 4px;">New Password (min 8 characters) *</label>
+            <input type="password" id="resetStaffNewPwd" name="new_password" required minlength="8" maxlength="128" autocomplete="new-password" style="width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 14px;">
+        </div>
+        <div>
+            <label for="resetStaffConfirmPwd" style="display: block; font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 4px;">Confirm Password *</label>
+            <input type="password" id="resetStaffConfirmPwd" name="confirm_password" required minlength="8" maxlength="128" autocomplete="new-password" style="width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 14px;">
+        </div>
+        <div id="resetStaffPwdFeedback" role="status" aria-live="polite" style="display: none; font-size: 12px; font-weight: 600;"></div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px;">
+            <button type="button" onclick="closeResetStaffPasswordModal()" style="padding: 9px 15px; border: 1px solid #cbd5e1; background: #f1f5f9; color: #475569; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;">Cancel</button>
+            <button type="submit" id="btnSubmitResetStaffPwd" style="padding: 9px 18px; background: #2563eb; color: #fff; border: none; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer;">Save New Password</button>
+        </div>
+    </form>
+</dialog>
+
 <!-- =====================================================
      GLOBAL FLOATING TOAST NOTIFICATION
 ===================================================== -->
@@ -2471,11 +2547,15 @@ if (hospitalName) {
 const logoutBtn = document.getElementById("logoutButton");
 if (logoutBtn) {
     logoutBtn.addEventListener("click", () => {
-        [
-            "hospital", "hospital_id", "hospital_name", "hospital_email",
-            "hospital_token_fee", "hospital_approval_status", "hospital_is_published",
-            "hospital_latitude", "hospital_longitude", "hospital_logged_in", "hospitalToken"
-        ].forEach(k => localStorage.removeItem(k));
+        if (typeof clearHospitalSessionStorage === "function") {
+            clearHospitalSessionStorage();
+        } else {
+            [
+                "hospital", "hospital_id", "hospital_name", "hospital_email",
+                "hospital_token_fee", "hospital_approval_status", "hospital_is_published",
+                "hospital_latitude", "hospital_longitude", "hospital_logged_in", "hospitalToken"
+            ].forEach(k => localStorage.removeItem(k));
+        }
         window.location.replace("index.html");
     });
 }
@@ -3102,9 +3182,12 @@ function renderDoctorRoster() {
     const container = document.getElementById("doctorRosterContainer");
     const countEl = document.getElementById("activeDoctorsCount");
     if (!container) return;
+    const staffRestricted = typeof isHospitalStaff === "function" && isHospitalStaff();
 
     if (!Array.isArray(allHospitalDoctors) || allHospitalDoctors.length === 0) {
-        container.innerHTML = `<div style="text-align: center; color: var(--slate-400); padding: 18px 10px; font-size: 13px;">No doctors added yet. <a href="doctors.html" style="color: var(--primary); font-weight: 700;">Add Doctors</a></div>`;
+        container.innerHTML = staffRestricted
+            ? `<div style="text-align: center; color: var(--slate-400); padding: 18px 10px; font-size: 13px;">No doctors assigned yet.</div>`
+            : `<div style="text-align: center; color: var(--slate-400); padding: 18px 10px; font-size: 13px;">No doctors added yet. <a href="doctors.html" style="color: var(--primary); font-weight: 700;">Add Doctors</a></div>`;
         if (countEl) countEl.textContent = "0";
         return;
     }
@@ -3119,6 +3202,14 @@ function renderDoctorRoster() {
         const initials = (doc.name || "Doctor").split(" ").map(p => p[0]).slice(0, 2).join("").toUpperCase();
         const isSelected = selectedCallingDoctor && selectedCallingDoctor.toLowerCase() === (doc.name || '').toLowerCase();
 
+        const roomBadge = staffRestricted
+            ? `<span style="font-weight: 700; color: #1e40af; background: #eff6ff; padding: 2px 7px; border-radius: 6px; border: 1px solid #bfdbfe; display: inline-flex; align-items: center; gap: 4px;">🚪 ${escapeHtml(roomNum)}</span>`
+            : `<span style="font-weight: 700; color: #1e40af; background: #eff6ff; padding: 2px 7px; border-radius: 6px; border: 1px solid #bfdbfe; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;" onclick="event.stopPropagation(); quickEditDoctorRoom(${doc.id}, '${escapeJs(doc.room_number || '')}', '${escapeJs(doc.name)}')" title="Click to edit OPD Room Number">🚪 ${escapeHtml(roomNum)} <span style="font-size: 10px; color: #3b82f6;">✏️</span></span>`;
+
+        const dutyAction = staffRestricted
+            ? `<span style="border: 1.5px solid ${isOnline ? '#86efac' : '#cbd5e1'}; background: ${isOnline ? '#f0fdf4' : '#f8fafc'}; color: ${isOnline ? '#166534' : '#64748b'}; padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px;"><span>${isOnline ? '🟢' : '⚪'}</span> ${isOnline ? 'On Duty' : 'Off Duty'}</span>`
+            : `<button type="button" class="btn-duty-toggle" onclick="event.stopPropagation(); toggleDoctorDuty(${doc.id})" style="border: 1.5px solid ${isOnline ? '#86efac' : '#cbd5e1'}; background: ${isOnline ? '#f0fdf4' : '#f8fafc'}; color: ${isOnline ? '#166534' : '#64748b'}; padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 0.15s; box-shadow: 0 1px 3px rgba(0,0,0,0.05);" title="Tap to switch Doctor Duty (In Session / Offline)"><span>${isOnline ? '🟢' : '⚪'}</span> ${isOnline ? 'On Duty' : 'Off Duty'}</button>`;
+
         return `
             <div class="doctor-roster-row" onclick="selectCallingDoctor('${escapeJs(doc.name)}')" style="cursor: pointer; transition: all 0.2s; ${isSelected ? 'border-color: #0284c7; background: #f0f9ff;' : ''}" title="Tap to select Dr. ${escapeHtml(doc.name)} for Calling Desk">
                 <div class="doc-profile-snippet">
@@ -3128,16 +3219,12 @@ function renderDoctorRoster() {
                         <div class="doc-meta" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                             <span>${escapeHtml(doc.department || 'General')}</span>
                             <span>•</span>
-                            <span style="font-weight: 700; color: #1e40af; background: #eff6ff; padding: 2px 7px; border-radius: 6px; border: 1px solid #bfdbfe; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;" onclick="event.stopPropagation(); quickEditDoctorRoom(${doc.id}, '${escapeJs(doc.room_number || '')}', '${escapeJs(doc.name)}')" title="Click to edit OPD Room Number">
-                                🚪 ${escapeHtml(roomNum)} <span style="font-size: 10px; color: #3b82f6;">✏️</span>
-                            </span>
+                            ${roomBadge}
                         </div>
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
-                    <button type="button" class="btn-duty-toggle" onclick="event.stopPropagation(); toggleDoctorDuty(${doc.id})" style="border: 1.5px solid ${isOnline ? '#86efac' : '#cbd5e1'}; background: ${isOnline ? '#f0fdf4' : '#f8fafc'}; color: ${isOnline ? '#166534' : '#64748b'}; padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 0.15s; box-shadow: 0 1px 3px rgba(0,0,0,0.05);" title="Tap to switch Doctor Duty (In Session / Offline)">
-                        <span>${isOnline ? '🟢' : '⚪'}</span> ${isOnline ? 'On Duty' : 'Off Duty'}
-                    </button>
+                    ${dutyAction}
                 </div>
             </div>
         `;
@@ -3146,6 +3233,10 @@ function renderDoctorRoster() {
 
 // TOGGLE DOCTOR DUTY DIRECTLY ON DASHBOARD
 async function toggleDoctorDuty(doctorId) {
+    if (typeof isHospitalStaff === "function" && isHospitalStaff()) {
+        showToast("Only Hospital Owner can change doctor availability.", "🔒");
+        return;
+    }
     if (!doctorId) return;
     try {
         const doc = (allHospitalDoctors || []).find(d => Number(d.id) === Number(doctorId));
@@ -3186,6 +3277,10 @@ async function toggleDoctorDuty(doctorId) {
 
 // QUICK EDIT OPD ROOM DIRECTLY ON DASHBOARD
 async function quickEditDoctorRoom(doctorId, currentRoom, docName) {
+    if (typeof isHospitalStaff === "function" && isHospitalStaff()) {
+        showToast("Only Hospital Owner can edit doctor details.", "🔒");
+        return;
+    }
     const newRoom = prompt(`Enter OPD Room / Cabin number for Dr. ${docName}:`, currentRoom || "");
     if (newRoom === null) return;
     const roomTrimmed = newRoom.trim();
@@ -4866,20 +4961,246 @@ function hydrateDashboardFromCache() {
 /* =====================================================
    INITIALIZATION & AUTO-REFRESH (0ms + PARALLEL)
 ===================================================== */
+if (typeof applyHospitalRoleRestrictions === "function") applyHospitalRoleRestrictions();
 initAnnouncementLanguage();
 hydrateDashboardFromCache();
 
-// Parallel high-speed fetch
-Promise.allSettled([
+// Authoritative session + role check & parallel high-speed fetch
+const _initCalls = [
     loadHospital(),
     loadDoctors().then(() => loadWalkInDepartments()),
     loadQueue(),
     loadHospitalAdminMessages(false),
     checkAdminMessagesUnreadCount()
-]).then(() => {
-    // Load collection summary after hospital data is ready
-    fetchHospitalCollectionSummary();
+];
+if (typeof verifyHospitalSessionRole === "function") {
+    _initCalls.push(verifyHospitalSessionRole({
+        onVerified: function (_me, role) {
+            if (role !== "hospital_staff") {
+                loadDashboardStaff();
+            }
+        }
+    }));
+} else if (typeof isHospitalStaff !== "function" || !isHospitalStaff()) {
+    _initCalls.push(loadDashboardStaff());
+}
+
+Promise.allSettled(_initCalls).then(() => {
+    // Load collection summary after hospital data is ready (owner-only)
+    if (typeof isHospitalStaff !== "function" || !isHospitalStaff()) {
+        fetchHospitalCollectionSummary();
+    }
 });
+
+/* =====================================================
+   STAFF MANAGEMENT ENGINE (HOSPITAL OWNER ONLY)
+===================================================== */
+async function loadDashboardStaff() {
+    if (typeof isHospitalStaff === "function" && isHospitalStaff()) return;
+    const container = document.getElementById("dashStaffListContainer");
+    if (!container) return;
+    try {
+        const res = await fetch(`${API_URL}/hospital/staff`, {
+            headers: getHospitalAuthHeaders()
+        });
+        if (res.status === 401 || res.status === 403) return;
+        const data = await res.json().catch(() => ({}));
+        const staffList = Array.isArray(data.staff) ? data.staff : [];
+        if (staffList.length === 0) {
+            container.innerHTML = `<div style="text-align: center; color: var(--slate-400); padding: 14px; font-size: 13px; border: 1px dashed var(--slate-300); border-radius: 10px;">No hospital staff accounts created yet.</div>`;
+            return;
+        }
+        container.innerHTML = staffList.map(s => {
+            const activeBadge = s.is_active
+                ? `<span style="background: #dcfce7; color: #166534; border: 1px solid #86efac; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;">Active</span>`
+                : `<span style="background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;">Inactive</span>`;
+            const toggleLabel = s.is_active ? "Deactivate" : "Activate";
+            const toggleStyle = s.is_active
+                ? "background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca;"
+                : "background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0;";
+            return `
+                <div style="border: 1px solid var(--slate-200); border-radius: 10px; padding: 12px; background: #fff; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <div style="min-width: 0;">
+                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <strong style="font-size: 14px; color: var(--slate-800);">${escapeHtml(s.full_name || "Staff")}</strong>
+                            ${activeBadge}
+                        </div>
+                        <div style="font-size: 12.5px; color: var(--slate-500); margin-top: 2px;">${escapeHtml(s.email || "")}</div>
+                    </div>
+                    <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                        <button type="button" onclick="toggleDashboardStaffStatus(${Number(s.id)}, ${s.is_active ? "false" : "true"})" style="${toggleStyle} padding: 6px 11px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;">${toggleLabel}</button>
+                        <button type="button" onclick="openResetStaffPasswordModal(${Number(s.id)}, '${escapeJs(s.full_name || "")}', '${escapeJs(s.email || "")}')" style="background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; padding: 6px 11px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;">Reset Password</button>
+                    </div>
+                </div>
+            `;
+        }).join("");
+    } catch (err) {
+        console.error("Load dashboard staff error:", err);
+    }
+}
+
+async function createDashboardStaff(event) {
+    event.preventDefault();
+    if (typeof isHospitalStaff === "function" && isHospitalStaff()) return;
+    const nameEl = document.getElementById("dashStaffName");
+    const emailEl = document.getElementById("dashStaffEmail");
+    const pwdEl = document.getElementById("dashStaffPassword");
+    const confEl = document.getElementById("dashStaffConfirmPassword");
+    const fbEl = document.getElementById("dashStaffFormFeedback");
+    const btn = document.getElementById("btnCreateDashboardStaff");
+
+    const fullName = (nameEl?.value || "").trim();
+    const email = (emailEl?.value || "").trim().toLowerCase();
+    const password = pwdEl?.value || "";
+    const confirmPassword = confEl?.value || "";
+
+    const showFb = (msg, ok) => {
+        if (!fbEl) return;
+        fbEl.style.display = "block";
+        fbEl.style.background = ok ? "#dcfce7" : "#fee2e2";
+        fbEl.style.color = ok ? "#166534" : "#991b1b";
+        fbEl.textContent = msg;
+    };
+
+    if (fullName.length < 2) {
+        showFb("Staff name must be at least 2 characters.", false);
+        return;
+    }
+    if (password.length < 8) {
+        showFb("Password must be at least 8 characters.", false);
+        return;
+    }
+    if (password !== confirmPassword) {
+        showFb("Password and confirm password do not match.", false);
+        return;
+    }
+
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch(`${API_URL}/hospital/staff`, {
+            method: "POST",
+            headers: getHospitalAuthHeaders(true),
+            body: JSON.stringify({
+                full_name: fullName,
+                email: email,
+                password: password,
+                confirm_password: confirmPassword,
+                role: "hospital_staff"
+            })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            throw new Error(data.detail || "Unable to create staff account.");
+        }
+        showFb(`Staff account created for ${email}.`, true);
+        if (nameEl) nameEl.value = "";
+        if (emailEl) emailEl.value = "";
+        if (pwdEl) pwdEl.value = "";
+        if (confEl) confEl.value = "";
+        showToast("Staff account created!", "✅");
+        await loadDashboardStaff();
+    } catch (err) {
+        showFb(err.message || "Error creating staff account.", false);
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function toggleDashboardStaffStatus(staffId, nextActive) {
+    if (typeof isHospitalStaff === "function" && isHospitalStaff()) return;
+    try {
+        const res = await fetch(`${API_URL}/hospital/staff/${encodeURIComponent(staffId)}`, {
+            method: "PUT",
+            headers: getHospitalAuthHeaders(true),
+            body: JSON.stringify({ is_active: !!nextActive })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || "Unable to update staff status.");
+        showToast(nextActive ? "Staff account activated." : "Staff account deactivated.", "✅");
+        await loadDashboardStaff();
+    } catch (err) {
+        showToast(err.message || "Status update failed.", "⚠️");
+    }
+}
+
+function openResetStaffPasswordModal(staffId, staffName, staffEmail) {
+    if (typeof isHospitalStaff === "function" && isHospitalStaff()) return;
+    const dlg = document.getElementById("resetStaffPasswordDialog");
+    if (!dlg) return;
+    document.getElementById("resetStaffIdInput").value = String(staffId);
+    document.getElementById("resetStaffTargetLabel").textContent = `Account: ${staffName || "Staff"} (${staffEmail || ""})`;
+    document.getElementById("resetStaffNewPwd").value = "";
+    document.getElementById("resetStaffConfirmPwd").value = "";
+    const fb = document.getElementById("resetStaffPwdFeedback");
+    if (fb) fb.style.display = "none";
+    if (typeof dlg.showModal === "function") {
+        dlg.showModal();
+    } else {
+        dlg.setAttribute("open", "true");
+    }
+}
+
+function closeResetStaffPasswordModal() {
+    const dlg = document.getElementById("resetStaffPasswordDialog");
+    if (!dlg) return;
+    if (typeof dlg.close === "function") {
+        dlg.close();
+    } else {
+        dlg.removeAttribute("open");
+    }
+}
+
+async function submitResetStaffPassword(event) {
+    event.preventDefault();
+    if (typeof isHospitalStaff === "function" && isHospitalStaff()) return;
+    const staffId = document.getElementById("resetStaffIdInput").value;
+    const newPassword = document.getElementById("resetStaffNewPwd").value;
+    const confirmPassword = document.getElementById("resetStaffConfirmPwd").value;
+    const fb = document.getElementById("resetStaffPwdFeedback");
+    const btn = document.getElementById("btnSubmitResetStaffPwd");
+
+    const showFb = (msg, ok) => {
+        if (!fb) return;
+        fb.style.display = "block";
+        fb.style.color = ok ? "#166534" : "#b91c1c";
+        fb.textContent = msg;
+    };
+
+    if (newPassword.length < 8) {
+        showFb("Password must be at least 8 characters.", false);
+        return;
+    }
+    if (newPassword !== confirmPassword) {
+        showFb("Passwords do not match.", false);
+        return;
+    }
+
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch(`${API_URL}/hospital/staff/${encodeURIComponent(staffId)}/reset-password`, {
+            method: "POST",
+            headers: getHospitalAuthHeaders(true),
+            body: JSON.stringify({ new_password: newPassword, confirm_password: confirmPassword })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || "Unable to reset staff password.");
+        closeResetStaffPasswordModal();
+        showToast("Staff password reset successfully.", "🔑");
+    } catch (err) {
+        showFb(err.message || "Reset failed.", false);
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+(function wireResetStaffDialogLightDismiss() {
+    const dlg = document.getElementById("resetStaffPasswordDialog");
+    if (dlg) {
+        dlg.addEventListener("click", (e) => {
+            if (e.target === dlg) closeResetStaffPasswordModal();
+        });
+    }
+})();
 
 // Unified Real-Time Sync Engine for Hospital Dashboard
 if (window.QAroviaRealtime) {
@@ -4924,6 +5245,10 @@ document.addEventListener("visibilitychange", () => {
    HOSPITAL BREAK TIME MANAGEMENT (HOSPITAL ONLY)
 ===================================================== */
 function openHospitalBreakModal() {
+    if (typeof isHospitalStaff === "function" && isHospitalStaff()) {
+        showToast("Only Hospital Owner can change hospital settings.", "🔒");
+        return;
+    }
     const modal = document.getElementById("hospitalBreakModal");
     if (!modal) return;
     if (storedHospital) {
@@ -4992,6 +5317,10 @@ async function saveHospitalBreakTime() {
    HOSPITAL CAPACITY & AMBULANCE SETTINGS
 ===================================================== */
 function openHospitalSettingsModal() {
+    if (typeof isHospitalStaff === "function" && isHospitalStaff()) {
+        showToast("Only Hospital Owner can change hospital settings.", "🔒");
+        return;
+    }
     const modal = document.getElementById("hospitalSettingsModal");
     if (!modal) return;
     if (storedHospital) {
@@ -5129,6 +5458,7 @@ async function saveHospitalSettings() {
 
     // Real-time calculation from available tokens (offline-first fallback before full API summary loads)
     function computeCollectionFromTokens() {
+        if (typeof isHospitalStaff === "function" && isHospitalStaff()) return;
         if (hasApiCollectionSummary) return;
         if (!Array.isArray(allHospitalTokens)) return;
         const todayStr = getTodayDateString();
@@ -5260,6 +5590,7 @@ async function saveHospitalSettings() {
     }
 
     async function fetchHospitalCollectionSummary() {
+        if (typeof isHospitalStaff === "function" && isHospitalStaff()) return;
         if (!hasApiCollectionSummary && !cachedCollectionSummary) {
             computeCollectionFromTokens();
         }
@@ -5546,6 +5877,7 @@ async function saveHospitalSettings() {
         showToast("✓ Collection report exported to CSV!", "📥");
     }
     function openCollectionHistoryModal() {
+        if (typeof isHospitalStaff === "function" && isHospitalStaff()) return;
         const modal = document.getElementById("collectionHistoryModal");
         if (modal) {
             modal.style.display = "flex";

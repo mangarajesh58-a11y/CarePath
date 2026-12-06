@@ -12,6 +12,8 @@
 
     <title>Manage Doctors - Q-Arovia</title>
     <link rel="preconnect" href="https://carepath-3q9q.onrender.com" crossorigin>
+    <script src="./qarovia-hospital-roles.js"></script>
+    <script>guardOwnerOnlyPage("dashboard.html");</script>
 
     <link
         rel="stylesheet"
@@ -973,6 +975,9 @@
 =============================== -->
 
 <script src="script.js"></script>
+<script>
+verifyHospitalSessionRole({ ownerOnly: true, redirectUrl: "dashboard.html" });
+</script>
 
 
 

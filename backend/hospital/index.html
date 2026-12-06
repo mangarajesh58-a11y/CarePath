@@ -278,7 +278,7 @@
 
             <div style="display:flex;gap:8px;margin-bottom:14px;background:#f1f5f9;padding:4px;border-radius:10px;">
                 <button type="button" id="modeOwnerBtn" onclick="setHospLoginMode('owner')" style="flex:1;padding:8px;border:none;border-radius:8px;font-weight:700;font-size:13px;background:#2563eb;color:#fff;cursor:pointer;">Hospital Owner</button>
-                <button type="button" id="modeStaffBtn" onclick="setHospLoginMode('staff')" style="flex:1;padding:8px;border:none;border-radius:8px;font-weight:700;font-size:13px;background:transparent;color:#475569;cursor:pointer;">Hospital Staff (RBAC)</button>
+                <button type="button" id="modeStaffBtn" onclick="setHospLoginMode('staff')" style="flex:1;padding:8px;border:none;border-radius:8px;font-weight:700;font-size:13px;background:transparent;color:#475569;cursor:pointer;">Hospital Staff</button>
             </div>
             <div class="form-group">
                 <label for="email" id="hospEmailLabel">
@@ -324,13 +324,13 @@
 
         </form>
 
-        <div class="divider">
+        <div class="divider" id="ownerLoginDivider">
             OR
         </div>
 
         <div id="googleButton"></div>
 
-        <div class="register" style="margin-top: 22px;">
+        <div class="register" id="ownerRegisterBlock" style="margin-top: 22px;">
             <p style="margin-bottom: 10px; color: #64748b; font-size: 13.5px; font-weight: 500;">
                 New to Q-Arovia Healthcare?
             </p>
@@ -477,13 +477,21 @@
             const ob = document.getElementById("modeOwnerBtn");
             const sb = document.getElementById("modeStaffBtn");
             const lbl = document.getElementById("hospEmailLabel");
+            const gDiv = document.getElementById("ownerLoginDivider");
+            const gBtn = document.getElementById("googleButton");
+            const regBlk = document.getElementById("ownerRegisterBlock");
+            const forgotLnk = document.querySelector("a.forgot");
             if (ob && sb) {
                 ob.style.background = hospLoginMode === "owner" ? "#2563eb" : "transparent";
                 ob.style.color = hospLoginMode === "owner" ? "#fff" : "#475569";
                 sb.style.background = hospLoginMode === "staff" ? "#2563eb" : "transparent";
                 sb.style.color = hospLoginMode === "staff" ? "#fff" : "#475569";
             }
-            if (lbl) lbl.textContent = hospLoginMode === "staff" ? "Staff Work Email" : "Hospital Email";
+            if (lbl) lbl.textContent = hospLoginMode === "staff" ? "Staff Email Address" : "Hospital Email";
+            if (gDiv) gDiv.style.display = hospLoginMode === "staff" ? "none" : "";
+            if (gBtn) gBtn.style.display = hospLoginMode === "staff" ? "none" : "";
+            if (regBlk) regBlk.style.display = hospLoginMode === "staff" ? "none" : "";
+            if (forgotLnk) forgotLnk.style.display = hospLoginMode === "staff" ? "none" : "";
         }
         window.setHospLoginMode = setHospLoginMode;
 
@@ -561,6 +569,8 @@
                         "hospitalToken",
                         data.access_token
                     );
+                    const resolvedAccountRole = data.account_role || (data.staff ? "hospital_staff" : "hospital_owner");
+                    localStorage.setItem("hospitalAccountRole", resolvedAccountRole);
                     if (data.staff) {
                         localStorage.setItem("hospitalStaffInfo", JSON.stringify(data.staff));
                     } else {
@@ -692,6 +702,8 @@
                     "hospitalToken",
                     data.access_token
                 );
+                localStorage.setItem("hospitalAccountRole", data.account_role || "hospital_owner");
+                localStorage.removeItem("hospitalStaffInfo");
                 if (data.refresh_token) {
                     localStorage.setItem(
                         "hospitalRefreshToken",

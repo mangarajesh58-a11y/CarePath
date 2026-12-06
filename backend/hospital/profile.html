@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#2563eb">
   <title>Q-Arovia — Hospital Management Center</title>
   <link rel="icon" type="image/png" href="qarovia-ai-small.png">
+  <script src="./qarovia-hospital-roles.js"></script>
+  <script>guardOwnerOnlyPage("dashboard.html");</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -954,20 +956,25 @@ async function renderStaffManager() {
     <form onsubmit="addStaffSubmit(event)" class="item-card" style="margin-bottom:16px;">
       <strong>Create Authorized Staff Account</strong>
       <div class="form-grid" style="margin-top:8px;">
-        <div class="fg"><label>Full Name *</label><input id="stName" required></div>
+        <div class="fg"><label>Full Name *</label><input id="stName" required minlength="2"></div>
         <div class="fg"><label>Work Email *</label><input id="stEmail" type="email" required></div>
-        <div class="fg"><label>Temporary Password *</label><input id="stPass" type="password" minlength="8" required></div>
-        <div class="fg"><label>Role *</label><select id="stRole"><option value="receptionist">Receptionist (Queue &amp; Patients)</option><option value="doctor_coordinator">Doctor Coordinator</option><option value="finance_viewer">Finance Viewer</option><option value="support_staff">Support Staff</option><option value="manager">Hospital Manager</option></select></div>
+        <div class="fg"><label>Password (min 8 chars) *</label><input id="stPass" type="password" minlength="8" required autocomplete="new-password"></div>
+        <div class="fg"><label>Confirm Password *</label><input id="stConfirmPass" type="password" minlength="8" required autocomplete="new-password"></div>
+        <input id="stRole" type="hidden" value="hospital_staff">
       </div>
       <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;margin-top:8px;">+ Create Staff Login</button>
     </form>
     <div class="cards-grid">${list.map(s => `
       <div class="item-card">
-        <div style="display:flex;justify-content:space-between;"><b>${esc(s.full_name)}</b><span class="pill p-blue">${esc(s.role)}</span></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <b>${esc(s.full_name)}</b>
+          <span class="pill ${s.is_active ? 'p-green' : 'p-amber'}">${s.is_active ? 'Active' : 'Inactive'}</span>
+        </div>
         <div style="font-size:12.5px;color:var(--muted);">${esc(s.email)}</div>
-        <div style="font-size:11.5px;">Modules: ${(s.permissions||[]).map(p=>`<span class="pill p-green">${esc(p)}</span>`).join(" ")}</div>
-        <div style="display:flex;gap:6px;margin-top:4px;">
+        <div style="font-size:11.5px;">Role: <span class="pill p-blue">${esc(s.role)}</span></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
           <button class="btn btn-soft btn-sm" onclick="toggleStaffActive(${s.id}, ${!s.is_active})">${s.is_active?"Deactivate":"Activate"}</button>
+          <button class="btn btn-soft btn-sm" onclick="resetStaffPwdPrompt(${s.id}, '${esc(s.full_name)}')">Reset Password</button>
           <button class="btn btn-danger btn-sm" onclick="delStaff(${s.id})">Delete</button>
         </div>
       </div>`).join("") || `<div class="item-card">No sub-staff accounts added yet.</div>`}</div>`;
@@ -975,18 +982,44 @@ async function renderStaffManager() {
 
 async function addStaffSubmit(e) {
   e.preventDefault();
+  const pwd = document.getElementById("stPass").value;
+  const cpwd = document.getElementById("stConfirmPass").value;
+  if (pwd !== cpwd) {
+    hToast("Password and confirm password do not match.", false);
+    return;
+  }
   await hFetch("/hospital/staff", {
     method: "POST",
     body: JSON.stringify({
       full_name: document.getElementById("stName").value.trim(),
       email: document.getElementById("stEmail").value.trim(),
-      password: document.getElementById("stPass").value,
+      password: pwd,
+      confirm_password: cpwd,
       role: document.getElementById("stRole").value
     })
   });
-  hToast("Staff account created! They can log in via Hospital Staff Login tab.");
+  hToast("Staff account created! They can log in via Hospital Staff tab.");
   await loadCenterSummary();
   await renderStaffManager();
+}
+
+async function resetStaffPwdPrompt(id, name) {
+  const newPwd = prompt(`Enter new password (min 8 chars) for ${name || 'staff'}:`);
+  if (!newPwd) return;
+  if (newPwd.length < 8) {
+    hToast("Password must be at least 8 characters.", false);
+    return;
+  }
+  const confPwd = prompt("Confirm new password:");
+  if (confPwd !== newPwd) {
+    hToast("Passwords do not match.", false);
+    return;
+  }
+  await hFetch(`/hospital/staff/${id}/reset-password`, {
+    method: "POST",
+    body: JSON.stringify({ new_password: newPwd, confirm_password: confPwd })
+  });
+  hToast("Staff password reset successfully.");
 }
 
 async function toggleStaffActive(id, st) {
@@ -1300,7 +1333,8 @@ async function hospitalLogout() {
   try {
     if (hToken()) await fetch(`${H_API}/auth/logout`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${hToken()}` }, body: JSON.stringify({ refresh_token: ref }) }).catch(()=>{});
   } finally {
-    ["hospitalToken","hospitalRefreshToken","hospital_id","hospitalId","hospital_logged_in","hospital","hospitalStaffInfo"].forEach(k=>localStorage.removeItem(k));
+    if (typeof clearHospitalSessionStorage === "function") clearHospitalSessionStorage();
+    ["hospitalToken","hospitalRefreshToken","hospitalAccountRole","hospital_id","hospitalId","hospital_logged_in","hospital","hospitalStaffInfo"].forEach(k=>localStorage.removeItem(k));
     window.location.replace("index.html");
   }
 }
@@ -1337,6 +1371,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   } catch (_) {}
 
   await loadCenterSummary();
+  if (typeof verifyHospitalSessionRole === "function") {
+    await verifyHospitalSessionRole({ ownerOnly: true, redirectUrl: "dashboard.html" });
+  }
   const startHash = (window.location.hash || "#overview").replace("#", "") || "overview";
   await openHMenu(startHash, false);
 });

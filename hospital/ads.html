@@ -6,6 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="theme-color" content="#2563eb">
     <title>Promote Hospital & Manage Ads - Q-Arovia</title>
+    <script src="./qarovia-hospital-roles.js"></script>
+    <script>guardOwnerOnlyPage("dashboard.html");</script>
     
     <link rel="stylesheet" href="style.css">
     <link rel="icon" type="image/png" href="qarovia-ai-small.png">
@@ -1191,6 +1193,9 @@
    CONFIG & SESSION
 ===================================================== */
 const API_URL = "https://carepath-3q9q.onrender.com";
+if (typeof verifyHospitalSessionRole === "function") {
+    verifyHospitalSessionRole({ ownerOnly: true, redirectUrl: "dashboard.html" });
+}
 
 try { fetch(`${API_URL}/health`).catch(() => {}); } catch (_) {}
 

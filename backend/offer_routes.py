@@ -1192,6 +1192,8 @@ def build_offer_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
+        if current_user.get("staff_id") is not None:
+            raise HTTPException(status_code=403, detail="Only Hospital Owner can access offers overview.")
         hosp_id = int(current_user["user_id"])
         offers = db.query(Offer).filter(
             or_(Offer.target_hospital_id == hosp_id, and_(Offer.created_by_role == "hospital", Offer.created_by_id == hosp_id))
@@ -1238,6 +1240,8 @@ def build_offer_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
+        if current_user.get("staff_id") is not None:
+            raise HTTPException(status_code=403, detail="Only Hospital Owner can access hospital offers.")
         hosp_id = int(current_user["user_id"])
         offers = (
             db.query(Offer)
@@ -1253,6 +1257,8 @@ def build_offer_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
+        if current_user.get("staff_id") is not None:
+            raise HTTPException(status_code=403, detail="Only Hospital Owner can create promotional offers.")
         hosp_id = int(current_user["user_id"])
         code_clean = data.code.strip().upper().replace(" ", "")
         if db.query(Offer).filter(func.upper(Offer.code) == code_clean).first():
@@ -1363,6 +1369,8 @@ def build_offer_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
+        if current_user.get("staff_id") is not None:
+            raise HTTPException(status_code=403, detail="Only Hospital Owner can modify promotional offers.")
         hosp_id = int(current_user["user_id"])
         offer = db.query(Offer).filter(Offer.id == offer_id).first()
         if not offer:
@@ -1399,6 +1407,8 @@ def build_offer_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
+        if current_user.get("staff_id") is not None:
+            raise HTTPException(status_code=403, detail="Only Hospital Owner can toggle promotional offers.")
         hosp_id = int(current_user["user_id"])
         offer = db.query(Offer).filter(Offer.id == offer_id).first()
         if not offer:
@@ -1417,6 +1427,8 @@ def build_offer_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
+        if current_user.get("staff_id") is not None:
+            raise HTTPException(status_code=403, detail="Only Hospital Owner can access offer redemptions.")
         hosp_id = int(current_user["user_id"])
         rows = (
             db.query(OfferRedemption)

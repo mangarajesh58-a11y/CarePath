@@ -52,12 +52,14 @@ from models import (
 ZERO = Decimal("0.00")
 TWOPLACES = Decimal("0.01")
 HOSPITAL_STAFF_ROLE_DEFAULTS = {
-    "manager": ["queue", "doctors", "patients", "offers", "finance", "settings", "staff", "support"],
+    "hospital_staff": ["queue", "patients", "support"],
+    "manager": ["queue", "patients", "support"],
     "receptionist": ["queue", "patients", "support"],
-    "doctor_coordinator": ["queue", "doctors", "settings"],
-    "finance_viewer": ["finance", "offers"],
+    "doctor_coordinator": ["queue", "patients", "support"],
+    "finance_viewer": ["queue", "patients", "support"],
     "support_staff": ["patients", "support", "queue"],
 }
+HOSPITAL_STAFF_ALLOWED_PERMS = {"queue", "patients", "support"}
 ADMIN_ROLE_DEFAULTS = {
     "superadmin": ["*"],
     "ops_admin": ["hospitals", "patients", "operations", "offers", "support"],
@@ -83,8 +85,22 @@ def has_hospital_perm(current_user: dict, perm: str) -> bool:
         return False
     if not current_user.get("staff_id"):
         return True
-    perms = current_user.get("permissions") or []
-    return ("*" in perms) or (perm in perms)
+    # Strict Hospital Staff restriction: staff never gain owner-only permissions
+    if perm not in HOSPITAL_STAFF_ALLOWED_PERMS:
+        return False
+    perms = [p for p in (current_user.get("permissions") or []) if p in HOSPITAL_STAFF_ALLOWED_PERMS]
+    return perm in perms
+
+
+def check_hospital_owner(
+    current_user: dict,
+    detail: str = "Hospital Owner permission required. Staff accounts cannot perform this action.",
+):
+    """Strictly requires an authenticated Hospital Owner (not Hospital Staff)."""
+    if current_user.get("role") != "hospital":
+        raise HTTPException(status_code=403, detail="Hospital authorization required.")
+    if current_user.get("staff_id") is not None:
+        raise HTTPException(status_code=403, detail=detail)
 
 
 def check_hospital_perm(current_user: dict, perm: str):
@@ -151,7 +167,8 @@ class HospitalStaffCreateRequest(BaseModel):
     email: str = Field(..., min_length=5, max_length=200)
     phone: Optional[str] = None
     password: str = Field(..., min_length=8, max_length=128)
-    role: str = "receptionist"
+    confirm_password: Optional[str] = Field(None, min_length=8, max_length=128)
+    role: str = "hospital_staff"
     permissions: Optional[List[str]] = None
     branch_id: Optional[int] = None
 
@@ -163,6 +180,11 @@ class HospitalStaffUpdateRequest(BaseModel):
     permissions: Optional[List[str]] = None
     branch_id: Optional[int] = None
     is_active: Optional[bool] = None
+
+
+class HospitalStaffResetPasswordRequest(BaseModel):
+    new_password: str = Field(..., min_length=8, max_length=128)
+    confirm_password: Optional[str] = Field(None, min_length=8, max_length=128)
 
 
 class HospitalSettingsUpdateRequest(BaseModel):
@@ -277,12 +299,14 @@ def build_unified_centers_router(
         if not hosp or getattr(hosp, "is_deleted", False) or getattr(hosp, "account_status", "ACTIVE") in ("SUSPENDED", "DEACTIVATED"):
             raise HTTPException(status_code=403, detail="Parent hospital account is inactive or suspended.")
 
-        perms = json.loads(staff.permissions_json or "[]")
+        raw_perms = json.loads(staff.permissions_json or "[]")
+        perms = [p for p in raw_perms if p in HOSPITAL_STAFF_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["hospital_staff"])
         extra = {
             "staff_id": staff.id,
-            "staff_role": staff.role,
+            "staff_role": staff.role or "hospital_staff",
             "staff_name": staff.full_name,
             "permissions": perms,
+            "account_role": "hospital_staff",
         }
         access_token, refresh_token, _ = create_user_session(
             db=db, user_id=hosp.id, role="hospital", request=request, extra_claims=extra
@@ -295,15 +319,17 @@ def build_unified_centers_router(
             "access_token": access_token,
             "refresh_token": refresh_token,
             "token_type": "bearer",
+            "account_role": "hospital_staff",
             "staff": {
                 "id": staff.id,
                 "full_name": staff.full_name,
                 "email": staff.email,
-                "role": staff.role,
+                "role": staff.role or "hospital_staff",
+                "account_role": "hospital_staff",
                 "permissions": perms,
                 "branch_id": staff.branch_id,
             },
-            "hospital": hospital_to_dict(hosp),
+            "hospital": hospital_to_dict(hosp, include_finance=False),
         }
 
     @router.get("/hospital/center/summary", tags=["Hospital Management Center"])
@@ -328,14 +354,18 @@ def build_unified_centers_router(
         ).scalar() or 0
 
         can_finance = has_hospital_perm(current_user, "finance")
+        is_staff = bool(current_user.get("staff_id"))
+        staff_perms = [p for p in (current_user.get("permissions") or []) if p in HOSPITAL_STAFF_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["hospital_staff"])
         return {
             "success": True,
+            "account_role": "hospital_staff" if is_staff else "hospital_owner",
             "hospital": hospital_to_dict(hosp, include_finance=can_finance),
             "actor": {
-                "is_staff": bool(current_user.get("staff_id")),
+                "is_staff": is_staff,
+                "account_role": "hospital_staff" if is_staff else "hospital_owner",
                 "staff_id": current_user.get("staff_id"),
                 "staff_role": current_user.get("staff_role") or "owner",
-                "permissions": current_user.get("permissions") or ["*"],
+                "permissions": staff_perms if is_staff else ["*"],
             },
             "settings": {
                 "opd_rooms": json.loads(settings.opd_rooms_json or "[]"),
@@ -592,14 +622,18 @@ def build_unified_centers_router(
         act_items = activities[start_i : start_i + activity_page_size]
 
         can_finance = has_hospital_perm(current_user, "finance")
+        is_staff = bool(current_user.get("staff_id"))
+        staff_perms = [p for p in (current_user.get("permissions") or []) if p in HOSPITAL_STAFF_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["hospital_staff"])
         return {
             "success": True,
+            "account_role": "hospital_staff" if is_staff else "hospital_owner",
             "hospital": hospital_to_dict(hosp, include_finance=can_finance),
             "actor": {
-                "is_staff": bool(current_user.get("staff_id")),
+                "is_staff": is_staff,
+                "account_role": "hospital_staff" if is_staff else "hospital_owner",
                 "staff_id": current_user.get("staff_id"),
                 "staff_role": current_user.get("staff_role") or "owner",
-                "permissions": current_user.get("permissions") or ["*"],
+                "permissions": staff_perms if is_staff else ["*"],
             },
             "overview": {
                 "total_doctors": len(doctors),
@@ -775,7 +809,7 @@ def build_unified_centers_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_perm(current_user, "settings")
+        check_hospital_owner(current_user, "Only Hospital Owner can manage hospital branches.")
         hid = int(current_user["user_id"])
         if data.is_primary:
             db.query(HospitalBranch).filter(HospitalBranch.hospital_id == hid).update({"is_primary": False})
@@ -805,7 +839,7 @@ def build_unified_centers_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_perm(current_user, "settings")
+        check_hospital_owner(current_user, "Only Hospital Owner can delete hospital branches.")
         hid = int(current_user["user_id"])
         b = db.query(HospitalBranch).filter(HospitalBranch.id == branch_id, HospitalBranch.is_active == True).first()
         if not b:
@@ -816,13 +850,22 @@ def build_unified_centers_router(
         db.commit()
         return {"success": True, "message": "Branch removed."}
 
-    # --- STAFF & PERMISSIONS ---
+    def _revoke_staff_sessions(db: Session, hospital_id: int, staff_id: int):
+        """Immediately revokes active refresh sessions belonging to a deactivated or reset staff account."""
+        db.query(UserSession).filter(
+            UserSession.user_id == int(hospital_id),
+            UserSession.role == "hospital",
+            UserSession.is_revoked == False,
+            UserSession.device_info.like(f"%| staff:{int(staff_id)}"),
+        ).update({"is_revoked": True}, synchronize_session=False)
+
+    # --- STAFF & PERMISSIONS (OWNER-ONLY) ---
     @router.get("/hospital/staff", tags=["Hospital Management Center"])
     def list_hospital_staff(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_perm(current_user, "staff")
+        check_hospital_owner(current_user, "Only Hospital Owner can view staff accounts.")
         hid = int(current_user["user_id"])
         rows = db.query(HospitalStaff).filter(HospitalStaff.hospital_id == hid).order_by(HospitalStaff.id.desc()).all()
         return {
@@ -831,8 +874,9 @@ def build_unified_centers_router(
             "staff": [
                 {
                     "id": s.id, "full_name": s.full_name, "email": s.email, "phone": s.phone,
-                    "role": s.role, "permissions": json.loads(s.permissions_json or "[]"),
+                    "role": s.role or "hospital_staff", "permissions": json.loads(s.permissions_json or "[]"),
                     "branch_id": s.branch_id, "is_active": bool(s.is_active),
+                    "created_at": s.created_at.isoformat() if s.created_at else None,
                     "last_login_at": s.last_login_at.isoformat() if s.last_login_at else None,
                 }
                 for s in rows
@@ -845,15 +889,25 @@ def build_unified_centers_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_perm(current_user, "staff")
+        check_hospital_owner(current_user, "Only Hospital Owner can create staff accounts.")
         hid = int(current_user["user_id"])
-        email_clean = data.email.strip().lower()
+        full_name_clean = _clean(data.full_name, 150)
+        if len(full_name_clean) < 2:
+            raise HTTPException(status_code=400, detail="Staff name must be at least 2 characters.")
+        email_clean = (data.email or "").strip().lower()
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email_clean):
+            raise HTTPException(status_code=400, detail="Please provide a valid staff email address.")
+        if data.confirm_password is not None and data.confirm_password != data.password:
+            raise HTTPException(status_code=400, detail="Password and confirm password do not match.")
         if db.query(HospitalStaff).filter(func.lower(HospitalStaff.email) == email_clean).first():
             raise HTTPException(status_code=409, detail="Staff email already registered.")
-        role_clean = data.role.strip().lower()
+        if db.query(Hospital).filter(func.lower(Hospital.email) == email_clean).first():
+            raise HTTPException(status_code=409, detail="Email is already registered as a hospital owner account.")
+        role_clean = (data.role or "hospital_staff").strip().lower()
         if role_clean not in HOSPITAL_STAFF_ROLE_DEFAULTS:
-            role_clean = "receptionist"
-        perms = data.permissions if data.permissions is not None else HOSPITAL_STAFF_ROLE_DEFAULTS[role_clean]
+            role_clean = "hospital_staff"
+        requested_perms = data.permissions if data.permissions is not None else HOSPITAL_STAFF_ROLE_DEFAULTS[role_clean]
+        perms = [p for p in requested_perms if p in HOSPITAL_STAFF_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["hospital_staff"])
 
         if data.branch_id is not None:
             br = db.query(HospitalBranch).filter(HospitalBranch.id == data.branch_id, HospitalBranch.hospital_id == hid).first()
@@ -863,18 +917,37 @@ def build_unified_centers_router(
         row = HospitalStaff(
             hospital_id=hid,
             branch_id=data.branch_id,
-            full_name=_clean(data.full_name, 150),
+            full_name=full_name_clean,
             email=email_clean,
             phone=_clean(data.phone, 40) or None,
             password_hash=hash_password(data.password),
             role=role_clean,
-            permissions_json=json.dumps(list(perms)),
+            permissions_json=json.dumps(perms),
             is_active=True,
         )
         db.add(row)
         db.commit()
         db.refresh(row)
-        return {"success": True, "staff": {"id": row.id, "full_name": row.full_name, "email": row.email, "role": row.role, "permissions": perms}}
+        log_admin_action(
+            db,
+            admin_email=current_user.get("email") or f"hospital:{hid}",
+            action="HOSPITAL_STAFF_CREATED",
+            target_type="hospital_staff",
+            target_id=row.id,
+            details=f"Hospital #{hid} owner created staff account {email_clean} ({role_clean})",
+        )
+        return {
+            "success": True,
+            "staff": {
+                "id": row.id,
+                "full_name": row.full_name,
+                "email": row.email,
+                "role": row.role,
+                "permissions": perms,
+                "is_active": bool(row.is_active),
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+            },
+        }
 
     @router.put("/hospital/staff/{staff_id}", tags=["Hospital Management Center"])
     def update_hospital_staff(
@@ -883,7 +956,7 @@ def build_unified_centers_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_perm(current_user, "staff")
+        check_hospital_owner(current_user, "Only Hospital Owner can update staff accounts.")
         hid = int(current_user["user_id"])
         row = db.query(HospitalStaff).filter(HospitalStaff.id == staff_id).first()
         if not row:
@@ -900,11 +973,53 @@ def build_unified_centers_router(
             if data.permissions is None:
                 row.permissions_json = json.dumps(HOSPITAL_STAFF_ROLE_DEFAULTS[row.role])
         if data.permissions is not None:
-            row.permissions_json = json.dumps(list(data.permissions))
+            safe_perms = [p for p in data.permissions if p in HOSPITAL_STAFF_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["hospital_staff"])
+            row.permissions_json = json.dumps(safe_perms)
         if data.is_active is not None:
             row.is_active = bool(data.is_active)
+            if not row.is_active:
+                _revoke_staff_sessions(db, hid, row.id)
         db.commit()
-        return {"success": True, "message": "Staff permissions updated."}
+        if data.is_active is not None:
+            log_admin_action(
+                db,
+                admin_email=current_user.get("email") or f"hospital:{hid}",
+                action="HOSPITAL_STAFF_STATUS_UPDATED",
+                target_type="hospital_staff",
+                target_id=row.id,
+                details=f"Hospital #{hid} owner set staff {row.email} is_active={row.is_active}",
+            )
+        return {"success": True, "message": "Staff account updated.", "is_active": bool(row.is_active)}
+
+    @router.post("/hospital/staff/{staff_id}/reset-password", tags=["Hospital Management Center"])
+    def reset_hospital_staff_password(
+        staff_id: int,
+        data: HospitalStaffResetPasswordRequest,
+        db: Session = Depends(get_db),
+        current_user: dict = Depends(require_role("hospital")),
+    ):
+        check_hospital_owner(current_user, "Only Hospital Owner can reset staff passwords.")
+        hid = int(current_user["user_id"])
+        row = db.query(HospitalStaff).filter(HospitalStaff.id == staff_id).first()
+        if not row:
+            raise HTTPException(status_code=404, detail="Staff account not found.")
+        if int(row.hospital_id) != hid:
+            raise HTTPException(status_code=403, detail="Unauthorized to reset another hospital's staff password.")
+        if data.confirm_password is not None and data.confirm_password != data.new_password:
+            raise HTTPException(status_code=400, detail="New password and confirm password do not match.")
+
+        row.password_hash = hash_password(data.new_password)
+        _revoke_staff_sessions(db, hid, row.id)
+        db.commit()
+        log_admin_action(
+            db,
+            admin_email=current_user.get("email") or f"hospital:{hid}",
+            action="HOSPITAL_STAFF_PASSWORD_RESET",
+            target_type="hospital_staff",
+            target_id=row.id,
+            details=f"Hospital #{hid} owner reset password for staff {row.email}",
+        )
+        return {"success": True, "message": "Staff password reset successfully."}
 
     @router.delete("/hospital/staff/{staff_id}", tags=["Hospital Management Center"])
     def delete_hospital_staff(
@@ -912,15 +1027,25 @@ def build_unified_centers_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_perm(current_user, "staff")
+        check_hospital_owner(current_user, "Only Hospital Owner can delete staff accounts.")
         hid = int(current_user["user_id"])
         row = db.query(HospitalStaff).filter(HospitalStaff.id == staff_id).first()
         if not row:
             raise HTTPException(status_code=404, detail="Staff account not found.")
         if int(row.hospital_id) != hid:
             raise HTTPException(status_code=403, detail="Unauthorized.")
+        _revoke_staff_sessions(db, hid, row.id)
+        staff_email = row.email
         db.delete(row)
         db.commit()
+        log_admin_action(
+            db,
+            admin_email=current_user.get("email") or f"hospital:{hid}",
+            action="HOSPITAL_STAFF_DELETED",
+            target_type="hospital_staff",
+            target_id=staff_id,
+            details=f"Hospital #{hid} owner deleted staff {staff_email}",
+        )
         return {"success": True, "message": "Staff account removed."}
 
     # --- SETTINGS & ANNOUNCEMENTS ---
@@ -930,7 +1055,7 @@ def build_unified_centers_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_perm(current_user, "settings")
+        check_hospital_owner(current_user, "Only Hospital Owner can change hospital settings.")
         hid = int(current_user["user_id"])
         st = get_or_create_hospital_settings(db, hid)
         if data.opd_rooms is not None:
@@ -992,7 +1117,7 @@ def build_unified_centers_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_perm(current_user, "finance")
+        check_hospital_owner(current_user, "Only Hospital Owner can access financial overview.")
         hid = int(current_user["user_id"])
 
         paid_agg = db.query(
@@ -1035,7 +1160,7 @@ def build_unified_centers_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_perm(current_user, "finance")
+        check_hospital_owner(current_user, "Only Hospital Owner can access financial transactions.")
         hid = int(current_user["user_id"])
         q = db.query(Token).filter(Token.hospital_id == hid)
         if status == "paid":
@@ -1051,7 +1176,7 @@ def build_unified_centers_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_perm(current_user, "finance")
+        check_hospital_owner(current_user, "Only Hospital Owner can access financial settlements.")
         hid = int(current_user["user_id"])
         rows = db.query(HospitalSettlement).filter(HospitalSettlement.hospital_id == hid).order_by(HospitalSettlement.id.desc()).all()
         return {
@@ -1071,7 +1196,7 @@ def build_unified_centers_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_perm(current_user, "finance")
+        check_hospital_owner(current_user, "Only Hospital Owner can export financial statements.")
         hid = int(current_user["user_id"])
         rows = db.query(Token).filter(Token.hospital_id == hid).order_by(Token.id.desc()).limit(500).all()
         buf = io.StringIO()

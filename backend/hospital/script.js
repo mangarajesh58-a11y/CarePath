@@ -910,7 +910,13 @@ function hospitalLogout() {
 
         "hospital_logged_in",
 
-        "hospitalToken"
+        "hospitalToken",
+
+        "hospitalRefreshToken",
+
+        "hospitalAccountRole",
+
+        "hospitalStaffInfo"
 
     ];
 
