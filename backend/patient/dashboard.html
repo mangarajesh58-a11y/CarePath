@@ -1828,16 +1828,6 @@
             <div class="topbar-actions">
         <button
           type="button"
-          id="btnToggleFullscreen"
-          class="btn-topbar-icon"
-          onclick="toggleFullScreenMode()"
-          title="Toggle Full Screen Mode"
-          aria-label="Full Screen"
-        >
-          ⛶
-        </button>
-        <button
-          type="button"
           id="btnHospitalChat"
           class="btn-topbar-icon"
           onclick="openPatientHospitalChatModal()"
@@ -4648,28 +4638,6 @@ function escapeHtml(str) {
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#039;");
 }
-
-  // =====================================================
-  // FULL SCREEN MODE TOGGLE
-  // =====================================================
-  function toggleFullScreenMode() {
-    try {
-      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-        const root = document.documentElement;
-        if (root.requestFullscreen) {
-          root.requestFullscreen();
-        } else if (root.webkitRequestFullscreen) {
-          root.webkitRequestFullscreen();
-        }
-      } else {
-        if (document.exitFullscreen) {
-          document.exitFullscreen();
-        } else if (document.webkitExitFullscreen) {
-          document.webkitExitFullscreen();
-        }
-      }
-    } catch(e) {}
-  }
 </script>
 <script>
   // Auto-open AI Chat if requested via URL (?ai=open or #ai)

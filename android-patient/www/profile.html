@@ -8,9 +8,11 @@
   <title>Q-Arovia — Patient Account Center</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="qarovia-ai-small.png">
+  <link rel="preconnect" href="https://carepath-3q9q.onrender.com" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
   <script src="qarovia-i18n.js"></script>
   <script src="qarovia-instant-nav.js"></script>
   <script src="./patient-bottom-nav.js"></script>
@@ -641,6 +643,127 @@ async function openMenu(menuKey = "overview", pushHash = true) {
   await (map[currentMenu] || renderPersonalInfo)();
 }
 
+function getProfileCacheScope() {
+  const token = getToken();
+  if (token) {
+    try {
+      const parts = token.split(".");
+      if (parts.length === 3) {
+        let b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+        while (b64.length % 4) b64 += "=";
+        const claims = JSON.parse(atob(b64));
+        if (claims && claims.sub) return "u_" + String(claims.sub);
+      }
+    } catch (_) {}
+  }
+  const pid = localStorage.getItem("patientId");
+  const phone = localStorage.getItem("patientPhone");
+  return pid ? ("u_" + pid) : (phone ? ("p_" + phone) : "guest");
+}
+
+function readCachedProfileJson(kind) {
+  try {
+    const raw = localStorage.getItem(`qarovia_pat_${kind}_${getProfileCacheScope()}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeCachedProfileJson(kind, val) {
+  try {
+    localStorage.setItem(`qarovia_pat_${kind}_${getProfileCacheScope()}`, JSON.stringify(val));
+  } catch (_) {}
+}
+
+function clearCachedProfileStorage() {
+  try {
+    const keysToDrop = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith("qarovia_pat_summary_") || k.startsWith("qarovia_pat_dash_"))) {
+        keysToDrop.push(k);
+      }
+    }
+    keysToDrop.forEach(k => localStorage.removeItem(k));
+  } catch (_) {}
+}
+
+function buildSummaryFromDashboard(d) {
+  if (!d || !d.patient) return null;
+  const ov = d.overview || {};
+  const info = d.account_status_info || {};
+  return {
+    success: true,
+    patient: d.patient,
+    stats: {
+      family_members: ov.family_members || 0,
+      medical_records: ov.medical_documents || 0,
+      tokens_total: ov.total_tokens_booked || 0,
+      reward_points: ov.available_rewards_points || 0,
+      wallet_balance: ov.wallet_balance || 0,
+      promo_credit_balance: ov.promo_credit_balance || 0,
+      total_wallet_usable: ov.total_wallet_usable || 0,
+      open_tickets: ov.open_tickets || 0,
+      unread_notifications: ov.unread_notifications || 0,
+      referral_code: info.referral_code || "",
+      active_membership: info.active_membership || null
+    },
+    preferences: d.preferences || {}
+  };
+}
+
+function applySummaryPreferences(summaryObj) {
+  if (!summaryObj || !summaryObj.preferences) return;
+  const prefs = summaryObj.preferences;
+  if (prefs.preferred_language) {
+    localStorage.setItem("qarovia_lang", prefs.preferred_language);
+  }
+  if (prefs.theme_preference) {
+    applyThemeLocal(prefs.theme_preference);
+  }
+  localStorage.setItem("qarovia_high_contrast", String(!!prefs.high_contrast));
+  localStorage.setItem("qarovia_large_text", String(!!prefs.large_text));
+  document.documentElement.classList.toggle("high-contrast", !!prefs.high_contrast);
+  document.documentElement.classList.toggle("large-text", !!prefs.large_text);
+  applyTranslations();
+}
+
+function hydrateProfileShellInstant() {
+  const token = getToken();
+  const credential = sessionStorage.getItem("patientGoogleCredential");
+  if (!token && !credential) {
+    document.getElementById("guestBox").style.display = "block";
+    document.getElementById("authShell").style.display = "none";
+    return { authenticated: false, hasCachedDash: false };
+  }
+  document.getElementById("guestBox").style.display = "none";
+  document.getElementById("authShell").style.display = "block";
+
+  const cachedDash = readCachedProfileJson("dash");
+  const cachedSum = readCachedProfileJson("summary") || buildSummaryFromDashboard(cachedDash);
+  if (cachedSum) {
+    summaryData = cachedSum;
+    hydrateHero(cachedSum);
+  } else {
+    hydrateHero({
+      patient: {
+        id: localStorage.getItem("patientId") || "",
+        full_name: localStorage.getItem("patientName") || "Patient",
+        email: localStorage.getItem("patientEmail") || "",
+        phone: localStorage.getItem("patientPhone") || "",
+        is_verified: true
+      },
+      stats: {}
+    });
+  }
+  if (cachedDash) {
+    dashboardData = cachedDash;
+    renderOverviewDashboardHtml(cachedDash);
+  }
+  return { authenticated: true, hasCachedDash: !!cachedDash };
+}
+
 async function renderOverviewDashboard(page = 1, forceRefresh = false) {
   activityPage = page;
   const host = document.getElementById("patientDashboardBody");
@@ -648,19 +771,43 @@ async function renderOverviewDashboard(page = 1, forceRefresh = false) {
     host.innerHTML = `<div class="dash-section-card"><strong>Complete Google Sign-In</strong><p style="font-size:13px;color:var(--muted);">Please add your registered phone number to unlock full profile stats and bookings.</p><button type="button" class="btn btn-primary btn-sm" onclick="openMenu('personal')">Complete Profile →</button></div>`;
     return;
   }
-  if (!dashboardData || forceRefresh || (dashboardData.recent_activity && dashboardData.recent_activity.page !== page)) {
-    if (!dashboardData) {
+  if (!dashboardData) {
+    const cachedDash = page === 1 ? readCachedProfileJson("dash") : null;
+    if (cachedDash) {
+      dashboardData = cachedDash;
+      renderOverviewDashboardHtml(cachedDash);
+    } else {
       host.innerHTML = `<div class="dash-stats-grid"><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div></div><div class="dash-sections-grid"><div class="skel-box" style="min-height:190px;"></div><div class="skel-box" style="min-height:190px;"></div></div>`;
     }
-    try {
-      dashboardData = await acFetch(`/patient/profile/dashboard?activity_page=${encodeURIComponent(page)}&activity_page_size=8`);
-    } catch (err) {
-      host.innerHTML = `<div class="dash-section-card" style="border-color:#fecaca;background:#fef2f2;color:#991b1b;"><strong>Unable to load profile dashboard</strong><div style="font-size:13px;">${esc(err.message)}</div><button type="button" class="btn btn-primary btn-sm" onclick="renderOverviewDashboard(${page}, true)">Retry</button></div>`;
-      return;
-    }
+  } else if (!forceRefresh && dashboardData.recent_activity && dashboardData.recent_activity.page === page) {
+    renderOverviewDashboardHtml(dashboardData);
   }
 
-  const d = dashboardData;
+  const needsFetch = !dashboardData || forceRefresh || (dashboardData.recent_activity && dashboardData.recent_activity.page !== page);
+  if (needsFetch) {
+    try {
+      const fresh = await acFetch(`/patient/profile/dashboard?activity_page=${encodeURIComponent(page)}&activity_page_size=8`);
+      dashboardData = fresh;
+      if (page === 1) writeCachedProfileJson("dash", fresh);
+      const derivedSummary = buildSummaryFromDashboard(fresh);
+      if (derivedSummary) {
+        summaryData = derivedSummary;
+        writeCachedProfileJson("summary", derivedSummary);
+        hydrateHero(derivedSummary);
+        applySummaryPreferences(derivedSummary);
+      }
+      renderOverviewDashboardHtml(fresh);
+    } catch (err) {
+      if (!dashboardData) {
+        host.innerHTML = `<div class="dash-section-card" style="border-color:#fecaca;background:#fef2f2;color:#991b1b;"><strong>Unable to load profile dashboard</strong><div style="font-size:13px;">${esc(err.message)}</div><button type="button" class="btn btn-primary btn-sm" onclick="renderOverviewDashboard(${page}, true)">Retry</button></div>`;
+      }
+    }
+  }
+}
+
+function renderOverviewDashboardHtml(d) {
+  const host = document.getElementById("patientDashboardBody");
+  if (!host || !d) return;
   const p = d.patient || {};
   const ov = d.overview || {};
   const q = d.current_live_queue;
@@ -885,7 +1032,6 @@ async function renderOverviewDashboard(page = 1, forceRefresh = false) {
 }
 
 async function loadSummary() {
-  dashboardData = null;
   const token = getToken();
   const credential = sessionStorage.getItem("patientGoogleCredential");
   if (!token && !credential) {
@@ -914,24 +1060,13 @@ async function loadSummary() {
 
   try {
     summaryData = await acFetch("/patient/account-center/summary");
+    writeCachedProfileJson("summary", summaryData);
     hydrateHero(summaryData);
-    if (summaryData.preferences) {
-      if (summaryData.preferences.preferred_language) {
-        localStorage.setItem("qarovia_lang", summaryData.preferences.preferred_language);
-      }
-      if (summaryData.preferences.theme_preference) {
-        applyThemeLocal(summaryData.preferences.theme_preference);
-      }
-      localStorage.setItem("qarovia_high_contrast", String(!!summaryData.preferences.high_contrast));
-      localStorage.setItem("qarovia_large_text", String(!!summaryData.preferences.large_text));
-      document.documentElement.classList.toggle("high-contrast", !!summaryData.preferences.high_contrast);
-      document.documentElement.classList.toggle("large-text", !!summaryData.preferences.large_text);
-      applyTranslations();
-    }
+    applySummaryPreferences(summaryData);
     return true;
   } catch (err) {
-    showToast(err.message, false);
-    return false;
+    if (!summaryData) showToast(err.message, false);
+    return !!summaryData;
   }
 }
 
@@ -947,8 +1082,13 @@ function hydrateHero(d) {
   const initials = name.trim().split(" ").map(x => x[0]).slice(0, 2).join("").toUpperCase() || "P";
   document.getElementById("heroInitials").textContent = initials;
   if (p.profile_photo_url) {
-    document.getElementById("heroPhotoImg").src = p.profile_photo_url;
-    document.getElementById("heroPhotoImg").style.display = "block";
+    const imgEl = document.getElementById("heroPhotoImg");
+    imgEl.onerror = () => {
+      imgEl.style.display = "none";
+      document.getElementById("heroInitials").style.display = "flex";
+    };
+    imgEl.src = p.profile_photo_url;
+    imgEl.style.display = "block";
     document.getElementById("heroInitials").style.display = "none";
   }
   document.getElementById("heroVerifiedBadge").style.display = p.is_verified ? "inline-block" : "none";
@@ -1942,6 +2082,7 @@ async function executeSecureLogout() {
 }
 
 function performLocalClearAndRedirect() {
+  clearCachedProfileStorage();
   ["patientToken","patient_token","token","patientRefreshToken","refreshToken","patientName","patientEmail","patientPhone","patientId","selectedFamilyMemberId"].forEach(k => localStorage.removeItem(k));
   sessionStorage.clear();
   window.location.href = "index.html";
@@ -1979,10 +2120,19 @@ window.addEventListener("DOMContentLoaded", async () => {
     }
   } catch (_) {}
 
-  const ok = await loadSummary();
-  if (ok) {
-    const startHash = (window.location.hash || "#overview").replace("#", "") || "overview";
-    await openMenu(startHash, false);
+  // Instant 0ms shell + cache hydration before any network await
+  const initState = hydrateProfileShellInstant();
+  if (!initState.authenticated) return;
+
+  const startHash = (window.location.hash || "#overview").replace("#", "") || "overview";
+  if (startHash === "overview") {
+    // Single-round-trip background/foreground refresh for Overview (populates both summary & dashboard)
+    renderOverviewDashboard(1, true);
+  } else {
+    Promise.allSettled([
+      loadSummary(),
+      openMenu(startHash, false)
+    ]);
   }
 });
 </script>

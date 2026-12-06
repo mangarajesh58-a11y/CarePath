@@ -579,16 +579,6 @@
       </nav>
 
       <div style="display: flex; align-items: center; gap: 8px;">
-        <button
-          type="button"
-          id="btnToggleFullscreen"
-          class="btn-topbar-icon"
-          onclick="toggleFullScreenMode()"
-          title="Toggle Full Screen Mode"
-          aria-label="Full Screen"
-        >
-          ⛶
-        </button>
         <button type="button" class="btn-topbar-icon" onclick="loadMyTokens()" title="Refresh Tokens" aria-label="Refresh">
           🔄
         </button>
@@ -2023,20 +2013,6 @@ _Please arrive 15 minutes before your estimated time. Show this token slip at th
 
 
   <script>
-    function toggleFullScreenMode() {
-      try {
-        if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-          const root = document.documentElement;
-          if (root.requestFullscreen) root.requestFullscreen();
-          else if (root.webkitRequestFullscreen) root.webkitRequestFullscreen();
-        } else {
-          if (document.exitFullscreen) document.exitFullscreen();
-          else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-        }
-      } catch(e) {}
-    }
-  
-
     /* =====================================================
        MEDICAL DOCUMENTS UPLOAD & PREVIEW LOGIC
        ===================================================== */

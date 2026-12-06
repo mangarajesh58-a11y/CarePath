@@ -706,9 +706,6 @@
             <button class="btn-ctrl active" id="btnAudio" title="Toggle audio announcements">
                 <span id="audioIcon">🔊</span> Audio Alert
             </button>
-            <button class="btn-ctrl" id="btnFullscreen" title="Toggle full screen">
-                <span>⛶</span> Fullscreen
-            </button>
         </div>
     </header>
 
@@ -824,16 +821,7 @@
         setInterval(updateClock, 1000);
         updateClock();
 
-        // 2. Fullscreen Toggle
-        document.getElementById("btnFullscreen").addEventListener("click", () => {
-            if (!document.fullscreenElement) {
-                document.documentElement.requestFullscreen().catch(() => {});
-            } else {
-                document.exitFullscreen().catch(() => {});
-            }
-        });
-
-        // 3. Robust Shared Audio Context & Autoplay Policy Unlock
+        // 2. Robust Shared Audio Context & Autoplay Policy Unlock
         let sharedDisplayAudioCtx = null;
 
         function getDisplayAudioCtx() {
