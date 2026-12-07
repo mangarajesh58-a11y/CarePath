@@ -69,6 +69,10 @@
             -webkit-tap-highlight-color: transparent;
         }
 
+        html {
+            overflow-x: hidden;
+        }
+
         body {
             font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             background: #f8fafc;
@@ -78,6 +82,7 @@
             background-attachment: fixed;
             color: var(--slate-900);
             min-height: 100vh;
+            overflow-x: hidden;
             padding-top: var(--safe-top);
             padding-bottom: calc(var(--safe-bottom) + 88px);
             -webkit-font-smoothing: antialiased;
@@ -213,11 +218,19 @@
         .app-status-sub {
             display: flex;
             align-items: center;
-            gap: 6px;
-            font-size: 12px;
+            flex-wrap: wrap;
+            gap: 4px 6px;
+            font-size: 11.5px;
             color: var(--slate-500);
             font-weight: 600;
             margin-top: 2px;
+            min-width: 0;
+        }
+        .app-status-sub > span:first-child {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 100%;
         }
 
         .app-header-actions {
@@ -277,7 +290,20 @@
                 display: none;
             }
             .header-action-btn {
-                padding: 8px 10px;
+                padding: 7px 8px;
+            }
+            .mobile-app-header {
+                padding: 10px 12px;
+            }
+            .mobile-app-bar-inner {
+                gap: 6px;
+            }
+            .app-header-actions {
+                gap: 5px;
+            }
+            .app-brand-avatar {
+                width: 34px;
+                height: 34px;
             }
         }
 
@@ -897,8 +923,8 @@
             font-size: 12.5px;
             color: #166534;
             line-height: 1.4;
-            flex: 1;
-            min-width: 260px;
+            flex: 1 1 200px;
+            min-width: 0;
         }
 
         .compliance-btn {
@@ -955,8 +981,8 @@
         }
 
         .filters-toolbar input[type="search"] {
-            min-width: 200px;
-            flex: 1;
+            min-width: 0;
+            flex: 1 1 180px;
         }
 
         .quick-date-btn {
@@ -1408,7 +1434,7 @@
                 id="collectionSearchInput"
                 placeholder="🔍 Search by date (YYYY-MM-DD) or month..."
                 oninput="renderCollectionHistoryTable()"
-                style="flex: 1; min-width: 200px; padding: 9px 14px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; outline: none; background: #f8fafc;">
+                style="flex: 1 1 180px; min-width: 0; padding: 9px 14px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; outline: none; background: #f8fafc;">
 
             <button
                 type="button"
@@ -2385,7 +2411,7 @@ async function loadTokens() {
         if (!Array.isArray(data)) {
 
             throw new Error(
-                "Unexpected token response from the server."
+                "Unable to load hospital tokens. Please try again."
             );
 
         }

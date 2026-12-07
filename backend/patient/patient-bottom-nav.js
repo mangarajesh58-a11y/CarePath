@@ -54,6 +54,38 @@
       "html." + WEB_HIDE_CLASS + " nav.mobile-bottom-dock," +
       "html." + WEB_HIDE_CLASS + " #" + NAV_ID + " {" +
       "  display: none !important;" +
+      "}" +
+      "@media (max-width: 767px) {" +
+      "  html." + WEB_HIDE_CLASS + " header.topbar {" +
+      "    flex-wrap: wrap !important;" +
+      "    row-gap: 8px !important;" +
+      "  }" +
+      "  html." + WEB_HIDE_CLASS + " header.topbar .desktop-top-nav {" +
+      "    display: flex !important;" +
+      "    order: 3 !important;" +
+      "    width: 100% !important;" +
+      "    flex-basis: 100% !important;" +
+      "    flex-wrap: wrap !important;" +
+      "    align-items: center !important;" +
+      "    justify-content: flex-start !important;" +
+      "    gap: 6px !important;" +
+      "    padding-top: 8px !important;" +
+      "    border-top: 1px solid rgba(148, 163, 184, 0.22) !important;" +
+      "  }" +
+      "  html." + WEB_HIDE_CLASS + " header.topbar .desktop-top-nav .desktop-nav-link {" +
+      "    display: inline-flex !important;" +
+      "    flex: 1 1 auto !important;" +
+      "    justify-content: center !important;" +
+      "    align-items: center !important;" +
+      "    min-width: 0 !important;" +
+      "    padding: 6px 10px !important;" +
+      "    font-size: 12px !important;" +
+      "    gap: 4px !important;" +
+      "    white-space: nowrap !important;" +
+      "  }" +
+      "  html." + WEB_HIDE_CLASS + " header.topbar .desktop-top-nav .desktop-nav-icon {" +
+      "    font-size: 14px !important;" +
+      "  }" +
       "}";
     (document.head || document.documentElement).appendChild(style);
   }

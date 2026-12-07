@@ -521,8 +521,11 @@
 
                 try {
                     const loginPath = hospLoginMode === "staff" ? "/hospital-staff/login" : "/hospitals/login";
-                    const response =
-                        await fetch(
+                    const loginAbort = new AbortController();
+                    const loginTimer = setTimeout(() => loginAbort.abort(), 18000);
+                    let response;
+                    try {
+                        response = await fetch(
                             `${API_URL}${loginPath}`,
                             {
                                 method: "POST",
@@ -535,9 +538,13 @@
                                 body: JSON.stringify({
                                     email: email,
                                     password: password
-                                })
+                                }),
+                                signal: loginAbort.signal
                             }
                         );
+                    } finally {
+                        clearTimeout(loginTimer);
+                    }
 
 
                     const data =
@@ -611,10 +618,13 @@
                         error
                     );
 
-                    showMessage(
-                        error.message ||
-                        "Unable to connect to the server."
-                    );
+                    const loginErrText = error?.name === "AbortError"
+                        ? "Sign-in request timed out. Please try again."
+                        : (error?.message === "Failed to fetch" || error instanceof TypeError
+                            ? "Please check your internet connection and try again."
+                            : (error.message || "Unable to sign in right now. Please try again."));
+
+                    showMessage(loginErrText);
 
                 } finally {
 

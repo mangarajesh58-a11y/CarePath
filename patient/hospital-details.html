@@ -358,7 +358,7 @@
                     hospitalContainer.innerHTML = `
                         <div style="text-align: center; padding: 36px 20px;">
                             <div style="font-size: 38px; animation: pulseDot 1.5s infinite; margin-bottom: 12px;">🏥</div>
-                            <h3 style="margin: 0 0 6px; color: #1e293b; font-size: 18px;">Connecting to Hospital Desk...</h3>
+                            <h3 style="margin: 0 0 6px; color: #1e293b; font-size: 18px;">Loading Hospital Details...</h3>
                             <p style="color: #64748b; font-size: 13.5px; margin: 0;">Loading verified OPD schedule & direct inquiry...</p>
                         </div>
                     `;
@@ -386,9 +386,9 @@
                 hospitalContainer.innerHTML = `
                     <div style="text-align: center; padding: 36px 20px;">
                         <div style="font-size: 40px; margin-bottom: 12px;">📡</div>
-                        <h3 style="margin: 0 0 8px; color: #1e293b; font-size: 18px;">Unable to Reach Hospital Server</h3>
+                        <h3 style="margin: 0 0 8px; color: #1e293b; font-size: 18px;">Unable to Load Hospital Details</h3>
                         <p style="color: #64748b; font-size: 13.5px; margin: 0 0 20px; line-height: 1.5; max-width: 440px; margin-left: auto; margin-right: auto;">
-                            The cloud server is taking a moment to respond. Please check your internet connection or tap retry.
+                            Please check your internet connection and tap retry.
                         </p>
                         <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
                             <button type="button" class="continue-button" onclick="showHospitalDetails()" style="margin: 0; display: inline-flex; align-items: center; gap: 6px;">

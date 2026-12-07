@@ -38,6 +38,7 @@
       color: var(--text);
       padding-bottom: calc(84px + var(--safe-bottom));
       min-height: 100vh;
+      overflow-x: hidden;
     }
     .topbar {
       position: sticky; top: 0; z-index: 60;
@@ -45,7 +46,11 @@
     }
     .topbar-inner {
       max-width: 1240px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      min-width: 0;
     }
+    .topbar-inner > div:first-child { min-width: 0; flex: 1; }
+    .topbar-inner > div:first-child > div { min-width: 0; flex: 1; }
+    #topActorSub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .back-btn {
       width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--border);
       background: var(--surface-alt); color: var(--text); font-size: 18px; font-weight: 800;
@@ -70,7 +75,7 @@
     .p-amber { background: #fef3c7; color: #92400e; }
     .p-red { background: #fee2e2; color: #991b1b; }
     .p-blue { background: #dbeafe; color: #1e40af; }
-    .hc-top-actions { display: flex; gap: 8px; align-items: center; }
+    .hc-top-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
     .hamburger-btn {
       width: 42px; height: 42px; border-radius: 11px; border: 1.5px solid var(--border);
       background: var(--surface-alt); color: var(--text); font-size: 20px; font-weight: 800;
@@ -90,12 +95,13 @@
       width: min(350px, 88vw); max-width: 100%;
       background: var(--surface); border-left: 1px solid var(--border);
       z-index: 130; transform: translateX(100%);
-      transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+      visibility: hidden; pointer-events: none;
+      transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.24s;
       display: flex; flex-direction: column;
       box-shadow: -12px 0 36px rgba(15, 23, 42, 0.22);
       padding-bottom: calc(16px + var(--safe-bottom));
     }
-    .slide-drawer.open { transform: translateX(0); }
+    .slide-drawer.open { transform: translateX(0); visibility: visible; pointer-events: auto; }
     .drawer-head {
       padding: 16px; border-bottom: 1px solid var(--border);
       display: flex; align-items: center; justify-content: space-between; gap: 10px;

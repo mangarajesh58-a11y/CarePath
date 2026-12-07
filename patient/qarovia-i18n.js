@@ -34,7 +34,7 @@ window.QAROVIA_I18N = {
     m_logout: "Logout",
     save_changes: "Save Changes",
     back_dashboard: "Back to Dashboard",
-    loading: "Loading from central server...",
+    loading: "Loading...",
     empty_default: "No records found yet."
   },
   te: {
@@ -71,7 +71,7 @@ window.QAROVIA_I18N = {
     m_logout: "లాగౌట్",
     save_changes: "మార్పులను సేవ్ చేయండి",
     back_dashboard: "డ్యాష్‌బోర్డ్‌కు తిరిగి వెళ్ళండి",
-    loading: "కేంద్ర సర్వర్ నుండి లోడ్ అవుతోంది...",
+    loading: "లోడ్ అవుతోంది...",
     empty_default: "ఇంకా రికార్డులు లేవు."
   },
   hi: {
@@ -108,7 +108,7 @@ window.QAROVIA_I18N = {
     m_logout: "लॉगआउट",
     save_changes: "परिवर्तन सहेजें",
     back_dashboard: "डैशबोर्ड पर वापस जाएँ",
-    loading: "केंद्रीय सर्वर से लोड हो रहा है...",
+    loading: "लोड हो रहा है...",
     empty_default: "अभी कोई रिकॉर्ड नहीं मिला।"
   },
   ta: {
@@ -145,7 +145,7 @@ window.QAROVIA_I18N = {
     m_logout: "வெளியேறு",
     save_changes: "மாற்றங்களைச் சேமி",
     back_dashboard: "டாஷ்போர்டுக்குத் திரும்பு",
-    loading: "மைய சேவையகத்திலிருந்து ஏற்றப்படுகிறது...",
+    loading: "ஏற்றப்படுகிறது...",
     empty_default: "பதிவுகள் எதுவும் இல்லை."
   },
   kn: {
@@ -182,7 +182,7 @@ window.QAROVIA_I18N = {
     m_logout: "ಲಾಗ್ ಔಟ್",
     save_changes: "ಬದಲಾವಣೆಗಳನ್ನು ಉಳಿಸಿ",
     back_dashboard: "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ಗೆ ಹಿಂತಿರುಗಿ",
-    loading: "ಕೇಂದ್ರ ಸರ್ವರ್‌ನಿಂದ ಲೋಡ್ ಆಗುತ್ತಿದೆ...",
+    loading: "ಲೋಡ್ ಆಗುತ್ತಿದೆ...",
     empty_default: "ಯಾವುದೇ ದಾಖಲೆಗಳು ಕಂಡುಬಂದಿಲ್ಲ."
   },
   ml: {
@@ -219,7 +219,7 @@ window.QAROVIA_I18N = {
     m_logout: "ലോഗ് ഔട്ട്",
     save_changes: "മാറ്റങ്ങൾ സേവ് ചെയ്യുക",
     back_dashboard: "ഡാഷ്‌ബോർഡിലേക്ക് മടങ്ങുക",
-    loading: "സെർവറിൽ നിന്ന് ലോഡ് ചെയ്യുന്നു...",
+    loading: "ലോഡ് ചെയ്യുന്നു...",
     empty_default: "രേഖകളൊന്നും കണ്ടെത്തിയില്ല."
   }
 };

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <meta name="theme-color" content="#f8fafc">
     <title>Hospital Registration & Partner Portal - Q-Arovia</title>
 
@@ -374,19 +374,101 @@
             font-size: 13.5px;
             font-weight: 600;
             margin-top: 18px;
+            line-height: 1.5;
             animation: cpFadeDown 0.2s ease;
         }
 
         #message.error {
+            display: block;
             background: #fef2f2;
             border: 1.5px solid #fecaca;
             color: #b91c1c;
         }
 
         #message.success {
+            display: block;
             background: #ecfdf5;
             border: 1.5px solid #a7f3d0;
             color: #047857;
+        }
+
+        /* PER-FIELD INLINE VALIDATION */
+        .label-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .label-main {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 13px;
+            font-weight: 700;
+            color: #334155;
+            letter-spacing: -0.1px;
+        }
+
+        .required {
+            color: #ef4444;
+            font-weight: 800;
+        }
+
+        .optional-badge {
+            font-size: 11px;
+            font-weight: 600;
+            color: #64748b;
+            background: #f1f5f9;
+            padding: 2px 7px;
+            border-radius: 999px;
+        }
+
+        .otp-action-btn {
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            color: #0284c7;
+            font-weight: 700;
+            font-size: 12px;
+            padding: 5px 11px;
+            border-radius: 8px;
+            cursor: pointer;
+            line-height: 1.2;
+            min-height: 30px;
+        }
+
+        .otp-action-btn:hover:not(:disabled) {
+            background: #e0f2fe;
+        }
+
+        .otp-action-btn:disabled {
+            opacity: 0.65;
+            cursor: not-allowed;
+        }
+
+        input, textarea, select, .file-upload-box {
+            scroll-margin-top: 24px;
+            scroll-margin-bottom: 110px;
+        }
+
+        .field-invalid {
+            border-color: #dc2626 !important;
+            background: #fef2f2 !important;
+            box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14) !important;
+        }
+
+        .field-error {
+            display: none;
+            font-size: 12px;
+            font-weight: 600;
+            color: #dc2626;
+            margin-top: 2px;
+            line-height: 1.4;
+        }
+
+        .field-error.visible {
+            display: block;
         }
 
         /* FOOTER LOGIN */
@@ -411,21 +493,26 @@
         }
 
         @media (max-width: 700px) {
+            body {
+                padding: 20px 12px 48px;
+            }
             .form-grid {
                 grid-template-columns: 1fr;
             }
             .stepper-nav {
-                grid-template-columns: repeat(3, 1fr);
-            }
-            .step-pill:nth-child(4), .step-pill:nth-child(5) {
-                display: none;
+                grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+                gap: 6px;
             }
             .reg-card {
-                padding: 24px 18px;
+                padding: 22px 16px;
                 border-radius: 18px;
             }
             .portal-header h1 {
-                font-size: 25px;
+                font-size: 24px;
+            }
+            #registerButton {
+                font-size: 15px;
+                padding: 0 14px;
             }
         }
     </style>
@@ -473,13 +560,13 @@
 
     <!-- MAIN REGISTRATION CARD -->
     <main class="reg-card">
-        <form id="hospitalRegisterForm" enctype="multipart/form-data">
+        <form id="hospitalRegisterForm" enctype="multipart/form-data" novalidate>
 
             <!-- SECTION 1: HOSPITAL INFORMATION -->
             <div class="section-header">
                 <div class="section-icon si-hospital">🏥</div>
                 <div>
-                    <h3>Hospital Information & Contact</h3>
+                    <h3>Hospital Information &amp; Contact</h3>
                     <p>Enter the legal name, contact numbers, and physical facility address</p>
                 </div>
             </div>
@@ -498,37 +585,42 @@
                         autocomplete="organization"
                         required
                     >
+                    <div class="field-error" id="err_name"></div>
                 </div>
 
                 <div class="form-group form-full">
-                    <label for="email">
-                        <span>Official Hospital Email</span>
-                        <span class="required">*</span>
+                    <div class="label-row">
+                        <label for="email" class="label-main">
+                            <span>Official Hospital Email</span>
+                            <span class="required">*</span>
+                        </label>
                         <button
                             type="button"
                             id="btnSendHospitalOtp"
+                            class="otp-action-btn"
                             onclick="handleSendHospitalOtp()"
-                            style="background: none; border: none; color: #0284c7; font-weight: 700; font-size: 12px; cursor: pointer; text-decoration: underline;"
                         >
                             Send OTP
                         </button>
-                    </label>
+                    </div>
                     <input
                         type="email"
                         id="email"
                         name="email"
                         placeholder="hospital@qarovia.in"
                         autocomplete="email"
+                        inputmode="email"
                         required
                     >
+                    <div class="field-error" id="err_email"></div>
                 </div>
 
                 <!-- EMAIL OTP VERIFICATION BOX -->
                 <div id="otpSection" class="form-full" style="display: none;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; flex-wrap: wrap;">
                         <span style="font-size: 13px; font-weight: 700; color: #059669;" id="otpStatusText">Enter 6-digit verification code sent to hospital email</span>
                     </div>
-                    <div style="display: flex; gap: 10px; align-items: center;">
+                    <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
                         <input
                             type="text"
                             id="regOtpInput"
@@ -536,13 +628,13 @@
                             maxlength="6"
                             pattern="[0-9]{6}"
                             inputmode="numeric"
-                            style="flex: 1; height: 44px; text-align: center; letter-spacing: 4px; font-family: 'JetBrains Mono', monospace; font-size: 18px; font-weight: 800; color: #059669; background: #ffffff; border: 1.5px solid #a7f3d0;"
+                            style="flex: 1 1 150px; min-width: 0; height: 44px; text-align: center; letter-spacing: 4px; font-family: 'JetBrains Mono', monospace; font-size: 18px; font-weight: 800; color: #059669; background: #ffffff; border: 1.5px solid #a7f3d0;"
                         >
                         <button
                             type="button"
                             id="btnVerifyHospitalOtp"
                             onclick="handleVerifyHospitalOtp()"
-                            style="height: 44px; padding: 0 18px; background: #10b981; color: white; border: none; border-radius: 10px; font-weight: 800; font-size: 13px; cursor: pointer; white-space: nowrap;"
+                            style="height: 44px; padding: 0 18px; background: #10b981; color: white; border: none; border-radius: 10px; font-weight: 800; font-size: 13px; cursor: pointer; white-space: nowrap; flex-shrink: 0;"
                         >
                             Verify Code
                         </button>
@@ -564,6 +656,7 @@
                         inputmode="tel"
                         required
                     >
+                    <div class="field-error" id="err_phone"></div>
                     <span class="phone-hint">Official contact number shown to patients for OPD inquiries.</span>
                 </div>
 
@@ -579,6 +672,7 @@
                         placeholder="e.g. Hyderabad"
                         required
                     >
+                    <div class="field-error" id="err_city"></div>
                 </div>
 
                 <div class="form-group form-full">
@@ -592,11 +686,13 @@
                         placeholder="Building name, landmark, road, pin code"
                         required
                     ></textarea>
+                    <div class="field-error" id="err_address"></div>
                 </div>
 
                 <div class="form-group form-full">
                     <label for="description">
-                        <span>Hospital Description & Key Departments</span>
+                        <span>Hospital Description &amp; Key Departments</span>
+                        <span class="optional-badge">Optional</span>
                     </label>
                     <textarea
                         id="description"
@@ -611,30 +707,30 @@
                 <div class="section-icon si-photo">📷</div>
                 <div>
                     <h3>Hospital Facility Photo</h3>
-                    <p>High quality photo of hospital front entrance or reception</p>
+                    <p>High quality photo of hospital front entrance or reception (can also be added later)</p>
                 </div>
             </div>
 
             <div class="form-group">
                 <label for="hospital_photo">
                     <span>Upload Facility Photo</span>
-                    <span class="required">*</span>
+                    <span class="optional-badge">Optional</span>
                 </label>
-                <div class="file-upload-box">
+                <div class="file-upload-box" id="hospitalPhotoDropBox">
                     <input
                         type="file"
                         id="hospital_photo"
                         name="hospital_photo"
                         accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                        required
                         style="background: transparent; border: none; padding: 0; color: #64748b; font-size: 13px;"
                     >
                 </div>
+                <div class="field-error" id="err_hospital_photo"></div>
                 <span class="hint">Accepted formats: JPG, JPEG, PNG, WEBP (Max 5 MB).</span>
 
                 <div id="photoPreviewContainer" class="photo-preview-container">
                     <img id="photoPreview" src="" alt="Hospital photo preview">
-                    <div class="photo-preview-label">✓ Photo selected & ready for upload</div>
+                    <div class="photo-preview-label">✓ Photo selected &amp; ready for upload</div>
                 </div>
             </div>
 
@@ -642,7 +738,7 @@
             <div class="section-header">
                 <div class="section-icon si-license">📄</div>
                 <div>
-                    <h3>Clinical License & Verification</h3>
+                    <h3>Clinical License &amp; Verification</h3>
                     <p>Official registration credentials verified by health authorities</p>
                 </div>
             </div>
@@ -660,6 +756,7 @@
                         placeholder="e.g. REG/TS/2024/0981"
                         required
                     >
+                    <div class="field-error" id="err_registration_number"></div>
                 </div>
 
                 <div class="form-group">
@@ -674,11 +771,13 @@
                         placeholder="e.g. DM&HO / State Health Dept"
                         required
                     >
+                    <div class="field-error" id="err_issuing_authority"></div>
                 </div>
 
                 <div class="form-group form-full">
                     <label for="license_expiry_date">
-                        <span>License Expiry Date (Optional)</span>
+                        <span>License Expiry Date</span>
+                        <span class="optional-badge">Optional</span>
                     </label>
                     <input
                         type="date"
@@ -709,9 +808,9 @@
                         id="license_certificate"
                         name="license_certificate"
                         accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                        capture="environment"
                         required
                     >
+                    <div class="field-error" id="err_license_certificate"></div>
 
                     <div id="regCertPreviewBox" style="display:none; margin-top:8px; padding:10px 14px; background:#f0f9ff; border:1px solid #bae6fd; border-radius:10px; font-size:13px; color:#0284c7;"></div>
 
@@ -725,7 +824,7 @@
             <div class="section-header">
                 <div class="section-icon si-payout">💳</div>
                 <div>
-                    <h3>OPD Token Fee & Payout Settlement</h3>
+                    <h3>OPD Token Fee &amp; Payout Settlement</h3>
                     <p>Configure patient token pricing and automated bank settlements</p>
                 </div>
             </div>
@@ -746,11 +845,15 @@
                         placeholder="e.g. 50"
                         required
                     >
+                    <div class="field-error" id="err_token_fee"></div>
                     <span class="hint">Patient booking charge per token (can be adjusted per doctor later).</span>
                 </div>
 
                 <div class="form-group">
-                    <label for="account_name">Bank Account Holder Name</label>
+                    <label for="account_name">
+                        <span>Bank Account Holder Name</span>
+                        <span class="optional-badge">Optional</span>
+                    </label>
                     <input
                         type="text"
                         id="account_name"
@@ -761,7 +864,10 @@
                 </div>
 
                 <div class="form-group">
-                    <label for="account_number">Bank Account Number</label>
+                    <label for="account_number">
+                        <span>Bank Account Number</span>
+                        <span class="optional-badge">Optional</span>
+                    </label>
                     <input
                         type="password"
                         id="account_number"
@@ -773,7 +879,10 @@
                 </div>
 
                 <div class="form-group">
-                    <label for="ifsc">IFSC Code</label>
+                    <label for="ifsc">
+                        <span>IFSC Code</span>
+                        <span class="optional-badge">Optional</span>
+                    </label>
                     <input
                         type="text"
                         id="ifsc"
@@ -782,11 +891,15 @@
                         maxlength="11"
                         autocomplete="off"
                     >
+                    <div class="field-error" id="err_ifsc"></div>
                     <span id="ifscFeedback" class="hint" style="display:none; font-weight:700;"></span>
                 </div>
 
                 <div class="form-group">
-                    <label for="upi">UPI ID (Optional)</label>
+                    <label for="upi">
+                        <span>UPI ID</span>
+                        <span class="optional-badge">Optional</span>
+                    </label>
                     <input
                         type="text"
                         id="upi"
@@ -821,6 +934,7 @@
                         autocomplete="new-password"
                         required
                     >
+                    <div class="field-error" id="err_password"></div>
                 </div>
 
                 <div class="form-group">
@@ -837,11 +951,12 @@
                         autocomplete="new-password"
                         required
                     >
+                    <div class="field-error" id="err_confirm_password"></div>
                 </div>
             </div>
 
             <button type="submit" id="registerButton">
-                <span>Register Hospital & Submit for Verification</span>
+                <span>Register Hospital &amp; Submit for Verification</span>
                 <span>→</span>
             </button>
 
@@ -855,36 +970,6 @@
     </main>
 </div>
 
-<!-- =========================================================
-     LIVE CERTIFICATE SCAN CAMERA MODAL
-========================================================= -->
-<div id="certCameraModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); z-index:99999; flex-direction:column; align-items:center; justify-content:center; padding:16px;">
-    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:18px; max-width:540px; width:100%; overflow:hidden; box-shadow:0 20px 45px rgba(0,0,0,0.25);">
-        <div style="background:linear-gradient(135deg, #0284c7 0%, #0369a1 100%); color:white; padding:14px 18px; display:flex; justify-content:space-between; align-items:center;">
-            <strong style="font-size:15px;">📸 Scan Hospital Certificate</strong>
-            <button type="button" onclick="closeCertCamera()" style="background:none; border:none; color:white; font-size:20px; cursor:pointer; line-height:1;">✕</button>
-        </div>
-        <div style="padding:16px; display:flex; flex-direction:column; align-items:center; gap:12px;">
-            <div style="position:relative; width:100%; max-height:360px; background:black; border-radius:12px; overflow:hidden; display:flex; align-items:center; justify-content:center;">
-                <video id="certCameraVideo" autoplay playsinline style="width:100%; max-height:360px; object-fit:cover;"></video>
-                <img id="certCameraSnapshot" style="display:none; width:100%; max-height:360px; object-fit:contain;" alt="Snapshot preview">
-                <canvas id="certCameraCanvas" style="display:none;"></canvas>
-            </div>
-            <div style="display:flex; gap:10px; width:100%; justify-content:center;">
-                <button type="button" id="btnSnapCert" onclick="captureCertSnapshot()" style="padding:10px 22px; background:#10b981; color:white; border:none; border-radius:10px; font-weight:700; cursor:pointer;">
-                    📸 Capture Document
-                </button>
-                <button type="button" id="btnRetakeCert" onclick="retakeCertSnapshot()" style="display:none; padding:10px 18px; background:#64748b; color:white; border:none; border-radius:10px; font-weight:700; cursor:pointer;">
-                    🔄 Retake
-                </button>
-                <button type="button" id="btnUseCert" onclick="useCertSnapshot()" style="display:none; padding:10px 22px; background:#0284c7; color:white; border:none; border-radius:10px; font-weight:700; cursor:pointer;">
-                    ✓ Attach Document
-                </button>
-            </div>
-        </div>
-    </div>
-</div>
-
 <script>
 "use strict";
 
@@ -893,16 +978,47 @@
    Q-AROVIA API
 ========================================================= */
 
+function isCapacitorNativeClient() {
+    try {
+        const cap = window.Capacitor;
+        if (cap) {
+            if (typeof cap.isNativePlatform === "function") return !!cap.isNativePlatform();
+            if (typeof cap.getPlatform === "function") {
+                const p = cap.getPlatform();
+                return p === "android" || p === "ios";
+            }
+            if (cap.isNative === true) return true;
+        }
+        if (window.androidBridge && typeof window.androidBridge.postMessage === "function") {
+            return true;
+        }
+        if (window.location && window.location.protocol === "capacitor:") {
+            return true;
+        }
+    } catch (_) {}
+    return false;
+}
+
 const isLocalDevDesktop =
-    window.location.hostname === "localhost" ||
-    window.location.hostname === "127.0.0.1";
+    !isCapacitorNativeClient() &&
+    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
 const API_URL = isLocalDevDesktop
     ? "http://127.0.0.1:8000"
     : "https://carepath-3q9q.onrender.com";
 
-/* Pre-warm Render backend immediately on page load */
+async function fetchWithTimeout(url, options = {}, timeoutMs = 30000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/* Warm backend connection quietly on page load */
 try {
-    fetch(`${API_URL}/health`).catch(() => {});
+    fetchWithTimeout(`${API_URL}/health`, {}, 8000).catch(() => {});
 } catch (_) {}
 
 
@@ -932,36 +1048,86 @@ const certificateInput =
 const regCertInput = document.getElementById("license_certificate");
 if (regCertInput) {
     regCertInput.addEventListener("change", function () {
+        clearFieldError("license_certificate");
         const previewElem = document.getElementById("regCertPreviewBox");
         if (this.files && this.files[0] && previewElem) {
             const f = this.files[0];
             previewElem.style.display = "block";
-            const isImg = f.type.startsWith("image/");
+            const isImg = (f.type || "").startsWith("image/") || /\.(jpe?g|png)$/i.test(f.name || "");
             previewElem.innerHTML = `
                 <div style="display:flex; align-items:center; gap:10px;">
                     ${isImg ? `<img src="${URL.createObjectURL(f)}" style="width:48px; height:48px; object-fit:cover; border-radius:6px; border:1px solid #94a3b8;">` : `<span style="font-size:24px;">📄</span>`}
                     <div>
                         <strong style="color:#1e40af; font-size:13px;">✓ Document Selected:</strong>
-                        <div style="font-size:12px; color:#475569;">${escapeHtml(f.name)} (${Math.round(f.size / 1024)} KB)</div>
+                        <div style="font-size:12px; color:#475569;">${escapeHtml(f.name)} (${Math.max(1, Math.round(f.size / 1024))} KB)</div>
                     </div>
                 </div>
             `;
+        } else if (previewElem) {
+            previewElem.style.display = "none";
+            previewElem.innerHTML = "";
         }
     });
 }
 
-
+const DEFAULT_REGISTER_BTN_HTML = "<span>Register Hospital &amp; Submit for Verification</span><span>→</span>";
 
 /* =========================================================
-   MESSAGE
+   MESSAGE & INLINE FIELD VALIDATION HELPERS
 ========================================================= */
 
 function showMessage(text, type = "error") {
-
+    if (!message) return;
+    if (!text) {
+        message.textContent = "";
+        message.className = "";
+        message.style.display = "none";
+        return;
+    }
     message.textContent = text;
-
     message.className = type;
+    message.style.display = "block";
 }
+
+function getFieldTargetEl(fieldId) {
+    if (fieldId === "hospital_photo") {
+        return document.getElementById("hospitalPhotoDropBox") || document.getElementById(fieldId);
+    }
+    return document.getElementById(fieldId);
+}
+
+function setFieldError(fieldId, errText) {
+    const errEl = document.getElementById("err_" + fieldId);
+    const inputEl = getFieldTargetEl(fieldId);
+    if (errEl) {
+        errEl.textContent = errText || "";
+        errEl.classList.toggle("visible", !!errText);
+    }
+    if (inputEl) {
+        inputEl.classList.toggle("field-invalid", !!errText);
+        inputEl.setAttribute("aria-invalid", errText ? "true" : "false");
+    }
+}
+
+function clearFieldError(fieldId) {
+    setFieldError(fieldId, "");
+}
+
+function clearAllFieldErrors() {
+    [
+        "name", "email", "phone", "city", "address",
+        "hospital_photo", "registration_number", "issuing_authority",
+        "license_certificate", "token_fee", "ifsc", "password", "confirm_password"
+    ].forEach(clearFieldError);
+}
+
+["name", "email", "phone", "city", "address", "registration_number", "issuing_authority", "token_fee", "ifsc", "password", "confirm_password"].forEach((fid) => {
+    const el = document.getElementById(fid);
+    if (el) {
+        el.addEventListener("input", () => clearFieldError(fid));
+        el.addEventListener("change", () => clearFieldError(fid));
+    }
+});
 
 
 /* =========================================================
@@ -1037,11 +1203,10 @@ function validatePhone(phone) {
 hospitalPhotoInput.addEventListener(
     "change",
     function () {
-
+        clearFieldError("hospital_photo");
         const file = this.files[0];
 
         photoPreviewContainer.style.display = "none";
-
         photoPreview.src = "";
 
         if (!file) {
@@ -1050,45 +1215,33 @@ hospitalPhotoInput.addEventListener(
 
         const allowedTypes = [
             "image/jpeg",
+            "image/jpg",
+            "image/pjpeg",
             "image/png",
             "image/webp"
         ];
+        const fileExtValid = /\.(jpe?g|png|webp)$/i.test(file.name || "");
+        const mimeType = (file.type || "").toLowerCase();
 
-        if (!allowedTypes.includes(file.type)) {
-
-            showMessage(
-                "Hospital photo must be JPG, JPEG, PNG, or WEBP.",
-                "error"
-            );
-
+        if (!allowedTypes.includes(mimeType) && !((!mimeType || mimeType === "application/octet-stream") && fileExtValid)) {
+            setFieldError("hospital_photo", "Hospital photo must be JPG, JPEG, PNG, or WEBP.");
+            showMessage("Hospital photo must be JPG, JPEG, PNG, or WEBP.", "error");
             this.value = "";
-
             return;
         }
 
         if (file.size > 5 * 1024 * 1024) {
-
-            showMessage(
-                "Hospital photo must be 5 MB or smaller.",
-                "error"
-            );
-
+            setFieldError("hospital_photo", "Hospital photo must be 5 MB or smaller.");
+            showMessage("Hospital photo must be 5 MB or smaller.", "error");
             this.value = "";
-
             return;
         }
 
         const reader = new FileReader();
-
         reader.onload = function (event) {
-
-            photoPreview.src =
-                event.target.result;
-
-            photoPreviewContainer.style.display =
-                "block";
+            photoPreview.src = event.target.result;
+            photoPreviewContainer.style.display = "block";
         };
-
         reader.readAsDataURL(file);
     }
 );
@@ -1129,35 +1282,41 @@ if (hospitalEmailInput) {
     });
 }
 
+function isValidEmailFormat(email) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || "").trim());
+}
+
 async function handleSendHospitalOtp() {
     const email = getValue("email").toLowerCase();
     const btnSend = document.getElementById("btnSendHospitalOtp");
     const otpSection = document.getElementById("otpSection");
     const otpFeedback = document.getElementById("otpFeedback");
 
-    if (!email || !email.includes("@")) {
-        showMessage("Please enter a valid hospital email address first.", "error");
-        document.getElementById("email").focus();
+    if (!email || !isValidEmailFormat(email)) {
+        setFieldError("email", "Please enter a valid email address.");
+        showMessage("Please enter a valid official hospital email address first.", "error");
+        document.getElementById("email")?.focus();
         return;
     }
 
+    clearFieldError("email");
     btnSend.disabled = true;
     btnSend.textContent = "Sending...";
     otpFeedback.style.display = "none";
 
     try {
-        const response = await fetch(`${API_URL}/registration/request-otp`, {
+        const response = await fetchWithTimeout(`${API_URL}/registration/request-otp`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 role: "hospital",
                 email: email
             })
-        });
+        }, 18000);
 
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
         if (!response.ok) {
-            throw new Error(data.detail || "Unable to send verification code.");
+            throw new Error(data.detail || "Unable to send verification code. Please try again.");
         }
 
         otpSection.style.display = "block";
@@ -1168,10 +1327,14 @@ async function handleSendHospitalOtp() {
         otpFeedback.style.display = "block";
         otpFeedback.style.color = "#0369a1";
         otpFeedback.textContent = `✓ Verification code sent to ${email}. Please check your email inbox and spam folder.`;
-        showMessage("Verification code sent to your hospital email! Please check your inbox.", "success");
+        showMessage("Verification code sent to your hospital email. Please enter it above to verify.", "success");
     } catch (err) {
-        console.error("OTP send error:", err);
-        showMessage(err.message || "Failed to send verification code.", "error");
+        const friendlyErr = err?.name === "AbortError"
+            ? "Request timed out. Please check your internet connection and try again."
+            : (err?.message === "Failed to fetch" || err instanceof TypeError
+                ? "Please check your internet connection and try again."
+                : (err.message || "Unable to send verification code. Please try again."));
+        showMessage(friendlyErr, "error");
         btnSend.disabled = false;
         btnSend.textContent = "Send OTP";
     }
@@ -1184,10 +1347,11 @@ async function handleVerifyHospitalOtp() {
     const btnVerify = document.getElementById("btnVerifyHospitalOtp");
     const otpFeedback = document.getElementById("otpFeedback");
 
-    if (!otp || otp.length !== 6) {
+    if (!otp || otp.length !== 6 || !/^\d{6}$/.test(otp)) {
         otpFeedback.style.display = "block";
         otpFeedback.style.color = "#dc2626";
         otpFeedback.textContent = "Please enter the 6-digit verification code.";
+        otpInput?.focus();
         return;
     }
 
@@ -1195,7 +1359,7 @@ async function handleVerifyHospitalOtp() {
     btnVerify.textContent = "Verifying...";
 
     try {
-        const response = await fetch(`${API_URL}/registration/verify-otp`, {
+        const response = await fetchWithTimeout(`${API_URL}/registration/verify-otp`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -1203,15 +1367,16 @@ async function handleVerifyHospitalOtp() {
                 email: email,
                 otp: otp
             })
-        });
+        }, 18000);
 
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
         if (!response.ok) {
             throw new Error(data.detail || "Invalid or expired verification code.");
         }
 
         isHospitalEmailVerified = true;
         verifiedHospitalEmail = email;
+        clearFieldError("email");
 
         btnVerify.textContent = "✓ Verified";
         btnVerify.style.background = "#16a34a";
@@ -1226,323 +1391,165 @@ async function handleVerifyHospitalOtp() {
         otpFeedback.textContent = "✓ Hospital email verified successfully!";
         showMessage("Hospital email verified successfully!", "success");
     } catch (err) {
-        console.error("OTP verify error:", err);
         otpFeedback.style.display = "block";
         otpFeedback.style.color = "#dc2626";
-        otpFeedback.textContent = err.message || "Verification failed.";
+        otpFeedback.textContent = err?.name === "AbortError"
+            ? "Verification timed out. Please try again."
+            : (err?.message === "Failed to fetch" || err instanceof TypeError
+                ? "Please check your internet connection and try again."
+                : (err.message || "Verification failed. Please try again."));
         btnVerify.disabled = false;
         btnVerify.textContent = "Verify Code";
     }
 }
 
 /* =========================================================
-   BUILD FORM DATA
+   VALIDATE & BUILD FORM DATA
 ========================================================= */
 
-function buildRegistrationFormData() {
+function validateAndBuildRegistrationFormData() {
+    clearAllFieldErrors();
 
-    const password =
-        document.getElementById("password").value;
+    const name = getValue("name");
+    const email = getValue("email").toLowerCase();
+    const phone = getValue("phone");
+    const city = getValue("city");
+    const address = getValue("address");
+    const regNo = getValue("registration_number");
+    const authority = getValue("issuing_authority");
+    const tokenFeeRaw = getValue("token_fee");
+    const tokenFee = tokenFeeRaw === "" ? NaN : Number(tokenFeeRaw);
+    const ifscCode = getValue("ifsc").toUpperCase();
+    const password = document.getElementById("password").value;
+    const confirmPassword = document.getElementById("confirm_password").value;
+    const certificate = certificateInput.files[0];
+    const hospitalPhoto = hospitalPhotoInput.files[0];
 
-    const confirmPassword =
-        document.getElementById("confirm_password").value;
+    const errors = [];
+    const addErr = (fieldId, label, msg) => {
+        setFieldError(fieldId, msg);
+        errors.push({ fieldId, label, msg });
+    };
 
-    const certificate =
-        certificateInput.files[0];
+    if (!name) addErr("name", "Hospital Name", "Hospital name is required.");
 
-    const hospitalPhoto =
-        hospitalPhotoInput.files[0];
-
-    const tokenFee =
-        Number(
-            document.getElementById("token_fee").value
-        );
-
-
-    /* -----------------------------------------------------
-       REQUIRED FIELDS
-    ----------------------------------------------------- */
-
-    if (!isHospitalEmailVerified || verifiedHospitalEmail !== getValue("email").toLowerCase()) {
-        throw new Error("Please verify your hospital email with OTP before registering.");
+    if (!email) {
+        addErr("email", "Official Hospital Email", "Hospital email is required.");
+    } else if (!isValidEmailFormat(email)) {
+        addErr("email", "Official Hospital Email", "Please enter a valid email address.");
+    } else if (!isHospitalEmailVerified || verifiedHospitalEmail !== email) {
+        addErr("email", "Email OTP Verification", "Please verify your official hospital email using Send OTP before registering.");
     }
 
-    if (
-        !getValue("name") ||
-        !getValue("email") ||
-        !getValue("phone") ||
-        !getValue("city") ||
-        !getValue("address") ||
-        !getValue("registration_number") ||
-        !getValue("issuing_authority")
-    ) {
-
-        throw new Error(
-            "Please complete all required fields."
-        );
+    if (!phone) {
+        addErr("phone", "Contact Number", "Contact number is required.");
+    } else if (!validatePhone(phone)) {
+        addErr("phone", "Contact Number", "Please enter a valid 10 to 15 digit phone number.");
     }
 
+    if (!city) addErr("city", "City / District", "City / district is required.");
+    if (!address) addErr("address", "Hospital Address", "Hospital address is required.");
 
-    /* -----------------------------------------------------
-       PHONE
-    ----------------------------------------------------- */
-
-    if (!validatePhone(getValue("phone"))) {
-
-        throw new Error(
-            "Please enter a valid hospital phone number."
-        );
-    }
-
-
-    /* -----------------------------------------------------
-       PASSWORD
-    ----------------------------------------------------- */
-
-    if (password.length < 6) {
-
-        throw new Error(
-            "Password must contain at least 6 characters."
-        );
-    }
-
-
-    if (password !== confirmPassword) {
-
-        throw new Error(
-            "Passwords do not match."
-        );
-    }
-
-
-    /* -----------------------------------------------------
-       TOKEN FEE
-    ----------------------------------------------------- */
-
-    if (
-        !Number.isFinite(tokenFee) ||
-        tokenFee < 0
-    ) {
-
-        throw new Error(
-            "Please enter a valid token fee."
-        );
-    }
-
-
-    /* -----------------------------------------------------
-       HOSPITAL PHOTO (Optional - can be added/updated later)
-    ----------------------------------------------------- */
     if (hospitalPhoto) {
-        const allowedPhotoTypes = [
-            "image/jpeg",
-            "image/png",
-            "image/webp"
-        ];
-        if (!allowedPhotoTypes.includes(hospitalPhoto.type)) {
-            throw new Error("Hospital photo must be JPG, JPEG, PNG, or WEBP.");
-        }
-        if (hospitalPhoto.size > 5 * 1024 * 1024) {
-            throw new Error("Hospital photo must be 5 MB or smaller.");
+        const photoExtOk = /\.(jpe?g|png|webp)$/i.test(hospitalPhoto.name || "");
+        const photoType = (hospitalPhoto.type || "").toLowerCase();
+        const allowedPhotoTypes = ["image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/webp"];
+        if (!allowedPhotoTypes.includes(photoType) && !((!photoType || photoType === "application/octet-stream") && photoExtOk)) {
+            addErr("hospital_photo", "Facility Photo", "Hospital photo must be JPG, JPEG, PNG, or WEBP.");
+        } else if (hospitalPhoto.size > 5 * 1024 * 1024) {
+            addErr("hospital_photo", "Facility Photo", "Hospital photo must be 5 MB or smaller.");
         }
     }
 
-
-    const allowedPhotoTypes = [
-        "image/jpeg",
-        "image/png",
-        "image/webp"
-    ];
-
-
-    if (
-        !allowedPhotoTypes.includes(
-            hospitalPhoto.type
-        )
-    ) {
-
-        throw new Error(
-            "Hospital photo must be JPG, JPEG, PNG, or WEBP."
-        );
-    }
-
-
-    if (
-        hospitalPhoto.size >
-        5 * 1024 * 1024
-    ) {
-
-        throw new Error(
-            "Hospital photo must be 5 MB or smaller."
-        );
-    }
-
-
-    /* -----------------------------------------------------
-       CERTIFICATE
-    ----------------------------------------------------- */
+    if (!regNo) addErr("registration_number", "Registration / License Number", "Registration number is required.");
+    if (!authority) addErr("issuing_authority", "Issuing Authority", "Issuing authority is required.");
 
     if (!certificate) {
-
-        throw new Error(
-            "Please upload the hospital registration certificate."
-        );
+        addErr("license_certificate", "Registration Certificate", "Hospital registration certificate is required.");
+    } else {
+        const certName = (certificate.name || "").toLowerCase();
+        const certType = (certificate.type || "").toLowerCase();
+        const validCertType = ["application/pdf", "image/jpeg", "image/jpg", "image/pjpeg", "image/png"].includes(certType);
+        const validCertExt = /\.(pdf|jpe?g|png)$/i.test(certName);
+        if (!validCertExt && !validCertType) {
+            addErr("license_certificate", "Registration Certificate", "Certificate must be PDF, JPG, JPEG, or PNG.");
+        } else if (certificate.size === 0) {
+            addErr("license_certificate", "Registration Certificate", "Selected certificate file is empty.");
+        } else if (certificate.size > 10 * 1024 * 1024) {
+            addErr("license_certificate", "Registration Certificate", "Certificate must be 10 MB or smaller.");
+        }
     }
 
-
-    const certificateName =
-        certificate.name.toLowerCase();
-
-
-    if (
-        !/\.(pdf|jpe?g|png)$/i.test(
-            certificateName
-        )
-    ) {
-
-        throw new Error(
-            "Certificate must be PDF, JPG, JPEG, or PNG."
-        );
+    if (tokenFeeRaw === "" || !Number.isFinite(tokenFee) || tokenFee < 0) {
+        addErr("token_fee", "OPD Token Fee", "Please enter a valid OPD token fee (0 or higher).");
     }
 
-
-    if (
-        certificate.size >
-        10 * 1024 * 1024
-    ) {
-
-        throw new Error(
-            "Certificate must be 10 MB or smaller."
-        );
+    if (ifscCode && (ifscCode.length !== 11 || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscCode))) {
+        addErr("ifsc", "IFSC Code", "IFSC must be 11 characters (e.g. SBIN0001234).");
     }
 
+    if (!password) {
+        addErr("password", "Password", "Password is required.");
+    } else if (password.length < 6) {
+        addErr("password", "Password", "Password must contain at least 6 characters.");
+    }
 
-    /* =====================================================
-       FORM DATA
-    ===================================================== */
+    if (!confirmPassword) {
+        addErr("confirm_password", "Confirm Password", "Please confirm your password.");
+    } else if (password && password !== confirmPassword) {
+        addErr("confirm_password", "Confirm Password", "Passwords do not match.");
+    }
+
+    if (errors.length > 0) {
+        const missingLabels = errors.map(e => e.label);
+        const firstErr = errors[0];
+        const summary = missingLabels.length === 1
+            ? firstErr.msg
+            : `Please complete all required fields (${missingLabels.join(", ")}).`;
+
+        const firstEl = getFieldTargetEl(firstErr.fieldId);
+        if (firstEl) {
+            requestAnimationFrame(() => {
+                try {
+                    firstEl.scrollIntoView({ behavior: "smooth", block: "center" });
+                } catch (_) {}
+                try {
+                    if (typeof firstEl.focus === "function") firstEl.focus({ preventScroll: true });
+                } catch (_) {}
+            });
+        }
+        throw new Error(summary);
+    }
 
     const data = new FormData();
+    data.append("name", name);
+    data.append("email", email);
+    data.append("phone", phone);
+    data.append("city", city);
+    data.append("address", address);
+    data.append("description", getValue("description"));
+    data.append("registration_number", regNo);
+    data.append("issuing_authority", authority);
+    data.append("password", password);
+    data.append("token_fee", String(Math.round(tokenFee)));
 
-
-    data.append(
-        "name",
-        getValue("name")
-    );
-
-
-    data.append(
-        "email",
-        getValue("email").toLowerCase()
-    );
-
-
-    /*
-     * IMPORTANT:
-     * Hospital phone number is stored in the
-     * backend using this field.
-     */
-    data.append(
-        "phone",
-        getValue("phone")
-    );
-
-
-    data.append(
-        "city",
-        getValue("city")
-    );
-
-
-    data.append(
-        "address",
-        getValue("address")
-    );
-
-
-    data.append(
-        "description",
-        getValue("description")
-    );
-
-
-    data.append(
-        "registration_number",
-        getValue("registration_number")
-    );
-
-
-    data.append(
-        "issuing_authority",
-        getValue("issuing_authority")
-    );
-
-
-    data.append(
-        "password",
-        password
-    );
-
-
-    data.append(
-        "token_fee",
-        String(tokenFee)
-    );
-
-
-    /* -----------------------------------------------------
-       LICENSE EXPIRY
-    ----------------------------------------------------- */
-
-    const expiryDate =
-        document.getElementById(
-            "license_expiry_date"
-        ).value;
-
-
+    const expiryDate = document.getElementById("license_expiry_date")?.value || "";
     if (expiryDate) {
-
-        data.append(
-            "license_expiry_date",
-            expiryDate
-        );
+        data.append("license_expiry_date", expiryDate);
     }
 
+    data.append("license_certificate", certificate);
+    if (hospitalPhoto) {
+        data.append("hospital_photo", hospitalPhoto);
+    }
 
-    /* -----------------------------------------------------
-       CERTIFICATE
-    ----------------------------------------------------- */
-
-    data.append(
-        "license_certificate",
-        certificate
-    );
-
-
-    /* -----------------------------------------------------
-       HOSPITAL PHOTO
-    ----------------------------------------------------- */
-
-    data.append(
-        "hospital_photo",
-        hospitalPhoto
-    );
-
-    /* -----------------------------------------------------
-       PAYMENT / BANK DETAILS
-    ----------------------------------------------------- */
+    const accountName = getValue("account_name");
     const accountNumber = getValue("account_number");
-    const ifscCode = getValue("ifsc").toUpperCase();
     const upiId = getValue("upi");
-
-    if (accountNumber) {
-        data.append("account_number", accountNumber);
-    }
-    if (ifscCode) {
-        data.append("ifsc", ifscCode);
-    }
-    if (upiId) {
-        data.append("upi", upiId);
-    }
+    if (accountName) data.append("account_name", accountName);
+    if (accountNumber) data.append("account_number", accountNumber);
+    if (ifscCode) data.append("ifsc", ifscCode);
+    if (upiId) data.append("upi", upiId);
 
     return data;
 }
@@ -1591,53 +1598,46 @@ async function readResponse(response) {
    FORM SUBMIT
 ========================================================= */
 
+let isSubmittingRegistration = false;
+
 form.addEventListener(
     "submit",
     async function (event) {
-
         event.preventDefault();
 
-
-        if (registerButton.disabled) {
-
+        if (isSubmittingRegistration || registerButton.disabled) {
             return;
         }
 
-
+        isSubmittingRegistration = true;
         registerButton.disabled = true;
-        registerButton.textContent = "Registering Hospital (connecting to server)...";
+        registerButton.textContent = "Validating Details...";
         showMessage("");
 
         try {
-            /* ---------------------------------------------
-               BUILD DATA
-            --------------------------------------------- */
-            const formData = buildRegistrationFormData();
+            const formData = validateAndBuildRegistrationFormData();
+            registerButton.textContent = "Submitting Registration...";
 
-            /* ---------------------------------------------
-               SEND TO BACKEND (with auto-retry if waking from sleep)
-            --------------------------------------------- */
             let response;
             try {
-                response = await fetch(`${API_URL}/hospitals`, {
+                response = await fetchWithTimeout(`${API_URL}/hospitals`, {
                     method: "POST",
                     body: formData
-                });
+                }, 35000);
             } catch (netErr) {
-                console.warn("First registration attempt failed, server may be waking up:", netErr);
-                registerButton.textContent = "Server waking up... Retrying (attempt 2 of 2)...";
-                await new Promise(r => setTimeout(r, 2500));
-                response = await fetch(`${API_URL}/hospitals`, {
+                if (netErr && netErr.name === "AbortError") {
+                    throw netErr;
+                }
+                registerButton.textContent = "Retrying Registration...";
+                await new Promise(r => setTimeout(r, 1500));
+                response = await fetchWithTimeout(`${API_URL}/hospitals`, {
                     method: "POST",
                     body: formData
-                });
+                }, 35000);
             }
 
             const data = await readResponse(response);
 
-            /* ---------------------------------------------
-               SUCCESS
-            --------------------------------------------- */
             const hospName = getValue("name") || "Hospital Partner";
             const nameEl = document.getElementById("successHospitalName");
             if (nameEl) nameEl.textContent = hospName;
@@ -1645,30 +1645,35 @@ form.addEventListener(
             if (sModal) sModal.style.display = "flex";
 
             showMessage(
-                data.message ||
-                "Hospital registration submitted successfully. Waiting for admin approval.",
+                data.message || "Your registration was successful. Your account is pending verification.",
                 "success"
             );
 
-            /* Reset form */
             form.reset();
+            clearAllFieldErrors();
+            isHospitalEmailVerified = false;
+            verifiedHospitalEmail = "";
             photoPreview.src = "";
             photoPreviewContainer.style.display = "none";
+            const certPreview = document.getElementById("regCertPreviewBox");
+            if (certPreview) {
+                certPreview.style.display = "none";
+                certPreview.innerHTML = "";
+            }
             if (ifscFeedback) ifscFeedback.style.display = "none";
 
         } catch (error) {
-            console.error("Hospital registration error:", error);
-
-            showMessage(
-                error instanceof TypeError
-                    ? "Cannot connect to the Q-Arovia server. The server is currently waking up from sleep (takes ~30-45 seconds on Render free tier). Please wait a few seconds and tap 'Register Hospital' again."
-                    : error.message,
-                "error"
-            );
-
+            let errText = error?.message || "Unable to complete registration. Please try again.";
+            if (error?.name === "AbortError") {
+                errText = "Unable to complete registration. Please try again.";
+            } else if (error instanceof TypeError || errText === "Failed to fetch" || /networkerror|load failed/i.test(errText)) {
+                errText = "Please check your internet connection and try again.";
+            }
+            showMessage(errText, "error");
         } finally {
+            isSubmittingRegistration = false;
             registerButton.disabled = false;
-            registerButton.textContent = "Register Hospital";
+            registerButton.innerHTML = DEFAULT_REGISTER_BTN_HTML;
         }
     }
 );

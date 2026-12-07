@@ -3627,8 +3627,8 @@ async function callPreviousPatient() {
         console.error("Call previous patient error:", e);
         if (msg) {
             msg.style.color = "#f87171";
-            msg.textContent = (e?.message === "Failed to fetch"
-                ? "Unable to connect to server. Please check your connection or retry."
+            msg.textContent = (e?.message === "Failed to fetch" || e instanceof TypeError
+                ? "Please check your internet connection and try again."
                 : (e?.message || "Failed to recall previous patient."));
         }
     } finally {
@@ -3745,7 +3745,7 @@ async function callSpecificToken(tokenId, tokenNum, patientName, doctor, trigger
         } catch (e) {
             lastError = e;
             if (attempt === 1) {
-                if (msg) msg.textContent = "Connecting to server...";
+                if (msg) msg.textContent = "Retrying request...";
                 await new Promise(r => setTimeout(r, 1200));
             }
         }
@@ -3754,9 +3754,9 @@ async function callSpecificToken(tokenId, tokenNum, patientName, doctor, trigger
     if (!success) {
         console.error("Call token failed:", lastError);
         const friendlyMsg = lastError?.name === "AbortError"
-            ? "Server request timed out. Please try again."
+            ? "Request timed out. Please try again."
             : (lastError?.message === "Failed to fetch"
-                ? "Unable to connect to server. Please check your connection or retry."
+                ? "Please check your internet connection and try again."
                 : (lastError?.message || "Failed to call token."));
         if (msg) {
             msg.style.color = "#f87171";
@@ -3869,7 +3869,7 @@ async function repeatCallCurrentPatient() {
         } catch (e) {
             lastError = e;
             if (attempt === 1) {
-                if (msg) msg.textContent = "Connecting to server...";
+                if (msg) msg.textContent = "Retrying request...";
                 await new Promise(r => setTimeout(r, 1200));
             }
         }
@@ -3878,9 +3878,9 @@ async function repeatCallCurrentPatient() {
     if (!success) {
         console.warn("Repeat call server sync notice:", lastError);
         const friendlyMsg = lastError?.name === "AbortError"
-            ? "Server response timed out. The repeat call has been announced locally."
+            ? "Sync timed out. The repeat call has been announced locally."
             : (lastError?.message === "Failed to fetch"
-                ? "Server connection offline/slow. Repeat announcement broadcasted locally."
+                ? "Connection offline or slow. Repeat announcement played locally."
                 : (lastError?.message || "Repeat call announced locally."));
         if (msg) {
             msg.style.color = "#fef08a";
@@ -3953,7 +3953,7 @@ async function completeCurrentToken() {
         } catch (e) {
             lastError = e;
             if (attempt === 1) {
-                if (msg) msg.textContent = "Connecting to server...";
+                if (msg) msg.textContent = "Retrying request...";
                 await new Promise(r => setTimeout(r, 1200));
             }
         }
@@ -3962,9 +3962,9 @@ async function completeCurrentToken() {
     if (!success) {
         console.error("Complete consultation error:", lastError);
         const friendlyMsg = lastError?.name === "AbortError"
-            ? "Server request timed out. Please try again."
+            ? "Request timed out. Please try again."
             : (lastError?.message === "Failed to fetch"
-                ? "Unable to connect to server. Please check your connection or retry."
+                ? "Please check your internet connection and try again."
                 : (lastError?.message || "Failed to complete consultation."));
         if (msg) {
             msg.style.color = "#f87171";
@@ -4714,7 +4714,7 @@ async function handleDashboardWalkInSubmit(event) {
         const tokenObj = data.token || {};
         const assignedTokenNumber = tokenObj.token_number;
         if (assignedTokenNumber === undefined || assignedTokenNumber === null) {
-            throw new Error("Server did not return an assigned token number.");
+            throw new Error("Unable to create token right now. Please try again.");
         }
 
         lastRegisteredWalkInToken = tokenObj;

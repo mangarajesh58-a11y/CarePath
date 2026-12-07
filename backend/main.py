@@ -6583,10 +6583,28 @@ async def register_hospital(
             detail="Hospital registration certificate is required",
         )
 
-    content_type = (
+    raw_content_type = (
         license_certificate.content_type
         or ""
-    ).lower()
+    ).split(";")[0].strip().lower()
+
+    original_name = (
+        license_certificate.filename
+        or "certificate"
+    )
+    extension = os.path.splitext(original_name)[1].lower()
+    ext_to_cert_mime = {
+        ".pdf": "application/pdf",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+    }
+    if raw_content_type in {"image/jpg", "image/pjpeg"}:
+        content_type = "image/jpeg"
+    elif raw_content_type in {"", "application/octet-stream", "binary/octet-stream"} and extension in ext_to_cert_mime:
+        content_type = ext_to_cert_mime[extension]
+    else:
+        content_type = raw_content_type
 
     if content_type not in ALLOWED_CERTIFICATE_TYPES:
 
@@ -6730,7 +6748,12 @@ async def register_hospital(
             photo_data = await hospital_photo.read()
             if photo_data and len(photo_data) <= MAX_HOSPITAL_PHOTO_SIZE:
                 photo_base64_str = base64.b64encode(photo_data).decode("utf-8")
-                photo_ct = (hospital_photo.content_type or "").lower()
+                photo_ct = (hospital_photo.content_type or "").split(";")[0].strip().lower()
+                photo_name_ext = os.path.splitext(hospital_photo.filename or "")[1].lower()
+                if photo_ct in {"image/jpg", "image/pjpeg"}:
+                    photo_ct = "image/jpeg"
+                elif photo_ct in {"", "application/octet-stream", "binary/octet-stream"}:
+                    photo_ct = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}.get(photo_name_ext, "image/jpeg")
                 photo_ext = ALLOWED_HOSPITAL_PHOTO_TYPES.get(photo_ct, ".jpg")
                 photo_filename = f"hospital_pending_{uuid.uuid4().hex}{photo_ext}"
                 try:
