@@ -11,6 +11,76 @@
 
   var NAV_ID = "qarovia-patient-bottom-nav";
   var STYLE_ID = "qarovia-shared-bottom-nav-styles";
+  var WEB_HIDE_STYLE_ID = "qarovia-web-no-bottom-nav-styles";
+  var WEB_HIDE_CLASS = "qarovia-web-no-bottom-nav";
+
+  function isNativeMobileApp() {
+    try {
+      var cap = window.Capacitor;
+      if (cap) {
+        if (typeof cap.isNativePlatform === "function") {
+          return !!cap.isNativePlatform();
+        }
+        if (typeof cap.getPlatform === "function") {
+          var platform = cap.getPlatform();
+          return platform === "android" || platform === "ios";
+        }
+        if (cap.isNative === true) {
+          return true;
+        }
+      }
+      if (window.androidBridge && typeof window.androidBridge.postMessage === "function") {
+        return true;
+      }
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.bridge) {
+        return true;
+      }
+      if (window.location && window.location.protocol === "capacitor:") {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function injectWebHideStyles() {
+    if (document.getElementById(WEB_HIDE_STYLE_ID)) return;
+    var style = document.createElement("style");
+    style.id = WEB_HIDE_STYLE_ID;
+    style.textContent =
+      "html." + WEB_HIDE_CLASS + "," +
+      "html." + WEB_HIDE_CLASS + " body {" +
+      "  padding-bottom: env(safe-area-inset-bottom, 0px) !important;" +
+      "}" +
+      "html." + WEB_HIDE_CLASS + " nav.mobile-bottom-dock," +
+      "html." + WEB_HIDE_CLASS + " #" + NAV_ID + " {" +
+      "  display: none !important;" +
+      "}";
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function removeBottomNavFromWebsite() {
+    injectWebHideStyles();
+    if (document.documentElement) {
+      document.documentElement.classList.add(WEB_HIDE_CLASS);
+    }
+    if (document.body) {
+      document.body.classList.remove("qarovia-has-bottom-nav");
+    }
+    var sharedStyle = document.getElementById(STYLE_ID);
+    if (sharedStyle && sharedStyle.parentNode) {
+      sharedStyle.parentNode.removeChild(sharedStyle);
+    }
+    var sharedNav = document.getElementById(NAV_ID);
+    if (sharedNav && sharedNav.parentNode) {
+      sharedNav.parentNode.removeChild(sharedNav);
+    }
+    var existingDocks = document.querySelectorAll("nav.mobile-bottom-dock");
+    for (var i = 0; i < existingDocks.length; i++) {
+      if (existingDocks[i].parentNode) {
+        existingDocks[i].parentNode.removeChild(existingDocks[i]);
+      }
+    }
+  }
 
   var ICONS = {
     hospital:
@@ -218,6 +288,19 @@
   }
 
   function mountSharedBottomNav() {
+    if (!isNativeMobileApp()) {
+      removeBottomNavFromWebsite();
+      return;
+    }
+
+    if (document.documentElement) {
+      document.documentElement.classList.remove(WEB_HIDE_CLASS);
+    }
+    var webHideStyle = document.getElementById(WEB_HIDE_STYLE_ID);
+    if (webHideStyle && webHideStyle.parentNode) {
+      webHideStyle.parentNode.removeChild(webHideStyle);
+    }
+
     if (!document.body) return;
     injectStyles();
     document.body.classList.add("qarovia-has-bottom-nav");
@@ -238,6 +321,10 @@
     } else {
       updateActiveState();
     }
+  }
+
+  if (!isNativeMobileApp()) {
+    removeBottomNavFromWebsite();
   }
 
   if (document.readyState === "loading") {
