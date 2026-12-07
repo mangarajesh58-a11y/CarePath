@@ -1713,9 +1713,12 @@ tbody tr:hover td {
 }
 
 .kebab-icon {
-    font-size: 15px;
     width: 20px;
-    text-align: center;
+    height: 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
 }
 
 .kebab-divider {
@@ -1836,7 +1839,11 @@ tbody tr:hover td {
 }
 
 .nav-icon {
-    font-size: 20px;
+    width: 20px;
+    height: 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     margin-bottom: 3px;
     transition: transform 0.2s;
 }

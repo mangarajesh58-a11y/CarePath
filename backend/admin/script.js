@@ -733,7 +733,7 @@ async function loadDashboardHospitals() {
 
         const noticeSelect = document.getElementById("directNoticeTargetHospital");
         if (noticeSelect && hospitals.length > 0) {
-            let opts = '<option value="all">📢 All Registered Hospitals (Platform-wide)</option>';
+            let opts = '<option value="all">All Registered Hospitals (Platform-wide)</option>';
             hospitals.forEach(h => {
                 opts += `<option value="${h.id}">${escapeHtml(h.name || "Hospital")} (${escapeHtml(h.city || "OPD")})</option>`;
             });

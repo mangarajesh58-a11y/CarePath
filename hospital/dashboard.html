@@ -1660,7 +1660,7 @@
         <div class="hero-cockpit-bar">
             <div class="cockpit-pill">
                 <select id="callingDoctorFilter" class="cockpit-select" onchange="onCallingDoctorFilterChange(this.value)" title="Filter Token Queue by Doctor / Room">
-                    <option value="">👨‍⚕️ All Doctors / All OPD Rooms</option>
+                    <option value="">All Doctors / All OPD Rooms</option>
                 </select>
             </div>
         </div>
@@ -3126,7 +3126,7 @@ function updateCallingDoctorDropdown() {
     const sel = document.getElementById("callingDoctorFilter");
     if (!sel) return;
     const currentVal = selectedCallingDoctor || sel.value;
-    sel.innerHTML = `<option value="">👨‍⚕️ All Doctors / All OPD Rooms</option>`;
+    sel.innerHTML = `<option value="">All Doctors / All OPD Rooms</option>`;
     (allHospitalDoctors || []).forEach(doc => {
         const opt = document.createElement("option");
         opt.value = doc.name;

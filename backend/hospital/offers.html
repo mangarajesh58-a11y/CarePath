@@ -90,6 +90,9 @@
             font-weight: 700;
             font-size: 13px;
             cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
         }
         .tab-pill.active {
             background: #2563eb;
@@ -161,9 +164,9 @@
     <div class="kpi-row" id="hospKpiRow"></div>
 
     <div class="tabs">
-        <button type="button" class="tab-pill active" data-t="campaigns" onclick="switchHospTab('campaigns')">📋 My Campaigns</button>
-        <button type="button" class="tab-pill" data-t="create" onclick="switchHospTab('create')">➕ Create Campaign Request</button>
-        <button type="button" class="tab-pill" data-t="redemptions" onclick="switchHospTab('redemptions')">💰 Redemptions &amp; Settlement</button>
+        <button type="button" class="tab-pill active" data-t="campaigns" onclick="switchHospTab('campaigns')"><svg class="lucide lucide-clipboard-list q-menu-lucide" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg><span>My Campaigns</span></button>
+        <button type="button" class="tab-pill" data-t="create" onclick="switchHospTab('create')"><svg class="lucide lucide-plus q-menu-lucide" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Create Campaign Request</span></button>
+        <button type="button" class="tab-pill" data-t="redemptions" onclick="switchHospTab('redemptions')"><svg class="lucide lucide-wallet q-menu-lucide" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg><span>Redemptions &amp; Settlement</span></button>
     </div>
 
     <!-- CAMPAIGNS LIST -->

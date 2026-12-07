@@ -550,7 +550,7 @@
         </div>
         <div class="step-pill active">
             <span class="step-num">04</span>
-            <span class="step-title">Token & Payout</span>
+            <span class="step-title">Bank &amp; Payout</span>
         </div>
         <div class="step-pill active">
             <span class="step-num">05</span>
@@ -820,34 +820,16 @@
                 </div>
             </div>
 
-            <!-- SECTION 4: TOKEN & PAYOUTS -->
+            <!-- SECTION 4: PAYOUTS -->
             <div class="section-header">
                 <div class="section-icon si-payout">💳</div>
                 <div>
-                    <h3>OPD Token Fee &amp; Payout Settlement</h3>
-                    <p>Configure patient token pricing and automated bank settlements</p>
+                    <h3>Bank &amp; Payout Settlement</h3>
+                    <p>Configure automated bank and UPI settlements (optional during registration)</p>
                 </div>
             </div>
 
             <div class="form-grid">
-                <div class="form-group form-full">
-                    <label for="token_fee">
-                        <span>Standard OPD Token Fee (₹)</span>
-                        <span class="required">*</span>
-                    </label>
-                    <input
-                        type="number"
-                        id="token_fee"
-                        name="token_fee"
-                        min="0"
-                        step="1"
-                        value="50"
-                        placeholder="e.g. 50"
-                        required
-                    >
-                    <div class="field-error" id="err_token_fee"></div>
-                    <span class="hint">Patient booking charge per token (can be adjusted per doctor later).</span>
-                </div>
 
                 <div class="form-group">
                     <label for="account_name">
@@ -1117,11 +1099,11 @@ function clearAllFieldErrors() {
     [
         "name", "email", "phone", "city", "address",
         "hospital_photo", "registration_number", "issuing_authority",
-        "license_certificate", "token_fee", "ifsc", "password", "confirm_password"
+        "license_certificate", "ifsc", "password", "confirm_password"
     ].forEach(clearFieldError);
 }
 
-["name", "email", "phone", "city", "address", "registration_number", "issuing_authority", "token_fee", "ifsc", "password", "confirm_password"].forEach((fid) => {
+["name", "email", "phone", "city", "address", "registration_number", "issuing_authority", "ifsc", "password", "confirm_password"].forEach((fid) => {
     const el = document.getElementById(fid);
     if (el) {
         el.addEventListener("input", () => clearFieldError(fid));
@@ -1417,8 +1399,6 @@ function validateAndBuildRegistrationFormData() {
     const address = getValue("address");
     const regNo = getValue("registration_number");
     const authority = getValue("issuing_authority");
-    const tokenFeeRaw = getValue("token_fee");
-    const tokenFee = tokenFeeRaw === "" ? NaN : Number(tokenFeeRaw);
     const ifscCode = getValue("ifsc").toUpperCase();
     const password = document.getElementById("password").value;
     const confirmPassword = document.getElementById("confirm_password").value;
@@ -1480,10 +1460,6 @@ function validateAndBuildRegistrationFormData() {
         }
     }
 
-    if (tokenFeeRaw === "" || !Number.isFinite(tokenFee) || tokenFee < 0) {
-        addErr("token_fee", "OPD Token Fee", "Please enter a valid OPD token fee (0 or higher).");
-    }
-
     if (ifscCode && (ifscCode.length !== 11 || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscCode))) {
         addErr("ifsc", "IFSC Code", "IFSC must be 11 characters (e.g. SBIN0001234).");
     }
@@ -1531,7 +1507,6 @@ function validateAndBuildRegistrationFormData() {
     data.append("registration_number", regNo);
     data.append("issuing_authority", authority);
     data.append("password", password);
-    data.append("token_fee", String(Math.round(tokenFee)));
 
     const expiryDate = document.getElementById("license_expiry_date")?.value || "";
     if (expiryDate) {
