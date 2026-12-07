@@ -278,7 +278,7 @@
 
             <div style="display:flex;gap:8px;margin-bottom:14px;background:#f1f5f9;padding:4px;border-radius:10px;">
                 <button type="button" id="modeOwnerBtn" onclick="setHospLoginMode('owner')" style="flex:1;padding:8px;border:none;border-radius:8px;font-weight:700;font-size:13px;background:#2563eb;color:#fff;cursor:pointer;">Hospital Owner</button>
-                <button type="button" id="modeStaffBtn" onclick="setHospLoginMode('staff')" style="flex:1;padding:8px;border:none;border-radius:8px;font-weight:700;font-size:13px;background:transparent;color:#475569;cursor:pointer;">Hospital Staff</button>
+                <button type="button" id="modeStaffBtn" onclick="setHospLoginMode('staff')" style="flex:1;padding:8px;border:none;border-radius:8px;font-weight:700;font-size:13px;background:transparent;color:#475569;cursor:pointer;">Manager / Staff</button>
             </div>
             <div class="form-group">
                 <label for="email" id="hospEmailLabel">
@@ -487,7 +487,12 @@
                 sb.style.background = hospLoginMode === "staff" ? "#2563eb" : "transparent";
                 sb.style.color = hospLoginMode === "staff" ? "#fff" : "#475569";
             }
-            if (lbl) lbl.textContent = hospLoginMode === "staff" ? "Staff Email Address" : "Hospital Email";
+            const emailInp = document.getElementById("email");
+            if (lbl) lbl.textContent = hospLoginMode === "staff" ? "Manager / Staff Email or Username" : "Hospital Email";
+            if (emailInp) {
+                emailInp.type = hospLoginMode === "staff" ? "text" : "email";
+                emailInp.placeholder = hospLoginMode === "staff" ? "Enter work email or username" : "Enter registered email";
+            }
             if (gDiv) gDiv.style.display = hospLoginMode === "staff" ? "none" : "";
             if (gBtn) gBtn.style.display = hospLoginMode === "staff" ? "none" : "";
             if (regBlk) regBlk.style.display = hospLoginMode === "staff" ? "none" : "";
@@ -576,12 +581,23 @@
                         "hospitalToken",
                         data.access_token
                     );
-                    const resolvedAccountRole = data.account_role || (data.staff ? "hospital_staff" : "hospital_owner");
+                    const resolvedAccountRole = data.account_role || (data.staff ? (data.staff.role === "branch_manager" ? "branch_manager" : "hospital_staff") : "hospital_owner");
                     localStorage.setItem("hospitalAccountRole", resolvedAccountRole);
+                    if (Array.isArray(data.branches)) {
+                        localStorage.setItem("hospitalBranches", JSON.stringify(data.branches));
+                    } else if (data.branch) {
+                        localStorage.setItem("hospitalBranches", JSON.stringify([data.branch]));
+                    }
+                    if (data.organization_id || (data.hospital && data.hospital.organization_id)) {
+                        localStorage.setItem("hospitalOrganizationId", String(data.organization_id || data.hospital.organization_id));
+                    }
                     if (data.staff) {
                         localStorage.setItem("hospitalStaffInfo", JSON.stringify(data.staff));
+                        const staffBid = data.branch_id || (data.staff && data.staff.branch_id) || (data.branch && data.branch.id);
+                        if (staffBid) localStorage.setItem("hospitalActiveBranchId", String(staffBid));
                     } else {
                         localStorage.removeItem("hospitalStaffInfo");
+                        localStorage.removeItem("hospitalActiveBranchId");
                     }
                     if (data.refresh_token) {
                         localStorage.setItem(

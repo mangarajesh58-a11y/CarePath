@@ -41,6 +41,7 @@ from models import (
     SupportTicket,
     SupportMessage,
     HospitalBranch,
+    HospitalOrganization,
     HospitalStaff,
     HospitalSetting,
     HospitalAnnouncement,
@@ -48,10 +49,12 @@ from models import (
     AdminSystemPreference,
     HospitalAdvertisement,
 )
+from migrate_multi_branch import ensure_hospital_org_and_primary_branch
 
 ZERO = Decimal("0.00")
 TWOPLACES = Decimal("0.01")
 HOSPITAL_STAFF_ROLE_DEFAULTS = {
+    "branch_manager": ["queue", "patients", "support", "doctors", "schedules", "branch_ops", "reports"],
     "hospital_staff": ["queue", "patients", "support"],
     "manager": ["queue", "patients", "support"],
     "receptionist": ["queue", "patients", "support"],
@@ -60,6 +63,7 @@ HOSPITAL_STAFF_ROLE_DEFAULTS = {
     "support_staff": ["patients", "support", "queue"],
 }
 HOSPITAL_STAFF_ALLOWED_PERMS = {"queue", "patients", "support"}
+BRANCH_MANAGER_ALLOWED_PERMS = {"queue", "patients", "support", "doctors", "schedules", "branch_ops", "reports"}
 ADMIN_ROLE_DEFAULTS = {
     "superadmin": ["*"],
     "ops_admin": ["hospitals", "patients", "operations", "offers", "support"],
@@ -80,16 +84,98 @@ def _clean(val: Optional[str], limit: int = 500) -> str:
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(val)).strip()[:limit]
 
 
+def get_hospital_account_role(current_user: dict) -> str:
+    if not current_user or current_user.get("role") != "hospital":
+        return current_user.get("role", "") if current_user else ""
+    if current_user.get("staff_id") is None:
+        return "hospital_owner"
+    explicit = str(current_user.get("account_role") or "").strip().lower()
+    if explicit in ("hospital_owner", "branch_manager", "hospital_staff"):
+        return explicit
+    if str(current_user.get("staff_role") or "").strip().lower() == "branch_manager":
+        return "branch_manager"
+    return "hospital_staff"
+
+
 def has_hospital_perm(current_user: dict, perm: str) -> bool:
     if current_user.get("role") != "hospital":
         return False
-    if not current_user.get("staff_id"):
+    acc_role = get_hospital_account_role(current_user)
+    if acc_role == "hospital_owner":
         return True
-    # Strict Hospital Staff restriction: staff never gain owner-only permissions
+    if acc_role == "branch_manager":
+        if perm == "finance":
+            return bool(current_user.get("can_view_finance"))
+        if perm == "staff":
+            return bool(current_user.get("can_manage_staff"))
+        if perm not in BRANCH_MANAGER_ALLOWED_PERMS:
+            return False
+        perms = [p for p in (current_user.get("permissions") or []) if p in BRANCH_MANAGER_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["branch_manager"])
+        return perm in perms
+    # Strict Hospital Staff restriction: staff never gain owner/manager-only permissions
     if perm not in HOSPITAL_STAFF_ALLOWED_PERMS:
         return False
     perms = [p for p in (current_user.get("permissions") or []) if p in HOSPITAL_STAFF_ALLOWED_PERMS]
     return perm in perms
+
+
+def _resolve_branch_scope_uc(
+    db: Session,
+    current_user: dict,
+    requested_branch_id: Optional[int] = None,
+) -> Optional[int]:
+    hid = int(current_user["user_id"])
+    acc_role = get_hospital_account_role(current_user)
+    if acc_role == "hospital_owner":
+        if requested_branch_id is None:
+            return None
+        br = db.query(HospitalBranch).filter(
+            HospitalBranch.id == int(requested_branch_id),
+            HospitalBranch.is_active == True,
+        ).first()
+        if not br:
+            raise HTTPException(status_code=404, detail="Hospital branch not found.")
+        if int(br.hospital_id) != hid:
+            raise HTTPException(status_code=403, detail="Unauthorized to access another hospital's branch.")
+        return int(br.id)
+
+    assigned_bid = current_user.get("branch_id")
+    if assigned_bid is None:
+        prim = db.query(HospitalBranch).filter(
+            HospitalBranch.hospital_id == hid,
+            HospitalBranch.is_active == True,
+        ).order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).first()
+        if prim:
+            assigned_bid = prim.id
+    if requested_branch_id is not None and assigned_bid is not None and int(requested_branch_id) != int(assigned_bid):
+        raise HTTPException(status_code=403, detail="You cannot access another branch's data.")
+    return int(assigned_bid) if assigned_bid is not None else None
+
+
+def _uc_branch_to_dict(b: HospitalBranch) -> dict:
+    return {
+        "id": b.id,
+        "hospital_id": b.hospital_id,
+        "organization_id": getattr(b, "organization_id", None),
+        "branch_code": getattr(b, "branch_code", None) or f"BR-{b.hospital_id}-{b.id:02d}",
+        "branch_name": b.branch_name,
+        "city": b.city,
+        "address": b.address,
+        "phone": b.phone,
+        "email": b.email,
+        "opening_time": b.opening_time or "09:00",
+        "closing_time": b.closing_time or "21:00",
+        "break_start_time": getattr(b, "break_start_time", None) or "13:00",
+        "break_end_time": getattr(b, "break_end_time", None) or "14:00",
+        "daily_token_limit": getattr(b, "daily_token_limit", None) or 100,
+        "ambulance_phone": getattr(b, "ambulance_phone", None),
+        "latitude": b.latitude,
+        "longitude": b.longitude,
+        "opd_rooms": json.loads(b.opd_rooms_json or "[]") if getattr(b, "opd_rooms_json", None) else [],
+        "facilities": json.loads(b.facilities_json or "[]") if getattr(b, "facilities_json", None) else [],
+        "is_primary": bool(b.is_primary),
+        "is_active": bool(getattr(b, "is_active", True)),
+    }
 
 
 def check_hospital_owner(
@@ -143,7 +229,7 @@ def get_or_create_hospital_settings(db: Session, hospital_id: int) -> HospitalSe
 
 
 class StaffLoginRequest(BaseModel):
-    email: str
+    email: str  # accepts email or username
     password: str
 
 
@@ -155,6 +241,10 @@ class HospitalBranchRequest(BaseModel):
     email: Optional[str] = None
     opening_time: Optional[str] = "09:00"
     closing_time: Optional[str] = "21:00"
+    break_start_time: Optional[str] = "13:00"
+    break_end_time: Optional[str] = "14:00"
+    daily_token_limit: Optional[int] = 100
+    ambulance_phone: Optional[str] = None
     latitude: Optional[str] = None
     longitude: Optional[str] = None
     opd_rooms: Optional[List[str]] = None
@@ -162,23 +252,50 @@ class HospitalBranchRequest(BaseModel):
     is_primary: bool = False
 
 
+class HospitalBranchUpdateRequest(BaseModel):
+    branch_name: Optional[str] = None
+    city: Optional[str] = None
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    opening_time: Optional[str] = None
+    closing_time: Optional[str] = None
+    break_start_time: Optional[str] = None
+    break_end_time: Optional[str] = None
+    daily_token_limit: Optional[int] = None
+    ambulance_phone: Optional[str] = None
+    latitude: Optional[str] = None
+    longitude: Optional[str] = None
+    opd_rooms: Optional[List[str]] = None
+    facilities: Optional[List[str]] = None
+    is_primary: Optional[bool] = None
+
+
 class HospitalStaffCreateRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=150)
     email: str = Field(..., min_length=5, max_length=200)
+    username: Optional[str] = Field(None, min_length=3, max_length=80)
     phone: Optional[str] = None
     password: str = Field(..., min_length=8, max_length=128)
     confirm_password: Optional[str] = Field(None, min_length=8, max_length=128)
     role: str = "hospital_staff"
     permissions: Optional[List[str]] = None
     branch_id: Optional[int] = None
+    can_manage_staff: Optional[bool] = False
+    can_view_branch_reports: Optional[bool] = True
+    can_view_finance: Optional[bool] = False
 
 
 class HospitalStaffUpdateRequest(BaseModel):
     full_name: Optional[str] = None
+    username: Optional[str] = None
     phone: Optional[str] = None
     role: Optional[str] = None
     permissions: Optional[List[str]] = None
     branch_id: Optional[int] = None
+    can_manage_staff: Optional[bool] = None
+    can_view_branch_reports: Optional[bool] = None
+    can_view_finance: Optional[bool] = None
     is_active: Optional[bool] = None
 
 
@@ -288,10 +405,19 @@ def build_unified_centers_router(
         db: Session = Depends(get_db),
     ):
         check_login_rate_limit(request)
-        email_clean = data.email.strip().lower()
-        staff = db.query(HospitalStaff).filter(func.lower(HospitalStaff.email) == email_clean).first()
+        identifier = data.email.strip().lower()
+        staff = (
+            db.query(HospitalStaff)
+            .filter(
+                or_(
+                    func.lower(HospitalStaff.email) == identifier,
+                    func.lower(func.coalesce(HospitalStaff.username, "")) == identifier,
+                )
+            )
+            .first()
+        )
         if not staff or not verify_password(data.password, staff.password_hash or ""):
-            raise HTTPException(status_code=401, detail="Invalid hospital staff email or password.")
+            raise HTTPException(status_code=401, detail="Invalid email/username or password.")
         if not staff.is_active:
             raise HTTPException(status_code=403, detail="Staff account is deactivated. Contact hospital administrator.")
 
@@ -299,14 +425,43 @@ def build_unified_centers_router(
         if not hosp or getattr(hosp, "is_deleted", False) or getattr(hosp, "account_status", "ACTIVE") in ("SUSPENDED", "DEACTIVATED"):
             raise HTTPException(status_code=403, detail="Parent hospital account is inactive or suspended.")
 
+        org, primary_branch = ensure_hospital_org_and_primary_branch(db, hosp)
+        assigned_branch = None
+        if staff.branch_id is not None:
+            assigned_branch = db.query(HospitalBranch).filter(
+                HospitalBranch.id == staff.branch_id,
+                HospitalBranch.hospital_id == hosp.id,
+            ).first()
+            if not assigned_branch or not getattr(assigned_branch, "is_active", True):
+                raise HTTPException(status_code=403, detail="Assigned hospital branch is inactive or unavailable.")
+        else:
+            assigned_branch = primary_branch
+            staff.branch_id = primary_branch.id
+
+        if getattr(staff, "organization_id", None) is None:
+            staff.organization_id = org.id
+        if getattr(staff, "user_id", None) is None:
+            staff.user_id = staff.id
+
+        acc_role = "branch_manager" if str(staff.role or "").strip().lower() == "branch_manager" else "hospital_staff"
         raw_perms = json.loads(staff.permissions_json or "[]")
-        perms = [p for p in raw_perms if p in HOSPITAL_STAFF_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["hospital_staff"])
+        if acc_role == "branch_manager":
+            perms = [p for p in raw_perms if p in BRANCH_MANAGER_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["branch_manager"])
+        else:
+            perms = [p for p in raw_perms if p in HOSPITAL_STAFF_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["hospital_staff"])
+
+        can_fin = bool(getattr(staff, "can_view_finance", False)) and acc_role == "branch_manager"
+        can_mgr_staff = bool(getattr(staff, "can_manage_staff", False)) and acc_role == "branch_manager"
         extra = {
             "staff_id": staff.id,
-            "staff_role": staff.role or "hospital_staff",
+            "staff_role": staff.role or acc_role,
             "staff_name": staff.full_name,
             "permissions": perms,
-            "account_role": "hospital_staff",
+            "account_role": acc_role,
+            "organization_id": org.id,
+            "branch_id": assigned_branch.id if assigned_branch else None,
+            "can_manage_staff": can_mgr_staff,
+            "can_view_finance": can_fin,
         }
         access_token, refresh_token, _ = create_user_session(
             db=db, user_id=hosp.id, role="hospital", request=request, extra_claims=extra
@@ -314,26 +469,40 @@ def build_unified_centers_router(
         staff.last_login_at = datetime.utcnow()
         db.commit()
 
+        br_dict = _uc_branch_to_dict(assigned_branch) if assigned_branch else None
         return {
             "success": True,
             "access_token": access_token,
             "refresh_token": refresh_token,
             "token_type": "bearer",
-            "account_role": "hospital_staff",
+            "account_role": acc_role,
+            "user_id": getattr(staff, "user_id", None) or staff.id,
+            "organization_id": org.id,
+            "branch_id": assigned_branch.id if assigned_branch else None,
+            "branch": br_dict,
+            "branches": [br_dict] if br_dict else [],
             "staff": {
                 "id": staff.id,
+                "user_id": getattr(staff, "user_id", None) or staff.id,
                 "full_name": staff.full_name,
+                "username": getattr(staff, "username", None),
                 "email": staff.email,
-                "role": staff.role or "hospital_staff",
-                "account_role": "hospital_staff",
+                "role": staff.role or acc_role,
+                "account_role": acc_role,
                 "permissions": perms,
-                "branch_id": staff.branch_id,
+                "organization_id": org.id,
+                "branch_id": assigned_branch.id if assigned_branch else None,
+                "branch_name": assigned_branch.branch_name if assigned_branch else None,
+                "can_manage_staff": can_mgr_staff,
+                "can_view_branch_reports": bool(getattr(staff, "can_view_branch_reports", True)) and acc_role == "branch_manager",
+                "can_view_finance": can_fin,
             },
-            "hospital": hospital_to_dict(hosp, include_finance=False),
+            "hospital": hospital_to_dict(hosp, include_finance=can_fin),
         }
 
     @router.get("/hospital/center/summary", tags=["Hospital Management Center"])
     def hospital_center_summary(
+        branch_id: Optional[int] = Query(default=None),
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
@@ -346,31 +515,60 @@ def build_unified_centers_router(
     )
         if not hosp:
             raise HTTPException(status_code=404, detail="Hospital not found.")
+        org, primary_branch = ensure_hospital_org_and_primary_branch(db, hosp)
+        scoped_bid = _resolve_branch_scope_uc(db, current_user, branch_id)
         settings = get_or_create_hospital_settings(db, hid)
 
-        branches_cnt = db.query(func.count(HospitalBranch.id)).filter(HospitalBranch.hospital_id == hid, HospitalBranch.is_active == True).scalar() or 0
-        staff_cnt = db.query(func.count(HospitalStaff.id)).filter(HospitalStaff.hospital_id == hid, HospitalStaff.is_active == True).scalar() or 0
-        doctors_cnt = db.query(func.count(Doctor.id)).filter(Doctor.hospital_id == hid).scalar() or 0
-        tokens_cnt = db.query(func.count(Token.id)).filter(Token.hospital_id == hid).scalar() or 0
+        branches_q = db.query(HospitalBranch).filter(HospitalBranch.hospital_id == hid, HospitalBranch.is_active == True)
+        staff_q = db.query(HospitalStaff).filter(HospitalStaff.hospital_id == hid, HospitalStaff.is_active == True)
+        docs_q = db.query(Doctor).filter(Doctor.hospital_id == hid)
+        tokens_q = db.query(Token).filter(Token.hospital_id == hid)
+        if scoped_bid is not None:
+            branches_q = branches_q.filter(HospitalBranch.id == scoped_bid)
+            staff_q = staff_q.filter(HospitalStaff.branch_id == scoped_bid)
+            docs_q = docs_q.filter(Doctor.branch_id == scoped_bid)
+            tokens_q = tokens_q.filter(Token.branch_id == scoped_bid)
+
+        branches_cnt = branches_q.count()
+        staff_cnt = staff_q.count()
+        doctors_cnt = docs_q.count()
+        tokens_cnt = tokens_q.count()
         open_tickets = db.query(func.count(SupportTicket.id)).filter(
             SupportTicket.requester_role == "hospital",
             SupportTicket.hospital_id == hid,
             SupportTicket.status.in_(["OPEN", "IN_PROGRESS", "REOPENED"]),
         ).scalar() or 0
 
+        acc_role = get_hospital_account_role(current_user)
         can_finance = has_hospital_perm(current_user, "finance")
         is_staff = bool(current_user.get("staff_id"))
-        staff_perms = [p for p in (current_user.get("permissions") or []) if p in HOSPITAL_STAFF_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["hospital_staff"])
+        if acc_role == "branch_manager":
+            actor_perms = [p for p in (current_user.get("permissions") or []) if p in BRANCH_MANAGER_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["branch_manager"])
+        elif is_staff:
+            actor_perms = [p for p in (current_user.get("permissions") or []) if p in HOSPITAL_STAFF_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["hospital_staff"])
+        else:
+            actor_perms = ["*"]
+
+        active_br = db.query(HospitalBranch).filter(HospitalBranch.id == (scoped_bid or primary_branch.id)).first()
         return {
             "success": True,
-            "account_role": "hospital_staff" if is_staff else "hospital_owner",
+            "account_role": acc_role,
+            "organization_id": org.id,
+            "branch_id": scoped_bid,
+            "active_branch": _uc_branch_to_dict(active_br) if active_br else None,
             "hospital": hospital_to_dict(hosp, include_finance=can_finance),
             "actor": {
                 "is_staff": is_staff,
-                "account_role": "hospital_staff" if is_staff else "hospital_owner",
+                "account_role": acc_role,
+                "user_id": current_user.get("actor_user_id") or hid,
+                "organization_id": org.id,
+                "branch_id": scoped_bid,
                 "staff_id": current_user.get("staff_id"),
                 "staff_role": current_user.get("staff_role") or "owner",
-                "permissions": staff_perms if is_staff else ["*"],
+                "can_manage_staff": bool(current_user.get("can_manage_staff", not is_staff)),
+                "can_view_branch_reports": bool(current_user.get("can_view_branch_reports", not is_staff)),
+                "can_view_finance": can_finance,
+                "permissions": actor_perms,
             },
             "settings": {
                 "opd_rooms": json.loads(settings.opd_rooms_json or "[]"),
@@ -399,12 +597,13 @@ def build_unified_centers_router(
     def hospital_expanded_profile_dashboard(
         activity_page: int = Query(default=1, ge=1),
         activity_page_size: int = Query(default=8, ge=1, le=25),
+        branch_id: Optional[int] = Query(default=None),
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
         """
-        Single-round-trip Expanded Profile Dashboard payload strictly scoped to authenticated hospital_id.
-        Enforces Staff RBAC (finance stats redacted unless actor is Owner or holds 'finance' permission).
+        Single-round-trip Expanded Profile Dashboard payload strictly scoped to authenticated hospital_id
+        and active branch scope (`branch_id` enforced on backend for branch_manager & hospital_staff).
         """
         hid = int(current_user["user_id"])
         hosp = (
@@ -415,6 +614,8 @@ def build_unified_centers_router(
     )
         if not hosp:
             raise HTTPException(status_code=404, detail="Hospital not found.")
+        org, primary_branch = ensure_hospital_org_and_primary_branch(db, hosp)
+        scoped_bid = _resolve_branch_scope_uc(db, current_user, branch_id)
 
         ist_now = datetime.utcnow() + timedelta(hours=5, minutes=30)
         ist_today = ist_now.date()
@@ -427,28 +628,33 @@ def build_unified_centers_router(
         opd_rooms_cfg = json.loads(settings.opd_rooms_json or "[]")
         facilities_cfg = json.loads(settings.facilities_json or "[]")
 
-        doctors = db.query(Doctor).filter(Doctor.hospital_id == hid).order_by(Doctor.id.asc()).all()
+        docs_q = db.query(Doctor).filter(Doctor.hospital_id == hid)
+        if scoped_bid is not None:
+            docs_q = docs_q.filter(Doctor.branch_id == scoped_bid)
+        doctors = docs_q.order_by(Doctor.id.asc()).all()
         depts = sorted({(d.department or "").strip() for d in doctors if (d.department or "").strip()})
         doc_rooms = {(d.room_number or "").strip() for d in doctors if (d.room_number or "").strip()}
         total_opd_rooms = max(len(opd_rooms_cfg), len(doc_rooms))
         doctors_on_duty = [d for d in doctors if bool(d.is_available)]
 
-        branches = (
+        branches_q = (
             db.query(HospitalBranch)
             .filter(HospitalBranch.hospital_id == hid, HospitalBranch.is_active == True)
-            .order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc())
-            .all()
         )
-        staff_rows = db.query(HospitalStaff).filter(HospitalStaff.hospital_id == hid).order_by(HospitalStaff.id.asc()).all()
+        if get_hospital_account_role(current_user) != "hospital_owner" and scoped_bid is not None:
+            branches_q = branches_q.filter(HospitalBranch.id == scoped_bid)
+        branches = branches_q.order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).all()
 
-        # Hospital tokens scoped strictly to hospital_id == hid
-        hosp_tokens = (
-            db.query(Token)
-            .filter(Token.hospital_id == hid)
-            .order_by(Token.appointment_date.desc(), Token.id.desc())
-            .limit(400)
-            .all()
-        )
+        staff_q = db.query(HospitalStaff).filter(HospitalStaff.hospital_id == hid)
+        if scoped_bid is not None:
+            staff_q = staff_q.filter(HospitalStaff.branch_id == scoped_bid)
+        staff_rows = staff_q.order_by(HospitalStaff.id.asc()).all()
+
+        # Hospital tokens scoped strictly to hospital_id == hid (+ branch_id when scoped)
+        tokens_q = db.query(Token).filter(Token.hospital_id == hid)
+        if scoped_bid is not None:
+            tokens_q = tokens_q.filter(Token.branch_id == scoped_bid)
+        hosp_tokens = tokens_q.order_by(Token.appointment_date.desc(), Token.id.desc()).limit(400).all()
         today_tokens = [t for t in hosp_tokens if t.appointment_date == ist_today]
         today_non_cancelled = [t for t in today_tokens if (t.status or "").lower() != "cancelled"]
         active_queue_tokens = [t for t in today_tokens if (t.status or "").lower() in ("waiting", "serving")]
@@ -631,19 +837,33 @@ def build_unified_centers_router(
         start_i = (safe_page - 1) * activity_page_size
         act_items = activities[start_i : start_i + activity_page_size]
 
+        acc_role = get_hospital_account_role(current_user)
         can_finance = has_hospital_perm(current_user, "finance")
         is_staff = bool(current_user.get("staff_id"))
-        staff_perms = [p for p in (current_user.get("permissions") or []) if p in HOSPITAL_STAFF_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["hospital_staff"])
+        if acc_role == "branch_manager":
+            actor_perms = [p for p in (current_user.get("permissions") or []) if p in BRANCH_MANAGER_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["branch_manager"])
+        elif is_staff:
+            actor_perms = [p for p in (current_user.get("permissions") or []) if p in HOSPITAL_STAFF_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["hospital_staff"])
+        else:
+            actor_perms = ["*"]
         return {
             "success": True,
-            "account_role": "hospital_staff" if is_staff else "hospital_owner",
+            "account_role": acc_role,
+            "organization_id": org.id,
+            "branch_id": scoped_bid,
             "hospital": hospital_to_dict(hosp, include_finance=can_finance),
             "actor": {
                 "is_staff": is_staff,
-                "account_role": "hospital_staff" if is_staff else "hospital_owner",
+                "account_role": acc_role,
+                "user_id": current_user.get("actor_user_id") or hid,
+                "organization_id": org.id,
+                "branch_id": scoped_bid,
                 "staff_id": current_user.get("staff_id"),
                 "staff_role": current_user.get("staff_role") or "owner",
-                "permissions": staff_perms if is_staff else ["*"],
+                "can_manage_staff": bool(current_user.get("can_manage_staff", not is_staff)),
+                "can_view_branch_reports": bool(current_user.get("can_view_branch_reports", not is_staff)),
+                "can_view_finance": can_finance,
+                "permissions": actor_perms,
             },
             "overview": {
                 "total_doctors": len(doctors),
@@ -793,24 +1013,56 @@ def build_unified_centers_router(
     # --- BRANCHES CRUD ---
     @router.get("/hospital/branches", tags=["Hospital Management Center"])
     def list_hospital_branches(
+        branch_id: Optional[int] = Query(default=None),
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
         hid = int(current_user["user_id"])
-        rows = db.query(HospitalBranch).filter(HospitalBranch.hospital_id == hid, HospitalBranch.is_active == True).order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).all()
+        hosp = db.query(Hospital).filter(Hospital.id == hid).first()
+        if not hosp:
+            raise HTTPException(status_code=404, detail="Hospital not found.")
+        org, _ = ensure_hospital_org_and_primary_branch(db, hosp)
+        scoped_bid = _resolve_branch_scope_uc(db, current_user, branch_id)
+        acc_role = get_hospital_account_role(current_user)
+
+        q = db.query(HospitalBranch).filter(HospitalBranch.hospital_id == hid, HospitalBranch.is_active == True)
+        if acc_role != "hospital_owner" and scoped_bid is not None:
+            q = q.filter(HospitalBranch.id == scoped_bid)
+        rows = q.order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).all()
+
+        doc_counts = dict(
+            db.query(Doctor.branch_id, func.count(Doctor.id))
+            .filter(Doctor.hospital_id == hid, Doctor.branch_id != None)
+            .group_by(Doctor.branch_id)
+            .all()
+        )
+        staff_counts = dict(
+            db.query(HospitalStaff.branch_id, func.count(HospitalStaff.id))
+            .filter(HospitalStaff.hospital_id == hid, HospitalStaff.is_active == True, HospitalStaff.branch_id != None)
+            .group_by(HospitalStaff.branch_id)
+            .all()
+        )
+        mgr_names = {}
+        for m in db.query(HospitalStaff).filter(
+            HospitalStaff.hospital_id == hid,
+            HospitalStaff.role == "branch_manager",
+            HospitalStaff.is_active == True,
+        ).all():
+            if m.branch_id:
+                mgr_names.setdefault(m.branch_id, []).append({"id": m.id, "full_name": m.full_name, "email": m.email})
+
+        result_branches = []
+        for b in rows:
+            bd = _uc_branch_to_dict(b)
+            bd["doctors_count"] = int(doc_counts.get(b.id, 0))
+            bd["staff_count"] = int(staff_counts.get(b.id, 0))
+            bd["managers"] = mgr_names.get(b.id, [])
+            result_branches.append(bd)
+
         return {
             "success": True,
-            "branches": [
-                {
-                    "id": b.id, "branch_name": b.branch_name, "city": b.city, "address": b.address,
-                    "phone": b.phone, "email": b.email, "opening_time": b.opening_time, "closing_time": b.closing_time,
-                    "latitude": b.latitude, "longitude": b.longitude,
-                    "opd_rooms": json.loads(b.opd_rooms_json or "[]"),
-                    "facilities": json.loads(b.facilities_json or "[]"),
-                    "is_primary": bool(b.is_primary),
-                }
-                for b in rows
-            ],
+            "organization_id": org.id,
+            "branches": result_branches,
         }
 
     @router.post("/hospital/branches", tags=["Hospital Management Center"])
@@ -819,19 +1071,30 @@ def build_unified_centers_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_owner(current_user, "Only Hospital Owner can manage hospital branches.")
+        check_hospital_owner(current_user, "Only Hospital Owner can add or remove hospital branches.")
         hid = int(current_user["user_id"])
+        hosp = db.query(Hospital).filter(Hospital.id == hid).first()
+        if not hosp:
+            raise HTTPException(status_code=404, detail="Hospital not found.")
+        org, _ = ensure_hospital_org_and_primary_branch(db, hosp)
         if data.is_primary:
             db.query(HospitalBranch).filter(HospitalBranch.hospital_id == hid).update({"is_primary": False})
+        existing_cnt = db.query(func.count(HospitalBranch.id)).filter(HospitalBranch.hospital_id == hid).scalar() or 0
         b = HospitalBranch(
             hospital_id=hid,
+            organization_id=org.id,
+            branch_code=f"BR-{hid}-{int(existing_cnt) + 1:02d}",
             branch_name=_clean(data.branch_name, 200),
             city=_clean(data.city, 120) or None,
             address=_clean(data.address, 500) or None,
             phone=_clean(data.phone, 40) or None,
             email=_clean(data.email, 200) or None,
-            opening_time=data.opening_time,
-            closing_time=data.closing_time,
+            opening_time=data.opening_time or "09:00",
+            closing_time=data.closing_time or "21:00",
+            break_start_time=getattr(data, "break_start_time", None) or "13:00",
+            break_end_time=getattr(data, "break_end_time", None) or "14:00",
+            daily_token_limit=getattr(data, "daily_token_limit", None) or 100,
+            ambulance_phone=_clean(getattr(data, "ambulance_phone", None), 40) or None,
             latitude=data.latitude,
             longitude=data.longitude,
             opd_rooms_json=json.dumps(data.opd_rooms or []),
@@ -841,7 +1104,64 @@ def build_unified_centers_router(
         db.add(b)
         db.commit()
         db.refresh(b)
-        return {"success": True, "branch": {"id": b.id, "branch_name": b.branch_name, "city": b.city}}
+        return {"success": True, "branch": _uc_branch_to_dict(b)}
+
+    @router.put("/hospital/branches/{branch_id}", tags=["Hospital Management Center"])
+    def update_hospital_branch(
+        branch_id: int,
+        data: HospitalBranchUpdateRequest,
+        db: Session = Depends(get_db),
+        current_user: dict = Depends(require_role("hospital")),
+    ):
+        acc_role = get_hospital_account_role(current_user)
+        if acc_role not in ("hospital_owner", "branch_manager"):
+            raise HTTPException(status_code=403, detail="Staff accounts cannot edit branch profiles.")
+        hid = int(current_user["user_id"])
+        b = db.query(HospitalBranch).filter(HospitalBranch.id == branch_id, HospitalBranch.is_active == True).first()
+        if not b:
+            raise HTTPException(status_code=404, detail="Branch not found.")
+        if int(b.hospital_id) != hid:
+            raise HTTPException(status_code=403, detail="Unauthorized to edit another hospital's branch.")
+        if acc_role == "branch_manager":
+            own_bid = _resolve_branch_scope_uc(db, current_user, branch_id)
+            if int(b.id) != int(own_bid):
+                raise HTTPException(status_code=403, detail="Branch managers can only edit their assigned branch.")
+        if data.branch_name is not None and _clean(data.branch_name, 200):
+            b.branch_name = _clean(data.branch_name, 200)
+        if data.city is not None:
+            b.city = _clean(data.city, 120) or None
+        if data.address is not None:
+            b.address = _clean(data.address, 500) or None
+        if data.phone is not None:
+            b.phone = _clean(data.phone, 40) or None
+        if data.email is not None:
+            b.email = _clean(data.email, 200) or None
+        if data.opening_time is not None:
+            b.opening_time = data.opening_time
+        if data.closing_time is not None:
+            b.closing_time = data.closing_time
+        if data.break_start_time is not None:
+            b.break_start_time = data.break_start_time
+        if data.break_end_time is not None:
+            b.break_end_time = data.break_end_time
+        if data.daily_token_limit is not None:
+            b.daily_token_limit = max(1, int(data.daily_token_limit))
+        if data.ambulance_phone is not None:
+            b.ambulance_phone = _clean(data.ambulance_phone, 40) or None
+        if data.latitude is not None:
+            b.latitude = data.latitude
+        if data.longitude is not None:
+            b.longitude = data.longitude
+        if data.opd_rooms is not None:
+            b.opd_rooms_json = json.dumps(data.opd_rooms)
+        if data.facilities is not None:
+            b.facilities_json = json.dumps(data.facilities)
+        if data.is_primary and acc_role == "hospital_owner":
+            db.query(HospitalBranch).filter(HospitalBranch.hospital_id == hid).update({"is_primary": False})
+            b.is_primary = True
+        db.commit()
+        db.refresh(b)
+        return {"success": True, "branch": _uc_branch_to_dict(b)}
 
     @router.delete("/hospital/branches/{branch_id}", tags=["Hospital Management Center"])
     def delete_hospital_branch(
@@ -856,7 +1176,15 @@ def build_unified_centers_router(
             raise HTTPException(status_code=404, detail="Branch not found.")
         if int(b.hospital_id) != hid:
             raise HTTPException(status_code=403, detail="Unauthorized to delete another hospital's branch.")
+        active_cnt = db.query(func.count(HospitalBranch.id)).filter(HospitalBranch.hospital_id == hid, HospitalBranch.is_active == True).scalar() or 0
+        if active_cnt <= 1:
+            raise HTTPException(status_code=400, detail="Cannot remove the only active branch of a hospital organization.")
         b.is_active = False
+        if b.is_primary:
+            b.is_primary = False
+            fallback = db.query(HospitalBranch).filter(HospitalBranch.hospital_id == hid, HospitalBranch.is_active == True, HospitalBranch.id != b.id).order_by(HospitalBranch.id.asc()).first()
+            if fallback:
+                fallback.is_primary = True
         db.commit()
         return {"success": True, "message": "Branch removed."}
 
@@ -869,23 +1197,58 @@ def build_unified_centers_router(
             UserSession.device_info.like(f"%| staff:{int(staff_id)}"),
         ).update({"is_revoked": True}, synchronize_session=False)
 
-    # --- STAFF & PERMISSIONS (OWNER-ONLY) ---
+    # --- STAFF, BRANCH MANAGERS & PERMISSIONS (OWNER + AUTHORIZED BRANCH MANAGER) ---
+    def _ensure_staff_manager_access(current_user: dict, detail: str):
+        acc_role = get_hospital_account_role(current_user)
+        if acc_role == "hospital_owner":
+            return "hospital_owner"
+        if acc_role == "branch_manager" and bool(current_user.get("can_manage_staff")):
+            return "branch_manager"
+        raise HTTPException(status_code=403, detail=detail)
+
     @router.get("/hospital/staff", tags=["Hospital Management Center"])
     def list_hospital_staff(
+        branch_id: Optional[int] = Query(default=None),
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_owner(current_user, "Only Hospital Owner can view staff accounts.")
+        acc_role = _ensure_staff_manager_access(
+            current_user,
+            "Only Hospital Owner or an authorized Branch Manager can view staff accounts.",
+        )
         hid = int(current_user["user_id"])
-        rows = db.query(HospitalStaff).filter(HospitalStaff.hospital_id == hid).order_by(HospitalStaff.id.desc()).all()
+        scoped_bid = _resolve_branch_scope_uc(db, current_user, branch_id)
+        q = db.query(HospitalStaff).filter(HospitalStaff.hospital_id == hid)
+        if scoped_bid is not None:
+            q = q.filter(HospitalStaff.branch_id == scoped_bid)
+        if acc_role == "branch_manager":
+            q = q.filter(HospitalStaff.role != "branch_manager")
+        rows = q.order_by(HospitalStaff.id.desc()).all()
+        br_map = {
+            b.id: b.branch_name
+            for b in db.query(HospitalBranch.id, HospitalBranch.branch_name).filter(HospitalBranch.hospital_id == hid).all()
+        }
         return {
             "success": True,
             "available_roles": HOSPITAL_STAFF_ROLE_DEFAULTS,
             "staff": [
                 {
-                    "id": s.id, "full_name": s.full_name, "email": s.email, "phone": s.phone,
-                    "role": s.role or "hospital_staff", "permissions": json.loads(s.permissions_json or "[]"),
-                    "branch_id": s.branch_id, "is_active": bool(s.is_active),
+                    "id": s.id,
+                    "user_id": getattr(s, "user_id", None) or s.id,
+                    "organization_id": getattr(s, "organization_id", None),
+                    "full_name": s.full_name,
+                    "username": getattr(s, "username", None),
+                    "email": s.email,
+                    "phone": s.phone,
+                    "role": s.role or "hospital_staff",
+                    "account_role": "branch_manager" if (s.role or "").strip().lower() == "branch_manager" else "hospital_staff",
+                    "permissions": json.loads(s.permissions_json or "[]"),
+                    "branch_id": s.branch_id,
+                    "branch_name": br_map.get(s.branch_id),
+                    "can_manage_staff": bool(getattr(s, "can_manage_staff", False)),
+                    "can_view_branch_reports": bool(getattr(s, "can_view_branch_reports", True)),
+                    "can_view_finance": bool(getattr(s, "can_view_finance", False)),
+                    "is_active": bool(s.is_active),
                     "created_at": s.created_at.isoformat() if s.created_at else None,
                     "last_login_at": s.last_login_at.isoformat() if s.last_login_at else None,
                 }
@@ -899,61 +1262,121 @@ def build_unified_centers_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_owner(current_user, "Only Hospital Owner can create staff accounts.")
+        actor_role = _ensure_staff_manager_access(
+            current_user,
+            "Only Hospital Owner or an authorized Branch Manager can create staff accounts.",
+        )
         hid = int(current_user["user_id"])
+        hosp = db.query(Hospital).filter(Hospital.id == hid).first()
+        if not hosp:
+            raise HTTPException(status_code=404, detail="Hospital not found.")
+        org, primary_branch = ensure_hospital_org_and_primary_branch(db, hosp)
+
         full_name_clean = _clean(data.full_name, 150)
         if len(full_name_clean) < 2:
-            raise HTTPException(status_code=400, detail="Staff name must be at least 2 characters.")
+            raise HTTPException(status_code=400, detail="Account full name must be at least 2 characters.")
         email_clean = (data.email or "").strip().lower()
         if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email_clean):
-            raise HTTPException(status_code=400, detail="Please provide a valid staff email address.")
+            raise HTTPException(status_code=400, detail="Please provide a valid email address.")
+        username_clean = (getattr(data, "username", None) or "").strip().lower() or None
+        if username_clean and not re.match(r"^[a-z0-9_.-]{3,60}$", username_clean):
+            raise HTTPException(status_code=400, detail="Username must be 3-60 characters (letters, digits, ., _, -).")
         if data.confirm_password is not None and data.confirm_password != data.password:
             raise HTTPException(status_code=400, detail="Password and confirm password do not match.")
         if db.query(HospitalStaff).filter(func.lower(HospitalStaff.email) == email_clean).first():
-            raise HTTPException(status_code=409, detail="Staff email already registered.")
+            raise HTTPException(status_code=409, detail="Email is already registered for a staff or manager account.")
+        if username_clean and db.query(HospitalStaff).filter(func.lower(func.coalesce(HospitalStaff.username, "")) == username_clean).first():
+            raise HTTPException(status_code=409, detail="Username is already taken.")
         if db.query(Hospital).filter(func.lower(Hospital.email) == email_clean).first():
             raise HTTPException(status_code=409, detail="Email is already registered as a hospital owner account.")
+
         role_clean = (data.role or "hospital_staff").strip().lower()
+        if actor_role == "branch_manager" and role_clean == "branch_manager":
+            raise HTTPException(status_code=403, detail="Branch Managers cannot create other Branch Manager accounts.")
         if role_clean not in HOSPITAL_STAFF_ROLE_DEFAULTS:
             role_clean = "hospital_staff"
-        requested_perms = data.permissions if data.permissions is not None else HOSPITAL_STAFF_ROLE_DEFAULTS[role_clean]
-        perms = [p for p in requested_perms if p in HOSPITAL_STAFF_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["hospital_staff"])
 
-        if data.branch_id is not None:
-            br = db.query(HospitalBranch).filter(HospitalBranch.id == data.branch_id, HospitalBranch.hospital_id == hid).first()
-            if not br:
-                raise HTTPException(status_code=403, detail="Branch does not belong to your hospital.")
+        is_mgr_target = role_clean == "branch_manager"
+        if is_mgr_target:
+            requested_perms = data.permissions if data.permissions is not None else HOSPITAL_STAFF_ROLE_DEFAULTS["branch_manager"]
+            perms = [p for p in requested_perms if p in BRANCH_MANAGER_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["branch_manager"])
+        else:
+            requested_perms = data.permissions if data.permissions is not None else HOSPITAL_STAFF_ROLE_DEFAULTS[role_clean]
+            perms = [p for p in requested_perms if p in HOSPITAL_STAFF_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["hospital_staff"])
+
+        if actor_role == "branch_manager":
+            own_bid = _resolve_branch_scope_uc(db, current_user, data.branch_id)
+            target_branch_id = own_bid
+            can_manage_staff_flag = False
+            can_view_finance_flag = False
+            can_view_reports_flag = False
+        else:
+            if data.branch_id is not None:
+                br = db.query(HospitalBranch).filter(
+                    HospitalBranch.id == data.branch_id,
+                    HospitalBranch.hospital_id == hid,
+                    HospitalBranch.is_active == True,
+                ).first()
+                if not br:
+                    raise HTTPException(status_code=403, detail="Branch does not belong to your hospital.")
+                target_branch_id = br.id
+            else:
+                if is_mgr_target:
+                    raise HTTPException(status_code=400, detail="Please assign a branch for this Branch Manager account.")
+                target_branch_id = primary_branch.id
+            can_manage_staff_flag = bool(getattr(data, "can_manage_staff", False)) if is_mgr_target else False
+            can_view_finance_flag = bool(getattr(data, "can_view_finance", False)) if is_mgr_target else False
+            can_view_reports_flag = bool(getattr(data, "can_view_branch_reports", True)) if is_mgr_target else False
 
         row = HospitalStaff(
             hospital_id=hid,
-            branch_id=data.branch_id,
+            organization_id=org.id,
+            branch_id=target_branch_id,
             full_name=full_name_clean,
+            username=username_clean,
             email=email_clean,
             phone=_clean(data.phone, 40) or None,
             password_hash=hash_password(data.password),
             role=role_clean,
             permissions_json=json.dumps(perms),
+            can_manage_staff=can_manage_staff_flag,
+            can_view_branch_reports=can_view_reports_flag,
+            can_view_finance=can_view_finance_flag,
+            created_by_user_id=current_user.get("actor_user_id") or hid,
             is_active=True,
         )
         db.add(row)
+        db.flush()
+        row.user_id = row.id
         db.commit()
         db.refresh(row)
+
+        br_obj = db.query(HospitalBranch).filter(HospitalBranch.id == target_branch_id).first() if target_branch_id else None
         log_admin_action(
             db,
             admin_email=current_user.get("email") or f"hospital:{hid}",
             action="HOSPITAL_STAFF_CREATED",
             target_type="hospital_staff",
             target_id=row.id,
-            details=f"Hospital #{hid} owner created staff account {email_clean} ({role_clean})",
+            details=f"Hospital #{hid} ({actor_role}) created {role_clean} account {email_clean} for branch #{target_branch_id}",
         )
         return {
             "success": True,
             "staff": {
                 "id": row.id,
+                "user_id": row.user_id,
+                "organization_id": row.organization_id,
+                "branch_id": row.branch_id,
+                "branch_name": br_obj.branch_name if br_obj else None,
                 "full_name": row.full_name,
+                "username": row.username,
                 "email": row.email,
                 "role": row.role,
+                "account_role": "branch_manager" if is_mgr_target else "hospital_staff",
                 "permissions": perms,
+                "can_manage_staff": row.can_manage_staff,
+                "can_view_branch_reports": row.can_view_branch_reports,
+                "can_view_finance": row.can_view_finance,
                 "is_active": bool(row.is_active),
                 "created_at": row.created_at.isoformat() if row.created_at else None,
             },
@@ -966,25 +1389,64 @@ def build_unified_centers_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_owner(current_user, "Only Hospital Owner can update staff accounts.")
+        actor_role = _ensure_staff_manager_access(
+            current_user,
+            "Only Hospital Owner or an authorized Branch Manager can update staff accounts.",
+        )
         hid = int(current_user["user_id"])
         row = db.query(HospitalStaff).filter(HospitalStaff.id == staff_id).first()
         if not row:
             raise HTTPException(status_code=404, detail="Staff account not found.")
         if int(row.hospital_id) != hid:
             raise HTTPException(status_code=403, detail="Unauthorized to modify another hospital's staff.")
+        if actor_role == "branch_manager":
+            own_bid = _resolve_branch_scope_uc(db, current_user, row.branch_id)
+            if (row.role or "").strip().lower() == "branch_manager" or int(row.branch_id or 0) != int(own_bid or -1):
+                raise HTTPException(status_code=403, detail="Branch Managers can only manage staff accounts in their own branch.")
+            if data.role is not None and data.role.strip().lower() == "branch_manager":
+                raise HTTPException(status_code=403, detail="Branch Managers cannot promote staff to Branch Manager.")
+            if data.branch_id is not None and int(data.branch_id) != int(own_bid or -1):
+                raise HTTPException(status_code=403, detail="Branch Managers cannot move staff to another branch.")
 
         if data.full_name is not None:
             row.full_name = _clean(data.full_name, 150)
+        if data.username is not None:
+            uname = data.username.strip().lower() or None
+            if uname:
+                dup_u = db.query(HospitalStaff).filter(
+                    func.lower(func.coalesce(HospitalStaff.username, "")) == uname,
+                    HospitalStaff.id != row.id,
+                ).first()
+                if dup_u:
+                    raise HTTPException(status_code=409, detail="Username is already taken.")
+            row.username = uname
         if data.phone is not None:
             row.phone = _clean(data.phone, 40)
+        if data.branch_id is not None and actor_role == "hospital_owner":
+            br = db.query(HospitalBranch).filter(
+                HospitalBranch.id == data.branch_id,
+                HospitalBranch.hospital_id == hid,
+                HospitalBranch.is_active == True,
+            ).first()
+            if not br:
+                raise HTTPException(status_code=403, detail="Target branch does not belong to your hospital.")
+            row.branch_id = br.id
         if data.role is not None and data.role.strip().lower() in HOSPITAL_STAFF_ROLE_DEFAULTS:
             row.role = data.role.strip().lower()
             if data.permissions is None:
                 row.permissions_json = json.dumps(HOSPITAL_STAFF_ROLE_DEFAULTS[row.role])
         if data.permissions is not None:
-            safe_perms = [p for p in data.permissions if p in HOSPITAL_STAFF_ALLOWED_PERMS] or list(HOSPITAL_STAFF_ROLE_DEFAULTS["hospital_staff"])
+            allowed_set = BRANCH_MANAGER_ALLOWED_PERMS if (row.role == "branch_manager") else HOSPITAL_STAFF_ALLOWED_PERMS
+            fallback = HOSPITAL_STAFF_ROLE_DEFAULTS["branch_manager"] if (row.role == "branch_manager") else HOSPITAL_STAFF_ROLE_DEFAULTS["hospital_staff"]
+            safe_perms = [p for p in data.permissions if p in allowed_set] or list(fallback)
             row.permissions_json = json.dumps(safe_perms)
+        if actor_role == "hospital_owner" and (row.role == "branch_manager"):
+            if data.can_manage_staff is not None:
+                row.can_manage_staff = bool(data.can_manage_staff)
+            if data.can_view_branch_reports is not None:
+                row.can_view_branch_reports = bool(data.can_view_branch_reports)
+            if data.can_view_finance is not None:
+                row.can_view_finance = bool(data.can_view_finance)
         if data.is_active is not None:
             row.is_active = bool(data.is_active)
             if not row.is_active:
@@ -997,7 +1459,7 @@ def build_unified_centers_router(
                 action="HOSPITAL_STAFF_STATUS_UPDATED",
                 target_type="hospital_staff",
                 target_id=row.id,
-                details=f"Hospital #{hid} owner set staff {row.email} is_active={row.is_active}",
+                details=f"Hospital #{hid} updated {row.email} is_active={row.is_active}",
             )
         return {"success": True, "message": "Staff account updated.", "is_active": bool(row.is_active)}
 
@@ -1008,13 +1470,20 @@ def build_unified_centers_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_owner(current_user, "Only Hospital Owner can reset staff passwords.")
+        actor_role = _ensure_staff_manager_access(
+            current_user,
+            "Only Hospital Owner or an authorized Branch Manager can reset staff passwords.",
+        )
         hid = int(current_user["user_id"])
         row = db.query(HospitalStaff).filter(HospitalStaff.id == staff_id).first()
         if not row:
             raise HTTPException(status_code=404, detail="Staff account not found.")
         if int(row.hospital_id) != hid:
             raise HTTPException(status_code=403, detail="Unauthorized to reset another hospital's staff password.")
+        if actor_role == "branch_manager":
+            own_bid = _resolve_branch_scope_uc(db, current_user, row.branch_id)
+            if (row.role or "").strip().lower() == "branch_manager" or int(row.branch_id or 0) != int(own_bid or -1):
+                raise HTTPException(status_code=403, detail="Branch Managers can only reset passwords for staff in their own branch.")
         if data.confirm_password is not None and data.confirm_password != data.new_password:
             raise HTTPException(status_code=400, detail="New password and confirm password do not match.")
 
@@ -1027,7 +1496,7 @@ def build_unified_centers_router(
             action="HOSPITAL_STAFF_PASSWORD_RESET",
             target_type="hospital_staff",
             target_id=row.id,
-            details=f"Hospital #{hid} owner reset password for staff {row.email}",
+            details=f"Hospital #{hid} reset password for staff {row.email}",
         )
         return {"success": True, "message": "Staff password reset successfully."}
 
@@ -1037,13 +1506,20 @@ def build_unified_centers_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_owner(current_user, "Only Hospital Owner can delete staff accounts.")
+        actor_role = _ensure_staff_manager_access(
+            current_user,
+            "Only Hospital Owner or an authorized Branch Manager can delete staff accounts.",
+        )
         hid = int(current_user["user_id"])
         row = db.query(HospitalStaff).filter(HospitalStaff.id == staff_id).first()
         if not row:
             raise HTTPException(status_code=404, detail="Staff account not found.")
         if int(row.hospital_id) != hid:
             raise HTTPException(status_code=403, detail="Unauthorized.")
+        if actor_role == "branch_manager":
+            own_bid = _resolve_branch_scope_uc(db, current_user, row.branch_id)
+            if (row.role or "").strip().lower() == "branch_manager" or int(row.branch_id or 0) != int(own_bid or -1):
+                raise HTTPException(status_code=403, detail="Branch Managers can only remove staff from their own branch.")
         _revoke_staff_sessions(db, hid, row.id)
         staff_email = row.email
         db.delete(row)
@@ -1054,9 +1530,56 @@ def build_unified_centers_router(
             action="HOSPITAL_STAFF_DELETED",
             target_type="hospital_staff",
             target_id=staff_id,
-            details=f"Hospital #{hid} owner deleted staff {staff_email}",
+            details=f"Hospital #{hid} deleted staff {staff_email}",
         )
         return {"success": True, "message": "Staff account removed."}
+
+    # --- BRANCH OPERATIONAL REPORTS (OWNER OR BRANCH MANAGER FOR OWN BRANCH) ---
+    @router.get("/hospital/branch/reports", tags=["Hospital Management Center"])
+    def hospital_branch_operational_reports(
+        branch_id: Optional[int] = Query(default=None),
+        db: Session = Depends(get_db),
+        current_user: dict = Depends(require_role("hospital")),
+    ):
+        acc_role = get_hospital_account_role(current_user)
+        if acc_role not in ("hospital_owner", "branch_manager"):
+            raise HTTPException(status_code=403, detail="Hospital Staff accounts cannot access branch management reports.")
+        hid = int(current_user["user_id"])
+        scoped_bid = _resolve_branch_scope_uc(db, current_user, branch_id)
+        ist_today = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
+
+        docs_q = db.query(Doctor).filter(Doctor.hospital_id == hid)
+        toks_q = db.query(Token).filter(Token.hospital_id == hid)
+        if scoped_bid is not None:
+            docs_q = docs_q.filter(Doctor.branch_id == scoped_bid)
+            toks_q = toks_q.filter(Token.branch_id == scoped_bid)
+        docs = docs_q.all()
+        toks = toks_q.order_by(Token.id.desc()).limit(1000).all()
+
+        by_status = {"waiting": 0, "serving": 0, "completed": 0, "skipped": 0, "cancelled": 0}
+        by_type = {"ONLINE": 0, "WALK_IN": 0}
+        today_count = 0
+        for t in toks:
+            st = (t.status or "waiting").lower()
+            by_status[st] = by_status.get(st, 0) + 1
+            bt = (t.booking_type or "ONLINE").upper()
+            by_type[bt] = by_type.get(bt, 0) + 1
+            if t.appointment_date == ist_today:
+                today_count += 1
+
+        return {
+            "success": True,
+            "account_role": acc_role,
+            "branch_id": scoped_bid,
+            "summary": {
+                "total_doctors": len(docs),
+                "doctors_on_duty": sum(1 for d in docs if bool(d.is_available)),
+                "total_tokens": len(toks),
+                "todays_tokens": today_count,
+                "by_status": by_status,
+                "by_booking_type": by_type,
+            },
+        }
 
     # --- SETTINGS & ANNOUNCEMENTS ---
     @router.put("/hospital/settings", tags=["Hospital Management Center"])
@@ -1541,8 +2064,26 @@ def build_unified_centers_router(
         hosp = db.query(Hospital).filter(Hospital.id == hospital_id).first()
         if not hosp:
             raise HTTPException(status_code=404, detail="Hospital not found.")
-        branches = db.query(HospitalBranch).filter(HospitalBranch.hospital_id == hospital_id, HospitalBranch.is_active == True).all()
-        staff = db.query(HospitalStaff).filter(HospitalStaff.hospital_id == hospital_id).all()
+        org, _ = ensure_hospital_org_and_primary_branch(db, hosp)
+        db.commit()
+
+        branches = db.query(HospitalBranch).filter(
+            HospitalBranch.hospital_id == hospital_id, HospitalBranch.is_active == True
+        ).order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).all()
+        staff = db.query(HospitalStaff).filter(HospitalStaff.hospital_id == hospital_id).order_by(HospitalStaff.id.asc()).all()
+        doc_counts = dict(
+            db.query(Doctor.branch_id, func.count(Doctor.id))
+            .filter(Doctor.hospital_id == hospital_id, Doctor.branch_id != None)
+            .group_by(Doctor.branch_id)
+            .all()
+        )
+        tok_counts = dict(
+            db.query(Token.branch_id, func.count(Token.id))
+            .filter(Token.hospital_id == hospital_id, Token.branch_id != None)
+            .group_by(Token.branch_id)
+            .all()
+        )
+        br_map = {b.id: b.branch_name for b in branches}
         docs_cnt = db.query(func.count(Doctor.id)).filter(Doctor.hospital_id == hospital_id).scalar() or 0
         agg = db.query(
             func.count(Token.id),
@@ -1550,9 +2091,39 @@ def build_unified_centers_router(
         ).filter(Token.hospital_id == hospital_id, Token.payment_status == "paid").one()
         return {
             "success": True,
+            "organization": {
+                "id": org.id,
+                "name": org.name,
+                "owner_user_id": org.owner_user_id or hosp.id,
+                "owner_email": hosp.email,
+                "owner_phone": hosp.phone,
+            },
             "hospital": hospital_to_dict(hosp),
-            "branches": [{"id": b.id, "branch_name": b.branch_name, "city": b.city} for b in branches],
-            "staff": [{"id": s.id, "full_name": s.full_name, "role": s.role, "is_active": s.is_active} for s in staff],
+            "branches": [
+                {
+                    **_uc_branch_to_dict(b),
+                    "doctors_count": int(doc_counts.get(b.id, 0)),
+                    "tokens_count": int(tok_counts.get(b.id, 0)),
+                }
+                for b in branches
+            ],
+            "staff": [
+                {
+                    "id": s.id,
+                    "user_id": getattr(s, "user_id", None) or s.id,
+                    "full_name": s.full_name,
+                    "username": getattr(s, "username", None),
+                    "email": s.email,
+                    "phone": s.phone,
+                    "role": s.role,
+                    "account_role": "branch_manager" if (s.role or "").strip().lower() == "branch_manager" else "hospital_staff",
+                    "branch_id": s.branch_id,
+                    "branch_name": br_map.get(s.branch_id),
+                    "can_manage_staff": bool(getattr(s, "can_manage_staff", False)),
+                    "is_active": bool(s.is_active),
+                }
+                for s in staff
+            ],
             "performance": {
                 "doctors_count": int(docs_cnt),
                 "paid_tokens": int(agg[0] or 0),

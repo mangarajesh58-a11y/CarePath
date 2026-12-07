@@ -906,7 +906,9 @@
 
       details.appendChild(makeElement("h3", "", hospitalName(hospital)));
 
-      const locP = makeElement("p", "hospital-location", "⌖ " + hospitalCity(hospital));
+      const brCount = Number(hospital.branches_count || (Array.isArray(hospital.branches) ? hospital.branches.length : 1));
+      const locStr = "⌖ " + hospitalCity(hospital) + (brCount > 1 ? ` • ${brCount} Branches` : "");
+      const locP = makeElement("p", "hospital-location", locStr);
       details.appendChild(locP);
 
       details.appendChild(

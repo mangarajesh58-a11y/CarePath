@@ -2071,32 +2071,57 @@
         </div>
     </div>
 
-    <!-- 👥 STAFF MANAGEMENT (HOSPITAL OWNER ONLY) -->
-    <div class="card-panel" id="staffManagementSection" data-owner-only="true">
+    <!-- 👥 STAFF & MANAGER MANAGEMENT (HOSPITAL OWNER & AUTHORIZED MANAGER) -->
+    <div class="card-panel" id="staffManagementSection" style="display: none;">
         <div class="panel-header">
             <h2 class="panel-title" id="staffMgmtHeading">
-                <span>👥</span> Staff Management
+                <span>👥</span> Staff &amp; Branch Managers
             </h2>
-            <span style="font-size: 10px; background: #eff6ff; color: #1d4ed8; font-weight: 800; padding: 3px 8px; border-radius: var(--radius-pill); border: 1px solid #bfdbfe;">
+            <span id="staffMgmtScopeBadge" style="font-size: 10px; background: #eff6ff; color: #1d4ed8; font-weight: 800; padding: 3px 8px; border-radius: var(--radius-pill); border: 1px solid #bfdbfe;">
                 OWNER ONLY
             </span>
         </div>
         <p style="font-size: 12.5px; color: var(--slate-500); margin: 0 0 12px; line-height: 1.4;">
-            Create and manage restricted hospital staff accounts for token queue operations.
+            Create and manage branch-isolated login accounts for hospital staff and branch managers.
         </p>
 
         <form id="ownerCreateStaffForm" aria-labelledby="staffMgmtHeading" onsubmit="createDashboardStaff(event)" autocomplete="off" style="margin-bottom: 16px;">
             <div class="walkin-grid-2col">
                 <div class="walkin-field-group">
-                    <label for="dashStaffName" class="walkin-label">Staff Name <span aria-hidden="true" style="color:#dc2626;">*</span></label>
+                    <label for="dashStaffName" class="walkin-label">Full Name <span aria-hidden="true" style="color:#dc2626;">*</span></label>
                     <input type="text" id="dashStaffName" name="staff_name" class="walkin-input" placeholder="e.g. Ananya Rao" required minlength="2" maxlength="150" autocomplete="name">
                 </div>
                 <div class="walkin-field-group">
-                    <label for="dashStaffEmail" class="walkin-label">Staff Email Address <span aria-hidden="true" style="color:#dc2626;">*</span></label>
+                    <label for="dashStaffEmail" class="walkin-label">Work Email Address <span aria-hidden="true" style="color:#dc2626;">*</span></label>
                     <input type="email" id="dashStaffEmail" name="staff_email" class="walkin-input" placeholder="staff@hospital.com" required maxlength="200" autocomplete="email">
                 </div>
             </div>
-            <div class="walkin-grid-2col">
+            <div class="walkin-grid-2col" style="margin-top: 8px;">
+                <div class="walkin-field-group">
+                    <label for="dashStaffUsername" class="walkin-label">Login Username (Optional)</label>
+                    <input type="text" id="dashStaffUsername" name="staff_username" class="walkin-input" placeholder="e.g. jubilee.mgr1" maxlength="80" autocomplete="off">
+                </div>
+                <div class="walkin-field-group">
+                    <label for="dashStaffRole" class="walkin-label">Account Role <span aria-hidden="true" style="color:#dc2626;">*</span></label>
+                    <select id="dashStaffRole" class="walkin-input" onchange="onDashStaffRoleChange()">
+                        <option value="hospital_staff">Hospital Staff (Queue &amp; Check-In)</option>
+                        <option value="branch_manager">Branch Manager (Branch Doctors &amp; Ops)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="walkin-grid-2col" id="dashStaffBranchRow" style="margin-top: 8px;">
+                <div class="walkin-field-group" id="dashStaffBranchGroup">
+                    <label for="dashStaffBranchId" class="walkin-label">Assigned Branch</label>
+                    <select id="dashStaffBranchId" class="walkin-input"></select>
+                </div>
+                <div class="walkin-field-group" id="dashStaffMgrPermGroup" style="display: none; align-self: end;">
+                    <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--slate-700);padding:8px 0;cursor:pointer;">
+                        <input type="checkbox" id="dashStaffCanManageStaff" checked>
+                        <span>Allow manager to create/manage branch staff</span>
+                    </label>
+                </div>
+            </div>
+            <div class="walkin-grid-2col" style="margin-top: 8px;">
                 <div class="walkin-field-group">
                     <label for="dashStaffPassword" class="walkin-label">Password <span aria-hidden="true" style="color:#dc2626;">*</span></label>
                     <input type="password" id="dashStaffPassword" name="staff_password" class="walkin-input" placeholder="Minimum 8 characters" required minlength="8" maxlength="128" autocomplete="new-password" aria-describedby="dashStaffPwdHint">
@@ -3107,7 +3132,11 @@ async function loadHospital() {
 // LOAD DOCTORS
 async function loadDoctors() {
     try {
-        const res = await fetch(`${API_URL}/hospitals/${hospitalId}/doctors`, {
+        const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+        const url = activeBid
+            ? `${API_URL}/hospitals/${hospitalId}/doctors?branch_id=${encodeURIComponent(activeBid)}`
+            : `${API_URL}/hospitals/${hospitalId}/doctors`;
+        const res = await fetch(url, {
             headers: getHospitalAuthHeaders()
         });
         if (!res.ok) return;
@@ -3115,7 +3144,9 @@ async function loadDoctors() {
         updateCallingDoctorDropdown();
         renderDoctorRoster();
         try {
-            localStorage.setItem("cached_hospital_doctors_" + hospitalId, JSON.stringify(allHospitalDoctors));
+            if (!activeBid) {
+                localStorage.setItem("cached_hospital_doctors_" + hospitalId, JSON.stringify(allHospitalDoctors));
+            }
         } catch(e) {}
     } catch (e) {
         console.error("Load doctors error:", e);
@@ -3296,8 +3327,12 @@ let loadQueueRetryTimer = null;
 async function loadQueue(isRetry = false) {
     try {
         const todayStr = getTodayDateString();
-        // High-speed scoped fetch: transfer strictly today's tokens (95%+ reduction in latency & payload)
-        const res = await fetch(`${API_URL}/hospitals/${hospitalId}/tokens?date=${todayStr}`, {
+        const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+        // High-speed scoped fetch: transfer strictly today's tokens for selected branch (or full org for Owner)
+        const qUrl = activeBid
+            ? `${API_URL}/hospitals/${hospitalId}/tokens?date=${todayStr}&branch_id=${encodeURIComponent(activeBid)}`
+            : `${API_URL}/hospitals/${hospitalId}/tokens?date=${todayStr}`;
+        const res = await fetch(qUrl, {
             headers: getHospitalAuthHeaders()
         });
         if (!res.ok) {
@@ -4428,7 +4463,11 @@ async function loadWalkInDepartments() {
     try {
         let depts = [];
         try {
-            const res = await fetch(`${API_URL}/hospitals/${encodeURIComponent(hospitalId)}/departments`);
+            const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+            const deptUrl = activeBid
+                ? `${API_URL}/hospitals/${encodeURIComponent(hospitalId)}/departments?branch_id=${encodeURIComponent(activeBid)}`
+                : `${API_URL}/hospitals/${encodeURIComponent(hospitalId)}/departments`;
+            const res = await fetch(deptUrl);
             if (res.ok) {
                 depts = await res.json();
             }
@@ -4482,7 +4521,11 @@ async function onWalkInDepartmentChange() {
         // Fallback fetch from API if empty
         if (docs.length === 0) {
             try {
-                const res = await fetch(`${API_URL}/hospitals/${encodeURIComponent(hospitalId)}/doctors?department=${encodeURIComponent(selectedDept)}`);
+                const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+                const dUrl = activeBid
+                    ? `${API_URL}/hospitals/${encodeURIComponent(hospitalId)}/doctors?department=${encodeURIComponent(selectedDept)}&branch_id=${encodeURIComponent(activeBid)}`
+                    : `${API_URL}/hospitals/${encodeURIComponent(hospitalId)}/doctors?department=${encodeURIComponent(selectedDept)}`;
+                const res = await fetch(dUrl);
                 if (res.ok) {
                     docs = await res.json();
                 }
@@ -4565,7 +4608,9 @@ async function updateWalkInLiveQueue() {
 
         // Query backend for real dynamic next available token for this doctor
         try {
-            const nextRes = await fetch(`${API_URL}/tokens/next-available?hospital_id=${encodeURIComponent(activeHospId)}&department=${encodeURIComponent(rawDeptVal)}&doctor=${encodeURIComponent(docNamePure)}&appointment_date=${encodeURIComponent(todayStr)}`, {
+            const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+            const nextUrl = `${API_URL}/tokens/next-available?hospital_id=${encodeURIComponent(activeHospId)}&department=${encodeURIComponent(rawDeptVal)}&doctor=${encodeURIComponent(docNamePure)}&appointment_date=${encodeURIComponent(todayStr)}${activeBid ? `&branch_id=${encodeURIComponent(activeBid)}` : ""}`;
+            const nextRes = await fetch(nextUrl, {
                 headers: getHospitalAuthHeaders()
             });
             if (nextRes.ok) {
@@ -4633,7 +4678,9 @@ async function updateWalkInLiveQueue() {
 
         if (activeHospId) {
             try {
-                const nextRes = await fetch(`${API_URL}/tokens/next-available?hospital_id=${encodeURIComponent(activeHospId)}&appointment_date=${encodeURIComponent(todayStr)}`, {
+                const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+                const allNextUrl = `${API_URL}/tokens/next-available?hospital_id=${encodeURIComponent(activeHospId)}&appointment_date=${encodeURIComponent(todayStr)}${activeBid ? `&branch_id=${encodeURIComponent(activeBid)}` : ""}`;
+                const nextRes = await fetch(allNextUrl, {
                     headers: getHospitalAuthHeaders()
                 });
                 if (nextRes.ok) {
@@ -4691,11 +4738,15 @@ async function handleDashboardWalkInSubmit(event) {
     }
 
     try {
+        const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
         const payload = {
             patient_name: patientName,
             department: department,
             doctor: doctor,
         };
+        if (activeBid) {
+            payload.branch_id = activeBid;
+        }
         if (patientPhone) {
             payload.patient_phone = patientPhone;
         }
@@ -4947,8 +4998,10 @@ const _initCalls = [
 ];
 if (typeof verifyHospitalSessionRole === "function") {
     _initCalls.push(verifyHospitalSessionRole({
-        onVerified: function (_me, role) {
-            if (role !== "hospital_staff") {
+        onVerified: function (me, role) {
+            updateDashboardStaffAccessUI(me, role);
+            if (typeof canManageBranchStaff === "function" ? canManageBranchStaff() : role === "hospital_owner") {
+                populateDashStaffBranchSelect();
                 loadDashboardStaff();
             }
         }
@@ -4957,35 +5010,113 @@ if (typeof verifyHospitalSessionRole === "function") {
     _initCalls.push(loadDashboardStaff());
 }
 
+window.addEventListener("qarovia:branch-changed", function () {
+    loadDoctors().then(() => loadWalkInDepartments());
+    loadQueue();
+    if (typeof canManageBranchStaff === "function" && canManageBranchStaff()) {
+        populateDashStaffBranchSelect();
+        loadDashboardStaff();
+    }
+});
+
 Promise.allSettled(_initCalls).then(() => {
-    // Load collection summary after hospital data is ready (owner-only)
-    if (typeof isHospitalStaff !== "function" || !isHospitalStaff()) {
+    // Load collection summary after hospital data is ready (owner or authorized finance viewer only)
+    const accRole = typeof getHospitalAccountRole === "function" ? getHospitalAccountRole() : "hospital_owner";
+    if (accRole === "hospital_owner") {
         fetchHospitalCollectionSummary();
     }
 });
 
+function onDashStaffRoleChange() {
+    const roleSel = document.getElementById("dashStaffRole");
+    const permGrp = document.getElementById("dashStaffMgrPermGroup");
+    if (permGrp && roleSel) {
+        permGrp.style.display = roleSel.value === "branch_manager" ? "block" : "none";
+    }
+}
+
+function updateDashboardStaffAccessUI(me, role) {
+    const sec = document.getElementById("staffManagementSection");
+    const badge = document.getElementById("staffMgmtScopeBadge");
+    const roleSel = document.getElementById("dashStaffRole");
+    const canManage = role === "hospital_owner" || (role === "branch_manager" && Boolean(me && me.can_manage_staff));
+    if (sec) sec.style.display = canManage ? "block" : "none";
+    if (badge) {
+        badge.textContent = role === "hospital_owner" ? "OWNER" : "BRANCH MANAGER";
+    }
+    if (roleSel) {
+        const mgrOpt = roleSel.querySelector('option[value="branch_manager"]');
+        if (mgrOpt) {
+            mgrOpt.hidden = role !== "hospital_owner";
+            mgrOpt.disabled = role !== "hospital_owner";
+        }
+        if (role !== "hospital_owner") {
+            roleSel.value = "hospital_staff";
+        }
+        onDashStaffRoleChange();
+    }
+}
+
+function populateDashStaffBranchSelect() {
+    const sel = document.getElementById("dashStaffBranchId");
+    if (!sel) return;
+    const branches = typeof getHospitalBranches === "function" ? getHospitalBranches() : [];
+    const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+    const isOwner = typeof isHospitalOwner === "function" ? isHospitalOwner() : true;
+    if (!branches.length) {
+        sel.innerHTML = `<option value="">Main Branch</option>`;
+        return;
+    }
+    if (!isOwner) {
+        const b = branches.find(x => Number(x.id) === Number(activeBid)) || branches[0];
+        sel.innerHTML = `<option value="${escapeHtml(b.id)}" selected>${escapeHtml(b.branch_name || b.name || "Assigned Branch")}</option>`;
+        sel.disabled = true;
+        return;
+    }
+    sel.disabled = false;
+    sel.innerHTML = branches.map(b => {
+        const lbl = (b.branch_name || b.name || `Branch #${b.id}`) + (b.city ? ` (${b.city})` : "") + (b.is_primary ? " - Main" : "");
+        const selected = activeBid ? (Number(activeBid) === Number(b.id)) : Boolean(b.is_primary);
+        return `<option value="${escapeHtml(b.id)}"${selected ? " selected" : ""}>${escapeHtml(lbl)}</option>`;
+    }).join("");
+}
+
 /* =====================================================
-   STAFF MANAGEMENT ENGINE (HOSPITAL OWNER ONLY)
+   STAFF & BRANCH MANAGER MANAGEMENT ENGINE
 ===================================================== */
 async function loadDashboardStaff() {
-    if (typeof isHospitalStaff === "function" && isHospitalStaff()) return;
+    const allowed = typeof canManageBranchStaff === "function"
+        ? canManageBranchStaff()
+        : !(typeof isHospitalStaff === "function" && isHospitalStaff());
+    if (!allowed) return;
     const container = document.getElementById("dashStaffListContainer");
     if (!container) return;
     try {
-        const res = await fetch(`${API_URL}/hospital/staff`, {
+        const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+        const staffUrl = activeBid
+            ? `${API_URL}/hospital/staff?branch_id=${encodeURIComponent(activeBid)}`
+            : `${API_URL}/hospital/staff`;
+        const res = await fetch(staffUrl, {
             headers: getHospitalAuthHeaders()
         });
         if (res.status === 401 || res.status === 403) return;
         const data = await res.json().catch(() => ({}));
         const staffList = Array.isArray(data.staff) ? data.staff : [];
         if (staffList.length === 0) {
-            container.innerHTML = `<div style="text-align: center; color: var(--slate-400); padding: 14px; font-size: 13px; border: 1px dashed var(--slate-300); border-radius: 10px;">No hospital staff accounts created yet.</div>`;
+            container.innerHTML = `<div style="text-align: center; color: var(--slate-400); padding: 14px; font-size: 13px; border: 1px dashed var(--slate-300); border-radius: 10px;">No branch managers or staff accounts created yet.</div>`;
             return;
         }
         container.innerHTML = staffList.map(s => {
             const activeBadge = s.is_active
                 ? `<span style="background: #dcfce7; color: #166534; border: 1px solid #86efac; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;">Active</span>`
                 : `<span style="background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;">Inactive</span>`;
+            const isMgr = (s.role || "").toLowerCase() === "branch_manager";
+            const roleBadge = isMgr
+                ? `<span style="background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;">Branch Manager</span>`
+                : `<span style="background: #f0f9ff; color: #0369a1; border: 1px solid #bae6fd; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;">Staff</span>`;
+            const brBadge = s.branch_name
+                ? `<span style="background: #fefce8; color: #854d0e; border: 1px solid #fde68a; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;">${escapeHtml(s.branch_name)}</span>`
+                : "";
             const toggleLabel = s.is_active ? "Deactivate" : "Activate";
             const toggleStyle = s.is_active
                 ? "background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca;"
@@ -4993,11 +5124,13 @@ async function loadDashboardStaff() {
             return `
                 <div style="border: 1px solid var(--slate-200); border-radius: 10px; padding: 12px; background: #fff; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
                     <div style="min-width: 0;">
-                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                             <strong style="font-size: 14px; color: var(--slate-800);">${escapeHtml(s.full_name || "Staff")}</strong>
+                            ${roleBadge}
+                            ${brBadge}
                             ${activeBadge}
                         </div>
-                        <div style="font-size: 12.5px; color: var(--slate-500); margin-top: 2px;">${escapeHtml(s.email || "")}</div>
+                        <div style="font-size: 12.5px; color: var(--slate-500); margin-top: 2px;">${escapeHtml(s.email || "")}${s.username ? ` • @${escapeHtml(s.username)}` : ""}</div>
                     </div>
                     <div style="display: flex; gap: 6px; flex-wrap: wrap;">
                         <button type="button" onclick="toggleDashboardStaffStatus(${Number(s.id)}, ${s.is_active ? "false" : "true"})" style="${toggleStyle} padding: 6px 11px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;">${toggleLabel}</button>
@@ -5013,9 +5146,13 @@ async function loadDashboardStaff() {
 
 async function createDashboardStaff(event) {
     event.preventDefault();
-    if (typeof isHospitalStaff === "function" && isHospitalStaff()) return;
+    if (typeof canManageBranchStaff === "function" && !canManageBranchStaff()) return;
     const nameEl = document.getElementById("dashStaffName");
     const emailEl = document.getElementById("dashStaffEmail");
+    const userEl = document.getElementById("dashStaffUsername");
+    const roleEl = document.getElementById("dashStaffRole");
+    const branchEl = document.getElementById("dashStaffBranchId");
+    const canMgrEl = document.getElementById("dashStaffCanManageStaff");
     const pwdEl = document.getElementById("dashStaffPassword");
     const confEl = document.getElementById("dashStaffConfirmPassword");
     const fbEl = document.getElementById("dashStaffFormFeedback");
@@ -5023,6 +5160,9 @@ async function createDashboardStaff(event) {
 
     const fullName = (nameEl?.value || "").trim();
     const email = (emailEl?.value || "").trim().toLowerCase();
+    const username = (userEl?.value || "").trim() || null;
+    const roleVal = roleEl ? roleEl.value : "hospital_staff";
+    const branchIdVal = branchEl && branchEl.value ? Number(branchEl.value) : null;
     const password = pwdEl?.value || "";
     const confirmPassword = confEl?.value || "";
 
@@ -5055,24 +5195,28 @@ async function createDashboardStaff(event) {
             body: JSON.stringify({
                 full_name: fullName,
                 email: email,
+                username: username,
                 password: password,
                 confirm_password: confirmPassword,
-                role: "hospital_staff"
+                role: roleVal,
+                branch_id: branchIdVal,
+                can_manage_staff: roleVal === "branch_manager" ? Boolean(canMgrEl && canMgrEl.checked) : false
             })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-            throw new Error(data.detail || "Unable to create staff account.");
+            throw new Error(data.detail || "Unable to create account.");
         }
-        showFb(`Staff account created for ${email}.`, true);
+        showFb(`Account created for ${email}${username ? " (@" + username + ")" : ""}.`, true);
         if (nameEl) nameEl.value = "";
         if (emailEl) emailEl.value = "";
+        if (userEl) userEl.value = "";
         if (pwdEl) pwdEl.value = "";
         if (confEl) confEl.value = "";
-        showToast("Staff account created!", "✅");
+        showToast("Account created!", "✅");
         await loadDashboardStaff();
     } catch (err) {
-        showFb(err.message || "Error creating staff account.", false);
+        showFb(err.message || "Error creating account.", false);
     } finally {
         if (btn) btn.disabled = false;
     }

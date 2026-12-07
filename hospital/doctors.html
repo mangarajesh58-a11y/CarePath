@@ -689,6 +689,12 @@
 
     <h2>➕ Add Doctor</h2>
 
+    <div class="form-group" id="doctorBranchGroup" style="display:none;">
+        <label for="doctorBranchId">Assign to Hospital Branch *</label>
+        <select id="doctorBranchId"></select>
+        <small style="color: #64748b; display: block; margin-top: 4px;">Each branch maintains its own doctors, schedules, and token queue.</small>
+    </div>
+
     <div class="form-group">
         <label for="doctorName">Doctor Name</label>
         <input
@@ -977,7 +983,7 @@
 
 <script src="script.js"></script>
 <script>
-verifyHospitalSessionRole({ ownerOnly: true, redirectUrl: "dashboard.html" });
+verifyHospitalSessionRole({ ownerOnly: true, allowBranchManager: true, redirectUrl: "dashboard.html" });
 </script>
 
 

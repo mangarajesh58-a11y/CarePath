@@ -149,6 +149,7 @@ from models import (
     NotificationPreference,
     PatientNotification,
     HospitalBranch,
+    HospitalOrganization,
     HospitalStaff,
     HospitalSetting,
     HospitalAnnouncement,
@@ -454,6 +455,14 @@ def verify_and_decode_jwt(raw_token: str) -> dict:
     return payload
 
 
+def _resolve_hospital_account_role(staff_id, staff_role: Optional[str] = None) -> str:
+    if staff_id is None:
+        return "hospital_owner"
+    if str(staff_role or "").strip().lower() == "branch_manager":
+        return "branch_manager"
+    return "hospital_staff"
+
+
 def _verify_active_actor_and_session(payload: dict, db: Optional[Session] = None) -> dict:
     """Verifies session revocation (`sid`) and active database standing/role for persisted accounts."""
     user_id = int(payload["sub"])
@@ -463,6 +472,12 @@ def _verify_active_actor_and_session(payload: dict, db: Optional[Session] = None
     staff_role = payload.get("staff_role")
     admin_role = payload.get("admin_role")
     permissions = payload.get("permissions")
+    organization_id = payload.get("organization_id")
+    branch_id = payload.get("branch_id")
+    can_manage_staff = False if staff_id is not None else True
+    can_view_branch_reports = True if staff_id is None else False
+    can_view_finance = False if staff_id is not None else True
+    staff_user_id = user_id
 
     resolved_email = payload.get("email")
     own_db = not hasattr(db, "query")
@@ -495,6 +510,8 @@ def _verify_active_actor_and_session(payload: dict, db: Optional[Session] = None
                     raise HTTPException(status_code=401, detail="Hospital account has been deactivated.")
                 if str(getattr(hosp, "approval_status", "") or "").upper() in ("SUSPENDED", "REJECTED"):
                     raise HTTPException(status_code=403, detail="Hospital account is suspended or not approved.")
+                if organization_id is None:
+                    organization_id = getattr(hosp, "organization_id", None)
                 if not resolved_email and getattr(hosp, "email", None):
                     resolved_email = hosp.email
             if staff_id is not None:
@@ -507,6 +524,26 @@ def _verify_active_actor_and_session(payload: dict, db: Optional[Session] = None
                     if staff.hospital_id != user_id or not getattr(staff, "is_active", True):
                         raise HTTPException(status_code=403, detail="Staff account is inactive or unauthorized.")
                     staff_role = staff.role or staff_role
+                    organization_id = getattr(staff, "organization_id", None) or organization_id
+                    staff_user_id = getattr(staff, "user_id", None) or staff.id
+                    if getattr(staff, "branch_id", None) is not None:
+                        assigned_br = db_session.query(HospitalBranch).filter(
+                            HospitalBranch.id == staff.branch_id,
+                            HospitalBranch.hospital_id == user_id,
+                        ).first()
+                        if not assigned_br or not getattr(assigned_br, "is_active", True):
+                            raise HTTPException(status_code=403, detail="Assigned hospital branch is inactive or unauthorized.")
+                        branch_id = assigned_br.id
+                    else:
+                        prim_br = db_session.query(HospitalBranch).filter(
+                            HospitalBranch.hospital_id == user_id,
+                            HospitalBranch.is_active == True,
+                        ).order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).first()
+                        if prim_br:
+                            branch_id = prim_br.id
+                    can_manage_staff = bool(getattr(staff, "can_manage_staff", False)) and (_resolve_hospital_account_role(staff_id, staff_role) == "branch_manager")
+                    can_view_branch_reports = bool(getattr(staff, "can_view_branch_reports", True)) and (_resolve_hospital_account_role(staff_id, staff_role) == "branch_manager")
+                    can_view_finance = bool(getattr(staff, "can_view_finance", False)) and (_resolve_hospital_account_role(staff_id, staff_role) == "branch_manager")
                     if getattr(staff, "permissions_json", None):
                         try:
                             permissions = json.loads(staff.permissions_json)
@@ -534,13 +571,20 @@ def _verify_active_actor_and_session(payload: dict, db: Optional[Session] = None
         if own_db:
             db_session.close()
 
+    resolved_account_role = _resolve_hospital_account_role(staff_id, staff_role) if role == "hospital" else role
     actor = {
         "user_id": user_id,
+        "actor_user_id": staff_user_id if role == "hospital" else user_id,
         "role": role,
-        "account_role": ("hospital_staff" if staff_id is not None else "hospital_owner") if role == "hospital" else role,
+        "account_role": resolved_account_role,
+        "organization_id": organization_id,
+        "branch_id": branch_id,
         "sid": sid,
         "staff_id": staff_id,
         "staff_role": staff_role,
+        "can_manage_staff": can_manage_staff,
+        "can_view_branch_reports": can_view_branch_reports,
+        "can_view_finance": can_view_finance,
         "admin_role": admin_role,
         "permissions": permissions,
     }
@@ -639,7 +683,10 @@ def create_user_session(
     merged_claims = dict(extra_claims or {})
     if role == "hospital":
         if merged_claims.get("staff_id") is not None:
-            merged_claims["account_role"] = "hospital_staff"
+            merged_claims["account_role"] = _resolve_hospital_account_role(
+                merged_claims.get("staff_id"),
+                merged_claims.get("staff_role"),
+            )
             staff_tag = f" | staff:{int(merged_claims['staff_id'])}"
             device_info = f"{base_device_info[:max(0, 250 - len(staff_tag))]}{staff_tag}"
         else:
@@ -738,15 +785,21 @@ def rotate_user_session(
                 staff_perms = json.loads(staff.permissions_json or "[]")
             except Exception:
                 staff_perms = ["queue", "patients", "support"]
+            resolved_acc_role = _resolve_hospital_account_role(staff.id, staff.role)
             refresh_extra_claims = {
                 "staff_id": staff.id,
                 "staff_role": staff.role,
                 "staff_name": staff.full_name,
                 "permissions": staff_perms,
-                "account_role": "hospital_staff",
+                "account_role": resolved_acc_role,
+                "organization_id": getattr(staff, "organization_id", None) or getattr(hosp, "organization_id", None),
+                "branch_id": getattr(staff, "branch_id", None),
             }
         else:
-            refresh_extra_claims = {"account_role": "hospital_owner"}
+            refresh_extra_claims = {
+                "account_role": "hospital_owner",
+                "organization_id": getattr(hosp, "organization_id", None),
+            }
 
     # Invalidate current token (one-time use rotation)
     session.is_revoked = True
@@ -900,13 +953,88 @@ def require_role(required_role: str):
 def require_hospital_owner(
     current_user: dict = Depends(require_role("hospital")),
 ):
-    """Restricts owner-only endpoints so hospital staff accounts receive HTTP 403."""
+    """Restricts owner-only endpoints so hospital staff and branch manager accounts receive HTTP 403."""
     if current_user.get("staff_id") is not None:
         raise HTTPException(
             status_code=403,
-            detail="Hospital Owner permission required. Staff accounts cannot perform this action.",
+            detail="Hospital Owner permission required. Staff and Branch Manager accounts cannot perform this action.",
         )
     return current_user
+
+
+def require_hospital_owner_or_branch_manager(
+    current_user: dict = Depends(require_role("hospital")),
+):
+    """Allows Main Owner or Branch Manager; blocks regular hospital_staff accounts with HTTP 403."""
+    acc_role = current_user.get("account_role") or _resolve_hospital_account_role(
+        current_user.get("staff_id"), current_user.get("staff_role")
+    )
+    if acc_role not in ("hospital_owner", "branch_manager"):
+        raise HTTPException(
+            status_code=403,
+            detail="Hospital Owner or Branch Manager permission required.",
+        )
+    return current_user
+
+
+def resolve_hospital_branch_scope(
+    db: Session,
+    current_user: dict,
+    requested_branch_id: Optional[int] = None,
+    require_branch_for_non_owner: bool = True,
+) -> Optional[int]:
+    """
+    Backend-enforced branch authorization helper.
+    - hospital_owner: may omit branch_id (returns None = all org branches) or specify any active branch of their org.
+    - branch_manager / hospital_staff: locked strictly to their assigned branch_id; passing any other branch_id raises HTTP 403.
+    """
+    hid = int(current_user["user_id"])
+    acc_role = current_user.get("account_role") or _resolve_hospital_account_role(
+        current_user.get("staff_id"), current_user.get("staff_role")
+    )
+    if acc_role == "hospital_owner":
+        if requested_branch_id is None:
+            return None
+        br = db.query(HospitalBranch).filter(
+            HospitalBranch.id == int(requested_branch_id),
+            HospitalBranch.is_active == True,
+        ).first()
+        if not br:
+            raise HTTPException(status_code=404, detail="Hospital branch not found.")
+        if int(br.hospital_id) != hid:
+            raise HTTPException(status_code=403, detail="Unauthorized to access another organization's branch.")
+        return int(br.id)
+
+    assigned_bid = current_user.get("branch_id")
+    if assigned_bid is None:
+        prim = db.query(HospitalBranch).filter(
+            HospitalBranch.hospital_id == hid,
+            HospitalBranch.is_active == True,
+        ).order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).first()
+        if prim:
+            assigned_bid = prim.id
+        elif require_branch_for_non_owner:
+            raise HTTPException(status_code=403, detail="No active branch is assigned to your account.")
+
+    if requested_branch_id is not None and assigned_bid is not None and int(requested_branch_id) != int(assigned_bid):
+        raise HTTPException(
+            status_code=403,
+            detail="You do not have permission to access another branch's resources.",
+        )
+    return int(assigned_bid) if assigned_bid is not None else None
+
+
+def _is_primary_branch(db: Session, branch_id: Optional[int]) -> bool:
+    if branch_id is None:
+        return False
+    br = db.query(HospitalBranch).filter(HospitalBranch.id == int(branch_id)).first()
+    return bool(br and br.is_primary)
+
+
+def _branch_filter_clause(db: Session, model, branch_id: int):
+    if _is_primary_branch(db, branch_id):
+        return or_(model.branch_id == int(branch_id), model.branch_id.is_(None))
+    return model.branch_id == int(branch_id)
 
 # Check configuration without displaying secret values
 print("Environment file exists:", ENV_FILE.is_file())
@@ -2668,10 +2796,13 @@ def run_database_migration():
                                     doctor VARCHAR(255) NOT NULL,
                                     appointment_date DATE NOT NULL,
                                     last_token_number INT NOT NULL DEFAULT 0,
-                                    CONSTRAINT uq_token_sequences UNIQUE (hospital_id, department, doctor, appointment_date)
+                                    CONSTRAINT uq_token_sequences_legacy UNIQUE (hospital_id, department, doctor, appointment_date)
                                 )
                             """)
                         )
+                        connection.execute(text("ALTER TABLE token_sequences DROP CONSTRAINT IF EXISTS uq_token_sequences_legacy;"))
+                        connection.execute(text("ALTER TABLE token_sequences DROP CONSTRAINT IF EXISTS uq_token_sequences;"))
+                        connection.execute(text("ALTER TABLE tokens DROP CONSTRAINT IF EXISTS uq_tokens_queue_number;"))
                         connection.execute(text("ALTER TABLE token_sequences ADD COLUMN IF NOT EXISTS doctor_id INT NULL;"))
                         connection.execute(text("""
                             UPDATE token_sequences ts
@@ -2732,9 +2863,15 @@ def run_database_migration():
     except Exception as error:
         print("token_sequences table creation notice:", error)
 
+from migrate_multi_branch import (
+    ensure_hospital_org_and_primary_branch,
+    upgrade as run_multi_branch_migration,
+)
+
 try:
 
     run_database_migration()
+    run_multi_branch_migration(target_engine=engine, run_backfill=True)
 
 except Exception as error:
 
@@ -4469,6 +4606,7 @@ class DoctorCreate(BaseModel):
     room_number: Optional[str] = None
     token_fee: Optional[int] = 50
     is_available: bool = True
+    branch_id: Optional[int] = None
 
 class HospitalDoctorCreate(BaseModel):
     name: str
@@ -4484,6 +4622,7 @@ class HospitalDoctorCreate(BaseModel):
     end_time: Optional[str] = None
     is_available: bool = True
     image_url: Optional[str] = None
+    branch_id: Optional[int] = None
 
 class DoctorUpdateRequest(BaseModel):
     name: Optional[str] = None
@@ -4496,6 +4635,7 @@ class DoctorUpdateRequest(BaseModel):
     available_days: Optional[str] = None
     start_time: Optional[str] = None
     end_time: Optional[str] = None
+    branch_id: Optional[int] = None
 
 
 class TokenRequest(BaseModel):
@@ -4508,6 +4648,9 @@ class TokenRequest(BaseModel):
     patient_age: Optional[int] = None
     patient_gender: Optional[str] = None
     hospital: Optional[str] = ""
+    hospital_id: Optional[int] = None
+    branch_id: Optional[int] = None
+    doctor_id: Optional[int] = None
     department: Optional[str] = ""
     doctor: Optional[str] = ""
     appointment_date: Optional[date] = None
@@ -4526,6 +4669,9 @@ class CreateOrderRequest(BaseModel):
     patient_age: Optional[int] = None
     patient_gender: Optional[str] = None
     hospital: str
+    hospital_id: Optional[int] = None
+    branch_id: Optional[int] = None
+    doctor_id: Optional[int] = None
     department: str
     doctor: str
     appointment_date: Optional[date] = None
@@ -4560,6 +4706,8 @@ class WalkInTokenRequest(BaseModel):
     patient_name: str
     department: str
     doctor: str
+    doctor_id: Optional[int] = None
+    branch_id: Optional[int] = None
     token_number: Optional[int] = None
     patient_phone: Optional[str] = None
     notes: Optional[str] = None
@@ -4801,11 +4949,41 @@ def resolve_hospital_coordinates(hospital):
             return c_lat, c_lng
     return (str(lat).strip() if lat else None), (str(lng).strip() if lng else None)
 
+def _branch_to_dict(branch) -> dict:
+    if not branch:
+        return None
+    return {
+        "id": branch.id,
+        "hospital_id": branch.hospital_id,
+        "organization_id": getattr(branch, "organization_id", None),
+        "branch_code": getattr(branch, "branch_code", None) or f"BR-{branch.hospital_id}-{branch.id:02d}",
+        "branch_name": branch.branch_name,
+        "city": branch.city,
+        "address": branch.address,
+        "phone": branch.phone,
+        "email": branch.email,
+        "opening_time": branch.opening_time or "09:00",
+        "closing_time": branch.closing_time or "21:00",
+        "operating_hours_12h": f"{format_time_12h(branch.opening_time or '09:00')} - {format_time_12h(branch.closing_time or '21:00')}",
+        "break_start_time": getattr(branch, "break_start_time", None) or "13:00",
+        "break_end_time": getattr(branch, "break_end_time", None) or "14:00",
+        "daily_token_limit": getattr(branch, "daily_token_limit", None) or 100,
+        "ambulance_phone": getattr(branch, "ambulance_phone", None),
+        "latitude": branch.latitude,
+        "longitude": branch.longitude,
+        "opd_rooms": json.loads(branch.opd_rooms_json or "[]") if getattr(branch, "opd_rooms_json", None) else [],
+        "facilities": json.loads(branch.facilities_json or "[]") if getattr(branch, "facilities_json", None) else [],
+        "is_primary": bool(getattr(branch, "is_primary", False)),
+        "is_active": bool(getattr(branch, "is_active", True)),
+    }
+
+
 def hospital_to_dict(hospital, include_finance: bool = True):
 
 
     return {
         "id": hospital.id,
+        "organization_id": getattr(hospital, "organization_id", None) or hospital.id,
         "name": hospital.name,
         "email": hospital.email,
         "phone": hospital.phone,
@@ -4890,6 +5068,7 @@ def hospital_to_dict(hospital, include_finance: bool = True):
 def public_hospital_to_dict(hospital):
     return {
         "id": hospital.id,
+        "organization_id": getattr(hospital, "organization_id", None) or hospital.id,
         "name": hospital.name,
         "phone": hospital.phone,
         "city": hospital.city,
@@ -4926,15 +5105,15 @@ def format_time_12h(time_str: str | None) -> str | None:
     except Exception:
         return time_str
 
-def doctor_to_dict(doctor, hospital=None):
+def doctor_to_dict(doctor, hospital=None, branch=None):
 
     start_12h = format_time_12h(doctor.start_time)
     end_12h = format_time_12h(doctor.end_time)
     hours_12h = f"{start_12h} - {end_12h}" if (start_12h and end_12h) else None
 
     hosp_name = getattr(hospital, "name", None)
-    hosp_city = getattr(hospital, "city", None)
-    hosp_address = getattr(hospital, "address", None)
+    hosp_city = getattr(branch, "city", None) or getattr(hospital, "city", None)
+    hosp_address = getattr(branch, "address", None) or getattr(hospital, "address", None)
     hosp_lat, hosp_lng = resolve_hospital_coordinates(hospital) if hospital else (None, None)
     hosp_fee = getattr(hospital, "token_fee", 0)
     doc_fee = getattr(doctor, "token_fee", None)
@@ -4949,6 +5128,12 @@ def doctor_to_dict(doctor, hospital=None):
     return {
         "id": doctor.id,
         "hospital_id": doctor.hospital_id,
+        "organization_id": getattr(doctor, "organization_id", None) or (getattr(hospital, "organization_id", None) if hospital else None),
+        "branch_id": getattr(doctor, "branch_id", None),
+        "branch_name": getattr(branch, "branch_name", None),
+        "branch_city": getattr(branch, "city", None) or getattr(hospital, "city", None),
+        "branch_address": getattr(branch, "address", None) or getattr(hospital, "address", None),
+        "branch_phone": getattr(branch, "phone", None) or getattr(hospital, "phone", None),
         "name": doctor.name,
         "department": doctor.department,
         "specialization": doctor.specialization,
@@ -4992,6 +5177,10 @@ def token_to_dict(token):
         "patient_name": token.patient_name,
         "hospital": token.hospital,
         "hospital_id": token.hospital_id,
+        "organization_id": getattr(token, "organization_id", None),
+        "branch_id": getattr(token, "branch_id", None),
+        "branch_name": getattr(token, "branch_name", None),
+        "doctor_id": getattr(token, "doctor_id", None),
         "department": token.department,
         "doctor": token.doctor,
         "token_number": token.token_number,
@@ -5064,6 +5253,108 @@ def get_ist_today() -> date:
     return (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
 
 
+def _resolve_hospital_doctor_and_branch(
+    db: Session,
+    hospital_name: str = "",
+    hospital_id: Optional[int] = None,
+    branch_id: Optional[int] = None,
+    doctor_id: Optional[int] = None,
+    department: str = "",
+    doctor_name: str = "",
+    require_available: bool = False,
+):
+    """Resolves published Hospital, optional HospitalBranch, and Doctor scoped to that branch/hospital."""
+    hospital = None
+    if hospital_id is not None:
+        hospital = (
+            db.query(Hospital)
+            .filter(
+                Hospital.id == int(hospital_id),
+                Hospital.approval_status == "APPROVED",
+                Hospital.is_published == True,
+                Hospital.is_deleted == False,
+            )
+            .first()
+        )
+        if not hospital:
+            raise HTTPException(status_code=404, detail="Hospital not found or not published")
+    else:
+        clean_hosp = (hospital_name or "").strip()
+        if not clean_hosp:
+            raise HTTPException(status_code=400, detail="Hospital is required")
+        hospital = find_published_hospital(db, clean_hosp)
+
+    branch = None
+    if branch_id is not None:
+        branch = (
+            db.query(HospitalBranch)
+            .filter(
+                HospitalBranch.id == int(branch_id),
+                HospitalBranch.hospital_id == hospital.id,
+                HospitalBranch.is_active == True,
+            )
+            .first()
+        )
+        if not branch:
+            raise HTTPException(status_code=404, detail="Selected hospital branch was not found or is inactive.")
+
+    doctor = None
+    if doctor_id is not None:
+        q = db.query(Doctor).filter(Doctor.id == int(doctor_id), Doctor.hospital_id == hospital.id)
+        if branch is not None:
+            q = q.filter(_branch_filter_clause(db, Doctor, branch.id))
+        if require_available:
+            q = q.filter(Doctor.is_available == True)
+        doctor = q.first()
+
+    if not doctor and (doctor_name or "").strip():
+        raw_doc = doctor_name.strip()
+        clean_doc_search = re.sub(r'^(dr\.|dr|mr\.|mr)\s*', '', raw_doc, flags=re.I).strip()
+        clean_dept = (department or "").strip().lower()
+        q = db.query(Doctor).filter(Doctor.hospital_id == hospital.id)
+        if branch is not None:
+            q = q.filter(_branch_filter_clause(db, Doctor, branch.id))
+        if clean_dept:
+            q = q.filter(func.lower(Doctor.department) == clean_dept)
+        if require_available:
+            q = q.filter(Doctor.is_available == True)
+        doctor = q.filter(
+            or_(
+                func.lower(Doctor.name) == raw_doc.lower(),
+                func.lower(Doctor.name) == clean_doc_search.lower(),
+                Doctor.name.ilike(f"%{clean_doc_search}%"),
+            )
+        ).first()
+        if not doctor and clean_dept:
+            q2 = db.query(Doctor).filter(Doctor.hospital_id == hospital.id)
+            if branch is not None:
+                q2 = q2.filter(_branch_filter_clause(db, Doctor, branch.id))
+            if require_available:
+                q2 = q2.filter(Doctor.is_available == True)
+            doctor = q2.filter(
+                or_(
+                    func.lower(Doctor.name) == raw_doc.lower(),
+                    func.lower(Doctor.name) == clean_doc_search.lower(),
+                    Doctor.name.ilike(f"%{clean_doc_search}%"),
+                )
+            ).first()
+
+    if not doctor:
+        raise HTTPException(status_code=404, detail="Doctor not found")
+
+    if branch is None:
+        if getattr(doctor, "branch_id", None):
+            branch = db.query(HospitalBranch).filter(HospitalBranch.id == doctor.branch_id).first()
+        if branch is None:
+            branch = (
+                db.query(HospitalBranch)
+                .filter(HospitalBranch.hospital_id == hospital.id, HospitalBranch.is_active == True)
+                .order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc())
+                .first()
+            )
+    return hospital, doctor, branch
+
+
 def allocate_token_number(
     db,
     hospital_id: int,
@@ -5071,13 +5362,14 @@ def allocate_token_number(
     doctor: str,
     appointment_date: date,
     doctor_id: Optional[int] = None,
+    branch_id: Optional[int] = None,
 ) -> int:
     """
     Centralized, atomic token number allocation function for Q-Arovia.
     Used for both Online Bookings and Walk-in OPD Registrations.
     Uses PostgreSQL row locking (SELECT ... FOR UPDATE) on token_sequences
     to ensure 100% strict atomicity and zero duplicate allocations under concurrent registrations.
-    Separates token counters per (hospital_id, doctor_id, appointment_date).
+    Separates token counters per (hospital_id, branch_id, doctor_id, appointment_date).
     """
     if isinstance(appointment_date, str):
         try:
@@ -5095,61 +5387,63 @@ def allocate_token_number(
     clean_dept = (department or "").strip()
     clean_doc = (doctor or "").strip()
 
-    # Canonical doctor lookup to prevent case/prefix mismatches
+    # Canonical doctor lookup to prevent case/prefix mismatches (scoped by branch_id if provided)
     if not doctor_id and (clean_doc or clean_dept):
         clean_doc_search = re.sub(r'^(dr\.|dr|mr\.|mr)\s*', '', clean_doc, flags=re.I).strip()
-        doc_record = (
-            db.query(Doctor)
-            .filter(
-                Doctor.hospital_id == hospital_id,
-                or_(
-                    func.lower(Doctor.name) == clean_doc.lower(),
-                    func.lower(Doctor.name) == clean_doc_search.lower(),
-                    Doctor.name.ilike(f"%{clean_doc_search}%")
-                )
+        dq = db.query(Doctor).filter(Doctor.hospital_id == hospital_id)
+        if branch_id is not None:
+            dq = dq.filter(Doctor.branch_id == int(branch_id))
+        doc_record = dq.filter(
+            or_(
+                func.lower(Doctor.name) == clean_doc.lower(),
+                func.lower(Doctor.name) == clean_doc_search.lower(),
+                Doctor.name.ilike(f"%{clean_doc_search}%")
             )
-            .first()
-        )
+        ).first()
         if doc_record:
             doctor_id = doc_record.id
             clean_doc = doc_record.name
             clean_dept = doc_record.department
+            if branch_id is None:
+                branch_id = getattr(doc_record, "branch_id", None)
     elif doctor_id:
         doc_record = db.query(Doctor).filter(Doctor.id == doctor_id, Doctor.hospital_id == hospital_id).first()
         if doc_record:
             clean_doc = doc_record.name
             clean_dept = doc_record.department
+            if branch_id is None:
+                branch_id = getattr(doc_record, "branch_id", None)
 
-    # Check maximum existing token allocated in tokens table for this doctor and date
-    max_in_tokens = (
-        db.query(func.max(Token.token_number))
-        .filter(
-            Token.hospital_id == hospital_id,
-            Token.appointment_date == appointment_date,
-            or_(
-                Token.doctor_id == doctor_id if doctor_id else False,
-                func.lower(Token.doctor) == clean_doc.lower()
-            )
-        )
-        .scalar() or 0
+    # Check maximum existing token allocated in tokens table for this doctor and date (isolated by doctor_id/branch_id)
+    tok_q = db.query(func.max(Token.token_number)).filter(
+        Token.hospital_id == hospital_id,
+        Token.appointment_date == appointment_date,
     )
+    if doctor_id:
+        tok_q = tok_q.filter(Token.doctor_id == doctor_id)
+    else:
+        if branch_id is not None:
+            tok_q = tok_q.filter(Token.branch_id == int(branch_id))
+        tok_q = tok_q.filter(func.lower(Token.doctor) == clean_doc.lower())
+    max_in_tokens = tok_q.scalar() or 0
 
-    # Lock existing sequence row using SELECT ... FOR UPDATE
+    # Lock existing sequence row using SELECT ... FOR UPDATE (strict doctor_id match prevents cross-branch mixing)
     seq_last = 0
     seq_row = None
     if doctor_id:
         seq_row = db.execute(text("""
             SELECT last_token_number FROM token_sequences
             WHERE hospital_id = :h_id AND appointment_date = :dt
-              AND (doctor_id = :d_id OR LOWER(doctor) = LOWER(:d_name))
+              AND doctor_id = :d_id
             ORDER BY last_token_number DESC
             LIMIT 1
             FOR UPDATE
-        """), {"h_id": hospital_id, "d_id": doctor_id, "d_name": clean_doc, "dt": appointment_date}).first()
+        """), {"h_id": hospital_id, "d_id": doctor_id, "dt": appointment_date}).first()
     else:
         seq_row = db.execute(text("""
             SELECT last_token_number FROM token_sequences
             WHERE hospital_id = :h_id AND appointment_date = :dt
+              AND doctor_id IS NULL
               AND LOWER(doctor) = LOWER(:d_name)
             ORDER BY last_token_number DESC
             LIMIT 1
@@ -5166,11 +5460,10 @@ def allocate_token_number(
             db.execute(text("""
                 UPDATE token_sequences
                 SET last_token_number = :next_num,
-                    doctor_id = COALESCE(:d_id, doctor_id),
                     doctor = :d_name,
                     department = :dept
                 WHERE hospital_id = :h_id AND appointment_date = :dt
-                  AND (doctor_id = :d_id OR LOWER(doctor) = LOWER(:d_name))
+                  AND doctor_id = :d_id
             """), {"next_num": next_token, "d_id": doctor_id, "d_name": clean_doc, "dept": clean_dept, "h_id": hospital_id, "dt": appointment_date})
         else:
             db.execute(text("""
@@ -5179,6 +5472,7 @@ def allocate_token_number(
                     doctor = :d_name,
                     department = :dept
                 WHERE hospital_id = :h_id AND appointment_date = :dt
+                  AND doctor_id IS NULL
                   AND LOWER(doctor) = LOWER(:d_name)
             """), {"next_num": next_token, "d_name": clean_doc, "dept": clean_dept, "h_id": hospital_id, "dt": appointment_date})
     else:
@@ -5196,24 +5490,34 @@ def allocate_token_number(
                 seq_row2 = db.execute(text("""
                     SELECT last_token_number FROM token_sequences
                     WHERE hospital_id = :h_id AND appointment_date = :dt
-                      AND (doctor_id = :d_id OR LOWER(doctor) = LOWER(:d_name))
+                      AND doctor_id = :d_id
                     FOR UPDATE
-                """), {"h_id": hospital_id, "d_id": doctor_id, "d_name": clean_doc, "dt": appointment_date}).first()
+                """), {"h_id": hospital_id, "d_id": doctor_id, "dt": appointment_date}).first()
             else:
                 seq_row2 = db.execute(text("""
                     SELECT last_token_number FROM token_sequences
                     WHERE hospital_id = :h_id AND appointment_date = :dt
+                      AND doctor_id IS NULL
                       AND LOWER(doctor) = LOWER(:d_name)
                     FOR UPDATE
                 """), {"h_id": hospital_id, "d_name": clean_doc, "dt": appointment_date}).first()
             seq_last2 = seq_row2[0] if seq_row2 and seq_row2[0] is not None else 0
             next_token = max(int(seq_last2), int(max_in_tokens)) + 1
-            db.execute(text("""
-                UPDATE token_sequences
-                SET last_token_number = :next_num
-                WHERE hospital_id = :h_id AND appointment_date = :dt
-                  AND (doctor_id = :d_id OR LOWER(doctor) = LOWER(:d_name))
-            """), {"next_num": next_token, "h_id": hospital_id, "d_id": doctor_id, "d_name": clean_doc, "dt": appointment_date})
+            if doctor_id:
+                db.execute(text("""
+                    UPDATE token_sequences
+                    SET last_token_number = :next_num
+                    WHERE hospital_id = :h_id AND appointment_date = :dt
+                      AND doctor_id = :d_id
+                """), {"next_num": next_token, "h_id": hospital_id, "d_id": doctor_id, "dt": appointment_date})
+            else:
+                db.execute(text("""
+                    UPDATE token_sequences
+                    SET last_token_number = :next_num
+                    WHERE hospital_id = :h_id AND appointment_date = :dt
+                      AND doctor_id IS NULL
+                      AND LOWER(doctor) = LOWER(:d_name)
+                """), {"next_num": next_token, "h_id": hospital_id, "d_name": clean_doc, "dt": appointment_date})
 
     return int(next_token)
 
@@ -5224,13 +5528,14 @@ def get_next_available_token(
     department: str = "",
     doctor: str = "",
     doctor_id: Optional[int] = None,
+    branch_id: Optional[int] = None,
     appointment_date: Optional[date] = None,
     db: Session = Depends(get_db),
 ):
     """
     Returns the dynamic next available token number, currently serving token,
-    and waiting queue count separately for each hospital and doctor.
-    When All Doctors is selected, aggregates the hospital-wide queue without mixing statistics.
+    and waiting queue count separately for each hospital, branch, and doctor.
+    When All Doctors is selected, aggregates the selected branch/hospital queue without mixing statistics.
     Never hardcodes 8 or any other fixed number.
     """
     target_date = appointment_date or get_ist_today()
@@ -5241,29 +5546,31 @@ def get_next_available_token(
     if clean_doc or doctor_id:
         if not doctor_id:
             clean_doc_search = re.sub(r'^(dr\.|dr|mr\.|mr)\s*', '', clean_doc, flags=re.I).strip()
-            doc_record = (
-                db.query(Doctor)
-                .filter(
-                    Doctor.hospital_id == hospital_id,
-                    or_(
-                        func.lower(Doctor.name) == clean_doc.lower(),
-                        func.lower(Doctor.name) == clean_doc_search.lower(),
-                        Doctor.name.ilike(f"%{clean_doc_search}%")
-                    )
+            dq = db.query(Doctor).filter(Doctor.hospital_id == hospital_id)
+            if branch_id is not None:
+                dq = dq.filter(Doctor.branch_id == int(branch_id))
+            doc_record = dq.filter(
+                or_(
+                    func.lower(Doctor.name) == clean_doc.lower(),
+                    func.lower(Doctor.name) == clean_doc_search.lower(),
+                    Doctor.name.ilike(f"%{clean_doc_search}%")
                 )
-                .first()
-            )
+            ).first()
             if doc_record:
                 doctor_id = doc_record.id
                 clean_doc = doc_record.name
                 clean_dept = doc_record.department
+                if branch_id is None:
+                    branch_id = getattr(doc_record, "branch_id", None)
         elif doctor_id:
             doc_record = db.query(Doctor).filter(Doctor.id == doctor_id, Doctor.hospital_id == hospital_id).first()
             if doc_record:
                 clean_doc = doc_record.name
                 clean_dept = doc_record.department
+                if branch_id is None:
+                    branch_id = getattr(doc_record, "branch_id", None)
 
-        # High-performance consolidated queue metrics query (1 single database roundtrip)
+        # High-performance consolidated queue metrics query isolated per doctor_id when known
         stats_row = db.execute(text("""
             SELECT 
                 COALESCE(MAX(t.token_number), 0) AS max_token,
@@ -5272,21 +5579,22 @@ def get_next_available_token(
                 COALESCE((
                     SELECT MAX(last_token_number) FROM token_sequences 
                     WHERE hospital_id = :h_id AND appointment_date = :dt 
-                      AND ((:d_id IS NOT NULL AND doctor_id = :d_id) OR LOWER(doctor) = LOWER(:d_name))
+                      AND ((:d_id IS NOT NULL AND doctor_id = :d_id) OR (:d_id IS NULL AND LOWER(doctor) = LOWER(:d_name)))
                 ), 0) AS seq_last,
                 (
                     SELECT token_number FROM tokens 
                     WHERE hospital_id = :h_id AND appointment_date = :dt 
-                      AND ((:d_id IS NOT NULL AND doctor_id = :d_id) OR LOWER(doctor) = LOWER(:d_name))
+                      AND ((:d_id IS NOT NULL AND doctor_id = :d_id) OR (:d_id IS NULL AND (:b_id IS NULL OR branch_id = :b_id) AND LOWER(doctor) = LOWER(:d_name)))
                       AND status = 'serving' 
                     ORDER BY called_at DESC, id DESC LIMIT 1
                 ) AS serving_tok
             FROM tokens t
             WHERE t.hospital_id = :h_id AND t.appointment_date = :dt
-              AND ((:d_id IS NOT NULL AND t.doctor_id = :d_id) OR LOWER(t.doctor) = LOWER(:d_name))
+              AND ((:d_id IS NOT NULL AND t.doctor_id = :d_id) OR (:d_id IS NULL AND (:b_id IS NULL OR t.branch_id = :b_id) AND LOWER(t.doctor) = LOWER(:d_name)))
         """), {
             "h_id": hospital_id,
             "d_id": doctor_id,
+            "b_id": branch_id,
             "d_name": clean_doc,
             "dt": target_date
         }).fetchone()
@@ -5302,6 +5610,7 @@ def get_next_available_token(
 
         return {
             "hospital_id": hospital_id,
+            "branch_id": branch_id,
             "doctor_id": doctor_id,
             "department": clean_dept,
             "doctor": clean_doc,
@@ -5315,11 +5624,14 @@ def get_next_available_token(
             "estimated_wait_minutes": int(waiting_cnt * 5),
         }
     else:
-        # ALL DOCTORS OVERVIEW - Bulk Aggregated Queries (O(1) database roundtrips, eliminating N+1 query storms)
-        doctors = db.query(Doctor).filter(Doctor.hospital_id == hospital_id).all()
+        # ALL DOCTORS OVERVIEW - Bulk Aggregated Queries scoped optionally by branch_id
+        doc_q = db.query(Doctor).filter(Doctor.hospital_id == hospital_id)
+        if branch_id is not None:
+            doc_q = doc_q.filter(Doctor.branch_id == int(branch_id))
+        doctors = doc_q.all()
 
         # 1. Bulk aggregate max token and waiting counts from tokens
-        tokens_agg = db.query(
+        tok_agg_q = db.query(
             Token.doctor_id,
             func.lower(Token.doctor).label("doc_name_lower"),
             func.max(Token.token_number).label("max_token"),
@@ -5328,7 +5640,10 @@ def get_next_available_token(
             Token.hospital_id == hospital_id,
             Token.appointment_date == target_date,
             Token.status != "cancelled"
-        ).group_by(Token.doctor_id, func.lower(Token.doctor)).all()
+        )
+        if branch_id is not None:
+            tok_agg_q = tok_agg_q.filter(Token.branch_id == int(branch_id))
+        tokens_agg = tok_agg_q.group_by(Token.doctor_id, func.lower(Token.doctor)).all()
 
         max_token_map = {}
         waiting_map = {}
@@ -5336,7 +5651,7 @@ def get_next_available_token(
             if row.doctor_id:
                 max_token_map[f"id_{row.doctor_id}"] = row.max_token or 0
                 waiting_map[f"id_{row.doctor_id}"] = row.waiting_count or 0
-            if row.doc_name_lower:
+            if row.doc_name_lower and branch_id is None:
                 max_token_map[f"name_{row.doc_name_lower}"] = row.max_token or 0
                 waiting_map[f"name_{row.doc_name_lower}"] = row.waiting_count or 0
 
@@ -5355,11 +5670,11 @@ def get_next_available_token(
             m_seq = s_row[2] or 0
             if d_id:
                 seq_map[f"id_{d_id}"] = m_seq
-            if d_name:
+            if d_name and branch_id is None:
                 seq_map[f"name_{d_name}"] = m_seq
 
         # 3. Bulk fetch currently serving tokens
-        serving_agg = db.query(
+        srv_q = db.query(
             Token.doctor_id,
             func.lower(Token.doctor).label("doc_name_lower"),
             Token.token_number
@@ -5367,7 +5682,10 @@ def get_next_available_token(
             Token.hospital_id == hospital_id,
             Token.appointment_date == target_date,
             Token.status == "serving"
-        ).order_by(Token.called_at.desc(), Token.id.desc()).all()
+        )
+        if branch_id is not None:
+            srv_q = srv_q.filter(Token.branch_id == int(branch_id))
+        serving_agg = srv_q.order_by(Token.called_at.desc(), Token.id.desc()).all()
 
         serving_map = {}
         for srv in serving_agg:
@@ -5375,7 +5693,7 @@ def get_next_available_token(
             key_name = f"name_{srv.doc_name_lower}" if srv.doc_name_lower else None
             if key_id and key_id not in serving_map:
                 serving_map[key_id] = srv.token_number
-            if key_name and key_name not in serving_map:
+            if key_name and branch_id is None and key_name not in serving_map:
                 serving_map[key_name] = srv.token_number
 
         doc_queues = []
@@ -5384,19 +5702,20 @@ def get_next_available_token(
 
         for d in doctors:
             d_name_l = d.name.lower().strip()
-            m_tok = max(max_token_map.get(f"id_{d.id}", 0), max_token_map.get(f"name_{d_name_l}", 0))
-            s_tok = max(seq_map.get(f"id_{d.id}", 0), seq_map.get(f"name_{d_name_l}", 0))
+            m_tok = max_token_map.get(f"id_{d.id}", 0) or (max_token_map.get(f"name_{d_name_l}", 0) if branch_id is None else 0)
+            s_tok = seq_map.get(f"id_{d.id}", 0) or (seq_map.get(f"name_{d_name_l}", 0) if branch_id is None else 0)
             n_tok = max(int(m_tok), int(s_tok)) + 1
 
-            srv_tok = serving_map.get(f"id_{d.id}") or serving_map.get(f"name_{d_name_l}")
+            srv_tok = serving_map.get(f"id_{d.id}") or (serving_map.get(f"name_{d_name_l}") if branch_id is None else None)
             if srv_tok:
                 serving_tokens_list.append(f"#{srv_tok} (Dr. {d.name})")
 
-            w_cnt = max(waiting_map.get(f"id_{d.id}", 0), waiting_map.get(f"name_{d_name_l}", 0))
+            w_cnt = waiting_map.get(f"id_{d.id}", 0) or (waiting_map.get(f"name_{d_name_l}", 0) if branch_id is None else 0)
             total_waiting += w_cnt
 
             doc_queues.append({
                 "doctor_id": d.id,
+                "branch_id": getattr(d, "branch_id", None),
                 "doctor_name": d.name,
                 "department": d.department,
                 "next_token_number": n_tok,
@@ -5406,6 +5725,7 @@ def get_next_available_token(
 
         return {
             "hospital_id": hospital_id,
+            "branch_id": branch_id,
             "doctor_id": None,
             "department": "",
             "doctor": "All Doctors",
@@ -5431,7 +5751,10 @@ def reset_doctor_queue(
     """Resets the token counter for a specific doctor on a given date (authorized hospital or admin only)."""
     user_role = current_user.get("role")
     if user_role == "hospital":
-        if current_user.get("staff_id") is not None:
+        acc_role = current_user.get("account_role") or _resolve_hospital_account_role(
+            current_user.get("staff_id"), current_user.get("staff_role")
+        )
+        if acc_role == "hospital_staff" or (acc_role == "branch_manager" and not current_user.get("can_view_finance")):
             raise HTTPException(
                 status_code=403,
                 detail="Hospital Owner permission required to access financial collection history.",
@@ -6880,6 +7203,17 @@ async def register_hospital(
 
     db.refresh(hospital)
 
+    # Auto-create Hospital Organization & Initial Primary Branch (zero manual step needed)
+    org_obj = None
+    primary_branch = None
+    try:
+        org_obj, primary_branch = ensure_hospital_org_and_primary_branch(db, hospital)
+        db.commit()
+        db.refresh(hospital)
+    except Exception as org_err:
+        logging.warning("Organization/Primary branch auto-creation warning: %s", org_err)
+        db.rollback()
+
     # Invalidate/delete verified OTP after successful hospital registration
     try:
         db.query(RegistrationOTP).filter(
@@ -6955,6 +7289,18 @@ async def register_hospital(
             hospital_to_dict(
                 hospital
             ),
+        "organization_id": org_obj.id if org_obj else getattr(hospital, "organization_id", None),
+        "branch": {
+            "id": primary_branch.id,
+            "hospital_id": primary_branch.hospital_id,
+            "organization_id": primary_branch.organization_id,
+            "branch_name": primary_branch.branch_name,
+            "branch_code": getattr(primary_branch, "branch_code", None),
+            "city": primary_branch.city,
+            "address": primary_branch.address,
+            "phone": primary_branch.phone,
+            "is_primary": True,
+        } if primary_branch else None,
 
     }
 
@@ -6963,6 +7309,93 @@ async def register_hospital(
 # ============================================================
 
 
+def _perform_staff_account_login(staff: HospitalStaff, request: Request, db: Session) -> dict:
+    if not staff.is_active:
+        raise HTTPException(status_code=403, detail="Account is deactivated. Contact hospital administrator.")
+
+    hosp = db.query(Hospital).filter(Hospital.id == staff.hospital_id).first()
+    if not hosp or getattr(hosp, "is_deleted", False) or getattr(hosp, "account_status", "ACTIVE") in ("SUSPENDED", "DEACTIVATED"):
+        raise HTTPException(status_code=403, detail="Parent hospital account is inactive or suspended.")
+
+    org, primary_branch = ensure_hospital_org_and_primary_branch(db, hosp)
+    assigned_branch = None
+    if getattr(staff, "branch_id", None) is not None:
+        assigned_branch = db.query(HospitalBranch).filter(
+            HospitalBranch.id == staff.branch_id,
+            HospitalBranch.hospital_id == hosp.id,
+        ).first()
+        if not assigned_branch or not getattr(assigned_branch, "is_active", True):
+            raise HTTPException(status_code=403, detail="Assigned hospital branch is inactive or unavailable.")
+    else:
+        assigned_branch = primary_branch
+        staff.branch_id = primary_branch.id
+
+    if getattr(staff, "organization_id", None) is None:
+        staff.organization_id = org.id
+    if getattr(staff, "user_id", None) is None:
+        staff.user_id = staff.id
+
+    acc_role = _resolve_hospital_account_role(staff.id, staff.role)
+    raw_perms = json.loads(staff.permissions_json or "[]")
+    if acc_role == "branch_manager":
+        perms = list(dict.fromkeys([p for p in raw_perms if p] or ["queue", "patients", "support", "doctors", "schedules", "branch_ops", "reports"]))
+    else:
+        allowed_staff_perms = {"queue", "patients", "support"}
+        perms = [p for p in raw_perms if p in allowed_staff_perms] or ["queue", "patients", "support"]
+
+    include_fin = bool(getattr(staff, "can_view_finance", False)) and acc_role == "branch_manager"
+    extra = {
+        "staff_id": staff.id,
+        "staff_role": staff.role or acc_role,
+        "staff_name": staff.full_name,
+        "permissions": perms,
+        "account_role": acc_role,
+        "organization_id": org.id,
+        "branch_id": assigned_branch.id if assigned_branch else None,
+        "can_manage_staff": bool(getattr(staff, "can_manage_staff", False)) and acc_role == "branch_manager",
+        "can_view_finance": include_fin,
+    }
+    access_token, refresh_token, _ = create_user_session(
+        db=db, user_id=hosp.id, role="hospital", request=request, extra_claims=extra
+    )
+    staff.last_login_at = datetime.utcnow()
+    db.commit()
+
+    br_dict = _branch_to_dict(assigned_branch)
+    return {
+        "success": True,
+        "message": "Login successful",
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "bearer",
+        "expires_in": JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        "account_role": acc_role,
+        "user_id": getattr(staff, "user_id", None) or staff.id,
+        "organization_id": org.id,
+        "branch_id": assigned_branch.id if assigned_branch else None,
+        "branch": br_dict,
+        "branches": [br_dict] if br_dict else [],
+        "staff": {
+            "id": staff.id,
+            "user_id": getattr(staff, "user_id", None) or staff.id,
+            "full_name": staff.full_name,
+            "username": getattr(staff, "username", None),
+            "email": staff.email,
+            "role": staff.role or acc_role,
+            "account_role": acc_role,
+            "permissions": perms,
+            "organization_id": org.id,
+            "branch_id": assigned_branch.id if assigned_branch else None,
+            "branch_name": assigned_branch.branch_name if assigned_branch else None,
+            "can_manage_staff": bool(getattr(staff, "can_manage_staff", False)) and acc_role == "branch_manager",
+            "can_view_branch_reports": bool(getattr(staff, "can_view_branch_reports", True)) and acc_role == "branch_manager",
+            "can_view_finance": include_fin,
+        },
+        "hospital": hospital_to_dict(hosp, include_finance=include_fin),
+    }
+
+
+@app.post("/hospital-accounts/login")
 @app.post("/hospitals/login")
 def hospital_login(
     data: HospitalLogin,
@@ -6970,47 +7403,80 @@ def hospital_login(
     db: Session = Depends(get_db),
 ):
     check_login_rate_limit(request)
-    email = data.email.strip().lower()
+    identifier = data.email.strip().lower()
 
     hospital = (
         db.query(Hospital)
-        .filter(Hospital.email == email)
+        .filter(func.lower(Hospital.email) == identifier)
         .first()
     )
 
-    if not hospital or not verify_password(
-        data.password,
-        hospital.password or "",
-    ):
+    if hospital:
+        if not verify_password(data.password, hospital.password or ""):
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid hospital email or password",
+            )
+
+        if getattr(hospital, "is_deleted", False) or getattr(hospital, "account_status", "ACTIVE") in ("SUSPENDED", "DEACTIVATED"):
+            raise HTTPException(
+                status_code=403,
+                detail="This hospital account has been suspended, deleted, or deactivated. Please contact Q-Arovia administrator.",
+            )
+
+        org, primary_branch = ensure_hospital_org_and_primary_branch(db, hospital)
+        branches = (
+            db.query(HospitalBranch)
+            .filter(HospitalBranch.hospital_id == hospital.id, HospitalBranch.is_active == True)
+            .order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc())
+            .all()
+        )
+        access_token, refresh_token, session = create_user_session(
+            db=db,
+            user_id=hospital.id,
+            role="hospital",
+            request=request,
+            extra_claims={
+                "account_role": "hospital_owner",
+                "organization_id": org.id,
+            },
+        )
+        db.commit()
+
+        return {
+            "success": True,
+            "message": "Hospital login successful",
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "token_type": "bearer",
+            "expires_in": JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            "account_role": "hospital_owner",
+            "user_id": hospital.id,
+            "organization_id": org.id,
+            "branch_id": primary_branch.id if primary_branch else None,
+            "branch": _branch_to_dict(primary_branch),
+            "branches": [_branch_to_dict(b) for b in branches],
+            "hospital": hospital_to_dict(hospital),
+        }
+
+    # Unified fallback: check Branch Manager or Hospital Staff by email or username
+    staff = (
+        db.query(HospitalStaff)
+        .filter(
+            or_(
+                func.lower(HospitalStaff.email) == identifier,
+                func.lower(func.coalesce(HospitalStaff.username, "")) == identifier,
+            )
+        )
+        .first()
+    )
+    if not staff or not verify_password(data.password, staff.password_hash or ""):
         raise HTTPException(
             status_code=401,
-            detail="Invalid hospital email or password",
+            detail="Invalid email/username or password",
         )
 
-    if getattr(hospital, "is_deleted", False) or getattr(hospital, "account_status", "ACTIVE") in ("SUSPENDED", "DEACTIVATED"):
-        raise HTTPException(
-            status_code=403,
-            detail="This hospital account has been suspended, deleted, or deactivated. Please contact Q-Arovia administrator.",
-        )
-
-    access_token, refresh_token, session = create_user_session(
-        db=db,
-        user_id=hospital.id,
-        role="hospital",
-        request=request,
-        extra_claims={"account_role": "hospital_owner"},
-    )
-
-    return {
-        "success": True,
-        "message": "Hospital login successful",
-        "access_token": access_token,
-        "refresh_token": refresh_token,
-        "token_type": "bearer",
-        "expires_in": JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        "account_role": "hospital_owner",
-        "hospital": hospital_to_dict(hospital),
-    }
+    return _perform_staff_account_login(staff, request=request, db=db)
 
 # ============================================================
 # HOSPITAL GOOGLE LOGIN
@@ -7282,6 +7748,19 @@ def get_hospitals(
         public_hospital_to_dict(hospital)
         for hospital in hospitals
     ]
+    if hospitals:
+        hosp_ids = [h.id for h in hospitals]
+        br_rows = db.query(HospitalBranch).filter(
+            HospitalBranch.hospital_id.in_(hosp_ids),
+            HospitalBranch.is_active == True,
+        ).order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).all()
+        br_map = {}
+        for b in br_rows:
+            br_map.setdefault(b.hospital_id, []).append(b)
+        for item in data:
+            blist = br_map.get(item["id"], [])
+            item["branches_count"] = len(blist) if blist else 1
+            item["primary_branch_id"] = blist[0].id if blist else None
     set_cached_public_hospitals(data, db=db)
     if response:
         response.headers["Cache-Control"] = "public, max-age=60"
@@ -7320,12 +7799,45 @@ def get_my_hospital_profile(
     hospital = db.query(Hospital).filter(Hospital.id == hospital_id).first()
     if not hospital or getattr(hospital, "is_deleted", False):
         raise HTTPException(status_code=404, detail="Hospital account not found or has been deactivated.")
+    org, primary_branch = ensure_hospital_org_and_primary_branch(db, hospital)
+    db.commit()
+
     is_staff = current_user.get("staff_id") is not None
-    result = hospital_to_dict(hospital, include_finance=(not is_staff))
-    result["account_role"] = "hospital_staff" if is_staff else "hospital_owner"
+    acc_role = current_user.get("account_role") or _resolve_hospital_account_role(
+        current_user.get("staff_id"), current_user.get("staff_role")
+    )
+    can_fin = (not is_staff) or (acc_role == "branch_manager" and bool(current_user.get("can_view_finance")))
+
+    if acc_role == "hospital_owner":
+        branches = (
+            db.query(HospitalBranch)
+            .filter(HospitalBranch.hospital_id == hospital.id, HospitalBranch.is_active == True)
+            .order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc())
+            .all()
+        )
+        assigned_branch = primary_branch
+    else:
+        bid = current_user.get("branch_id") or (primary_branch.id if primary_branch else None)
+        assigned_branch = (
+            db.query(HospitalBranch)
+            .filter(HospitalBranch.id == bid, HospitalBranch.hospital_id == hospital.id, HospitalBranch.is_active == True)
+            .first()
+        ) if bid else primary_branch
+        branches = [assigned_branch] if assigned_branch else []
+
+    result = hospital_to_dict(hospital, include_finance=can_fin)
+    result["account_role"] = acc_role
+    result["user_id"] = current_user.get("actor_user_id") or hospital.id
+    result["organization_id"] = current_user.get("organization_id") or org.id
+    result["branch_id"] = assigned_branch.id if assigned_branch else None
+    result["branch"] = _branch_to_dict(assigned_branch)
+    result["branches"] = [_branch_to_dict(b) for b in branches]
     result["is_staff"] = is_staff
     result["staff_id"] = current_user.get("staff_id")
     result["staff_role"] = current_user.get("staff_role") or "owner"
+    result["can_manage_staff"] = bool(current_user.get("can_manage_staff", not is_staff))
+    result["can_view_branch_reports"] = bool(current_user.get("can_view_branch_reports", not is_staff))
+    result["can_view_finance"] = can_fin
     return result
 
 @app.get("/hospitals/{hospital_id}")
@@ -7392,11 +7904,73 @@ def get_hospital(
         )
 
     result = public_hospital_to_dict(hospital)
+    branches = db.query(HospitalBranch).filter(
+        HospitalBranch.hospital_id == hospital_id,
+        HospitalBranch.is_active == True,
+    ).order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).all()
+    result["branches"] = [_branch_to_dict(b) for b in branches]
+    result["branches_count"] = len(branches)
+    result["primary_branch_id"] = branches[0].id if branches else None
     set_cached_hospital(hospital_id, result, db=db)
     if response:
         response.headers["Cache-Control"] = "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
         response.headers["X-Cache"] = "MISS"
     return result
+
+
+@app.get("/hospitals/{hospital_id}/branches")
+def get_public_hospital_branches(
+    hospital_id: int,
+    db: Session = Depends(get_db),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_security),
+):
+    """Returns active branches for Patient selection (or internal hospital/admin view)."""
+    allow_unpublished = False
+    if credentials and credentials.credentials:
+        try:
+            payload = verify_and_decode_jwt(credentials.credentials.strip())
+            actor = _verify_active_actor_and_session(payload, db=db)
+            if actor.get("role") == "admin" or (actor.get("role") == "hospital" and int(actor.get("user_id") or 0) == hospital_id):
+                allow_unpublished = True
+        except Exception:
+            pass
+
+    q = db.query(Hospital).filter(Hospital.id == hospital_id)
+    if not allow_unpublished:
+        q = q.filter(
+            Hospital.approval_status == "APPROVED",
+            Hospital.is_published == True,
+            or_(Hospital.is_deleted == False, Hospital.is_deleted.is_(None)),
+        )
+    hospital = q.first()
+    if not hospital:
+        raise HTTPException(status_code=404, detail="Hospital not found or not published.")
+
+    org, _ = ensure_hospital_org_and_primary_branch(db, hospital)
+    db.commit()
+    branches = db.query(HospitalBranch).filter(
+        HospitalBranch.hospital_id == hospital_id,
+        HospitalBranch.is_active == True,
+    ).order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).all()
+
+    doc_counts = dict(
+        db.query(Doctor.branch_id, func.count(Doctor.id))
+        .filter(Doctor.hospital_id == hospital_id, Doctor.branch_id != None)
+        .group_by(Doctor.branch_id)
+        .all()
+    )
+    out = []
+    for b in branches:
+        bd = _branch_to_dict(b)
+        bd["doctors_count"] = int(doc_counts.get(b.id, 0))
+        out.append(bd)
+    return {
+        "success": True,
+        "hospital_id": hospital.id,
+        "hospital_name": hospital.name,
+        "organization_id": org.id,
+        "branches": out,
+    }
 # ============================================================
 # DELETE DOCTOR
 # ============================================================
@@ -7405,7 +7979,7 @@ def get_hospital(
 def delete_doctor(
     doctor_id: int,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_hospital_owner),
+    current_user: dict = Depends(require_hospital_owner_or_branch_manager),
 ):
     doctor = (
         db.query(Doctor)
@@ -7423,6 +7997,7 @@ def delete_doctor(
             status_code=403,
             detail="You cannot delete another hospital's doctor",
         )
+    resolve_hospital_branch_scope(db, current_user, getattr(doctor, "branch_id", None))
 
     db.delete(doctor)
     db.commit()
@@ -7443,14 +8018,19 @@ def update_doctor(
     doctor_id: int,
     data: DoctorUpdateRequest,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_hospital_owner),
+    current_user: dict = Depends(require_hospital_owner_or_branch_manager),
 ):
     doctor = db.query(Doctor).filter(Doctor.id == doctor_id).first()
     if not doctor:
         raise HTTPException(status_code=404, detail="Doctor not found")
     if doctor.hospital_id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="You do not have permission to manage this doctor.")
+    resolve_hospital_branch_scope(db, current_user, getattr(doctor, "branch_id", None))
 
+    if getattr(data, "branch_id", None) is not None:
+        scoped = resolve_hospital_branch_scope(db, current_user, data.branch_id)
+        if scoped is not None:
+            doctor.branch_id = scoped
     if data.name is not None and data.name.strip():
         doctor.name = data.name.strip()
     if data.department is not None and data.department.strip():
@@ -7475,34 +8055,37 @@ def update_doctor(
     db.commit()
     db.refresh(doctor)
     invalidate_doctor_cache()
+    br = db.query(HospitalBranch).filter(HospitalBranch.id == doctor.branch_id).first() if getattr(doctor, "branch_id", None) else None
     try:
         broadcast_now(ws_manager.broadcast_doctor_availability_event(
-            doctor_to_dict(doctor), doctor.hospital_id
+            doctor_to_dict(doctor, branch=br), doctor.hospital_id
         ))
     except Exception as ws_err:
         logging.warning("Doctor update WS broadcast skipped: %s", ws_err)
-    return {"success": True, "message": "Doctor updated successfully", "doctor": doctor_to_dict(doctor)}
+    return {"success": True, "message": "Doctor updated successfully", "doctor": doctor_to_dict(doctor, branch=br)}
 
 
 @app.post("/doctors/{doctor_id}/toggle-availability")
 def toggle_doctor_availability_endpoint(
     doctor_id: int,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_hospital_owner),
+    current_user: dict = Depends(require_hospital_owner_or_branch_manager),
 ):
     doctor = db.query(Doctor).filter(Doctor.id == doctor_id).first()
     if not doctor:
         raise HTTPException(status_code=404, detail="Doctor not found")
     if doctor.hospital_id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="You do not have permission to manage this doctor.")
+    resolve_hospital_branch_scope(db, current_user, getattr(doctor, "branch_id", None))
 
     doctor.is_available = not bool(doctor.is_available)
     db.commit()
     db.refresh(doctor)
     invalidate_doctor_cache()
+    br = db.query(HospitalBranch).filter(HospitalBranch.id == doctor.branch_id).first() if getattr(doctor, "branch_id", None) else None
     try:
         broadcast_now(ws_manager.broadcast_doctor_availability_event(
-            doctor_to_dict(doctor), doctor.hospital_id
+            doctor_to_dict(doctor, branch=br), doctor.hospital_id
         ))
     except Exception as ws_err:
         logging.warning("Doctor toggle availability WS broadcast skipped: %s", ws_err)
@@ -7511,7 +8094,7 @@ def toggle_doctor_availability_endpoint(
         "success": True,
         "is_available": doctor.is_available,
         "message": f"Doctor status changed to {status_label}",
-        "doctor": doctor_to_dict(doctor),
+        "doctor": doctor_to_dict(doctor, branch=br),
     }
 
 
@@ -7522,7 +8105,7 @@ def update_hospital_doctor(
     doctor_id: int,
     data: DoctorUpdateRequest,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_hospital_owner),
+    current_user: dict = Depends(require_hospital_owner_or_branch_manager),
 ):
     return update_doctor(doctor_id, data, db, current_user)
 
@@ -7532,9 +8115,97 @@ def toggle_hospital_doctor_availability(
     hospital_id: int,
     doctor_id: int,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_hospital_owner),
+    current_user: dict = Depends(require_hospital_owner_or_branch_manager),
 ):
     return toggle_doctor_availability_endpoint(doctor_id, db, current_user)
+
+
+class DoctorWeeklyScheduleEntry(BaseModel):
+    weekday: int  # 0=Mon..6=Sun
+    is_working: bool = True
+    start_time: Optional[str] = "09:00"
+    end_time: Optional[str] = "17:00"
+    break_start: Optional[str] = "13:00"
+    break_end: Optional[str] = "14:00"
+    consultation_minutes: int = 7
+
+
+class DoctorWeeklyScheduleBulkRequest(BaseModel):
+    schedules: List[DoctorWeeklyScheduleEntry]
+
+
+@app.get("/hospitals/{hospital_id}/doctors/{doctor_id}/schedule")
+@app.get("/doctors/{doctor_id}/schedule")
+def get_doctor_weekly_schedule(
+    doctor_id: int,
+    hospital_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+):
+    doctor = db.query(Doctor).filter(Doctor.id == doctor_id).first()
+    if not doctor:
+        raise HTTPException(status_code=404, detail="Doctor not found")
+    rows = db.query(DoctorWeeklySchedule).filter(
+        DoctorWeeklySchedule.doctor_id == doctor_id
+    ).order_by(DoctorWeeklySchedule.weekday.asc()).all()
+    return {
+        "success": True,
+        "doctor_id": doctor.id,
+        "branch_id": getattr(doctor, "branch_id", None),
+        "schedules": [
+            {
+                "weekday": r.weekday,
+                "is_working": bool(r.is_working),
+                "start_time": r.start_time,
+                "end_time": r.end_time,
+                "break_start": r.break_start,
+                "break_end": r.break_end,
+                "consultation_minutes": r.consultation_minutes,
+            }
+            for r in rows
+        ],
+    }
+
+
+@app.put("/hospitals/{hospital_id}/doctors/{doctor_id}/schedule")
+@app.put("/doctors/{doctor_id}/schedule")
+def upsert_doctor_weekly_schedule(
+    doctor_id: int,
+    data: DoctorWeeklyScheduleBulkRequest,
+    hospital_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_hospital_owner_or_branch_manager),
+):
+    doctor = db.query(Doctor).filter(Doctor.id == doctor_id).first()
+    if not doctor:
+        raise HTTPException(status_code=404, detail="Doctor not found")
+    if doctor.hospital_id != current_user["user_id"]:
+        raise HTTPException(status_code=403, detail="You cannot manage schedules for another hospital's doctor.")
+    resolve_hospital_branch_scope(db, current_user, getattr(doctor, "branch_id", None))
+
+    existing = {
+        r.weekday: r
+        for r in db.query(DoctorWeeklySchedule).filter(DoctorWeeklySchedule.doctor_id == doctor.id).all()
+    }
+    for entry in data.schedules:
+        if entry.weekday < 0 or entry.weekday > 6:
+            continue
+        row = existing.get(entry.weekday)
+        if not row:
+            row = DoctorWeeklySchedule(
+                doctor_id=doctor.id,
+                organization_id=getattr(doctor, "organization_id", None),
+                branch_id=getattr(doctor, "branch_id", None),
+                weekday=entry.weekday,
+            )
+            db.add(row)
+        row.is_working = bool(entry.is_working)
+        row.start_time = entry.start_time
+        row.end_time = entry.end_time
+        row.break_start = entry.break_start
+        row.break_end = entry.break_end
+        row.consultation_minutes = max(2, min(60, int(entry.consultation_minutes or 7)))
+    db.commit()
+    return {"success": True, "message": "Doctor OPD schedule updated."}
 
 # ============================================================
 # UPDATE HOSPITAL PROFILE
@@ -7737,6 +8408,7 @@ def save_hospital_location(
 )
 def get_departments(
     hospital_id: int,
+    branch_id: Optional[int] = None,
     db: Session = Depends(get_db),
 ):
 
@@ -7756,14 +8428,10 @@ def get_departments(
             detail="Hospital not found",
         )
 
-    doctors = (
-        db.query(Doctor)
-        .filter(
-            Doctor.hospital_id ==
-            hospital_id
-        )
-        .all()
-    )
+    dq = db.query(Doctor).filter(Doctor.hospital_id == hospital_id)
+    if branch_id is not None:
+        dq = dq.filter(_branch_filter_clause(db, Doctor, branch_id))
+    doctors = dq.all()
 
     departments = sorted(
         list(
@@ -7799,11 +8467,12 @@ def invalidate_doctor_cache(db: Optional[Session] = None):
 @app.get("/doctors")
 def get_doctors(
     hospital_id: Optional[int] = None,
+    branch_id: Optional[int] = None,
     department: Optional[str] = None,
     response: Response = None,
     db: Session = Depends(get_db),
 ):
-    cache_key = f"all_{hospital_id}_{department}"
+    cache_key = f"all_{hospital_id}_{branch_id}_{department}"
     cached = get_cached_doctors(cache_key, db=db)
     if cached is not None:
         if response:
@@ -7846,6 +8515,9 @@ def get_doctors(
             )
         )
 
+    if branch_id is not None:
+        query = query.filter(_branch_filter_clause(db, Doctor, branch_id))
+
     if department:
         query = query.filter(
             Doctor.department == department
@@ -7859,15 +8531,20 @@ def get_doctors(
         .all()
     )
 
-    # Pre-fetch hospitals for location & nearby sorting
+    # Pre-fetch hospitals & branches for location & branch-specific details
     hosp_ids = {d.hospital_id for d in doctors if d.hospital_id}
     hospitals_by_id = {}
     if hosp_ids:
         for h in db.query(Hospital).filter(Hospital.id.in_(hosp_ids)).all():
             hospitals_by_id[h.id] = h
+    br_ids = {d.branch_id for d in doctors if getattr(d, "branch_id", None)}
+    branches_by_id = {}
+    if br_ids:
+        for b in db.query(HospitalBranch).filter(HospitalBranch.id.in_(br_ids)).all():
+            branches_by_id[b.id] = b
 
     result = [
-        doctor_to_dict(doctor, hospitals_by_id.get(doctor.hospital_id))
+        doctor_to_dict(doctor, hospitals_by_id.get(doctor.hospital_id), branches_by_id.get(getattr(doctor, "branch_id", None)))
         for doctor in doctors
     ]
     set_cached_doctors(cache_key, result, db=db)
@@ -7887,11 +8564,27 @@ def get_doctors(
 )
 def get_hospital_doctors(
     hospital_id: int,
+    branch_id: Optional[int] = None,
     department: Optional[str] = None,
     response: Response = None,
     db: Session = Depends(get_db),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_security),
 ):
-    cache_key = f"hosp_{hospital_id}_{department}"
+    effective_branch_id = branch_id
+    if credentials and credentials.credentials:
+        try:
+            payload = verify_and_decode_jwt(credentials.credentials.strip())
+            actor = _verify_active_actor_and_session(payload, db=db)
+            if actor.get("role") == "hospital":
+                if int(actor.get("user_id") or 0) != int(hospital_id):
+                    raise HTTPException(status_code=403, detail="Unauthorized to view another hospital's doctors.")
+                effective_branch_id = resolve_hospital_branch_scope(db, actor, branch_id, require_branch_for_non_owner=False)
+        except HTTPException:
+            raise
+        except Exception:
+            pass
+
+    cache_key = f"hosp_{hospital_id}_{effective_branch_id}_{department}"
     cached = get_cached_doctors(cache_key, db=db)
     if cached is not None:
         if response:
@@ -7923,6 +8616,9 @@ def get_hospital_doctors(
         )
     )
 
+    if effective_branch_id is not None:
+        query = query.filter(_branch_filter_clause(db, Doctor, effective_branch_id))
+
     if department:
         query = query.filter(
             Doctor.department ==
@@ -7937,8 +8633,14 @@ def get_hospital_doctors(
         .all()
     )
 
+    br_ids = {d.branch_id for d in doctors if getattr(d, "branch_id", None)}
+    branches_by_id = {}
+    if br_ids:
+        for b in db.query(HospitalBranch).filter(HospitalBranch.id.in_(br_ids)).all():
+            branches_by_id[b.id] = b
+
     result = [
-        doctor_to_dict(doctor, hospital)
+        doctor_to_dict(doctor, hospital, branches_by_id.get(getattr(doctor, "branch_id", None)))
         for doctor in doctors
     ]
     set_cached_doctors(cache_key, result, db=db)
@@ -7962,7 +8664,8 @@ def get_doctor_by_id(
             detail="Doctor not found",
         )
     hospital = db.query(Hospital).filter(Hospital.id == doctor.hospital_id).first()
-    return doctor_to_dict(doctor, hospital)
+    br = db.query(HospitalBranch).filter(HospitalBranch.id == doctor.branch_id).first() if getattr(doctor, "branch_id", None) else None
+    return doctor_to_dict(doctor, hospital, br)
 
 
 # ============================================================
@@ -7974,7 +8677,7 @@ def get_doctor_by_id(
 def add_doctor(
     data: DoctorCreate,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_hospital_owner),
+    current_user: dict = Depends(require_hospital_owner_or_branch_manager),
 ):
 
     hospital = (
@@ -7997,6 +8700,12 @@ def add_doctor(
             status_code=403,
             detail="You cannot add doctors to another hospital.",
         )
+
+    org, primary_branch = ensure_hospital_org_and_primary_branch(db, hospital)
+    scoped_bid = resolve_hospital_branch_scope(db, current_user, getattr(data, "branch_id", None))
+    target_branch_id = scoped_bid if scoped_bid is not None else primary_branch.id
+    target_branch = db.query(HospitalBranch).filter(HospitalBranch.id == target_branch_id).first()
+
     name = data.name.strip()
 
     department = data.department.strip()
@@ -8015,9 +8724,10 @@ def add_doctor(
             detail="Department is required",
         )
 
-    # Prevent duplicate doctor records within the same hospital and department
+    # Prevent duplicate doctor records within the same hospital branch and department
     existing_doc = db.query(Doctor).filter(
         Doctor.hospital_id == data.hospital_id,
+        Doctor.branch_id == target_branch_id,
         func.lower(Doctor.name) == func.lower(name),
         func.lower(Doctor.department) == func.lower(department),
     ).first()
@@ -8037,13 +8747,15 @@ def add_doctor(
         return {
             "success": True,
             "message": "Doctor already registered and updated successfully",
-            "doctor": doctor_to_dict(existing_doc, hospital),
+            "doctor": doctor_to_dict(existing_doc, hospital, target_branch),
         }
 
     doctor = Doctor(
 
         hospital_id=
             data.hospital_id,
+        organization_id=org.id,
+        branch_id=target_branch_id,
 
         name=name,
 
@@ -8080,7 +8792,7 @@ def add_doctor(
             "Doctor added successfully",
 
         "doctor":
-            doctor_to_dict(doctor),
+            doctor_to_dict(doctor, hospital, target_branch),
     }
 
 # ============================================================
@@ -8241,30 +8953,25 @@ def create_cashfree_order(
     department_name = data.department.strip()
     doctor_name = data.doctor.strip()
 
-    if not hospital_name:
+    if not hospital_name and not getattr(data, "hospital_id", None):
         raise HTTPException(status_code=400, detail="Hospital is required")
 
-    if not department_name:
+    if not department_name and not getattr(data, "doctor_id", None):
         raise HTTPException(status_code=400, detail="Department is required")
 
-    if not doctor_name:
+    if not doctor_name and not getattr(data, "doctor_id", None):
         raise HTTPException(status_code=400, detail="Doctor is required")
 
-    hospital = find_published_hospital(db, hospital_name)
-
-    doctor = (
-        db.query(Doctor)
-        .filter(
-            Doctor.hospital_id == hospital.id,
-            Doctor.department == department_name,
-            Doctor.name == doctor_name,
-            Doctor.is_available == True,
-        )
-        .first()
+    hospital, doctor, target_branch = _resolve_hospital_doctor_and_branch(
+        db=db,
+        hospital_name=hospital_name,
+        hospital_id=getattr(data, "hospital_id", None),
+        branch_id=getattr(data, "branch_id", None),
+        doctor_id=getattr(data, "doctor_id", None),
+        department=department_name,
+        doctor_name=doctor_name,
+        require_available=True,
     )
-
-    if not doctor:
-        raise HTTPException(status_code=404, detail="Doctor not found")
 
     target_appt_date = data.appointment_date or (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
     if isinstance(target_appt_date, str):
@@ -8319,7 +9026,7 @@ def create_cashfree_order(
         db.query(func.count(Token.id))
         .filter(
             Token.hospital_id == hospital.id,
-            Token.doctor == doctor.name,
+            Token.doctor_id == doctor.id,
             Token.appointment_date == target_appt_date,
             Token.status != "cancelled",
         )
@@ -8405,6 +9112,7 @@ def create_cashfree_order(
             doctor=doctor.name,
             appointment_date=target_appt_date,
             doctor_id=doctor.id,
+            branch_id=target_branch.id if target_branch else None,
         )
         zero_tok = Token(
             patient_id=patient.id,
@@ -8416,6 +9124,9 @@ def create_cashfree_order(
             patient_gender=(getattr(data, "patient_gender", None) or "").strip() or None,
             hospital=hospital.name,
             hospital_id=hospital.id,
+            organization_id=getattr(hospital, "organization_id", None) or (getattr(target_branch, "organization_id", None) if target_branch else None),
+            branch_id=target_branch.id if target_branch else None,
+            branch_name=target_branch.branch_name if target_branch else None,
             doctor_id=doctor.id,
             department=doctor.department,
             doctor=doctor.name,
@@ -8466,6 +9177,8 @@ def create_cashfree_order(
 
     order_tags_dict = {
         "hospital_id": str(hospital.id),
+        "branch_id": str(target_branch.id) if target_branch else "",
+        "organization_id": str(getattr(hospital, "organization_id", "") or ""),
         "doctor_id": str(doctor.id),
         "token_fee": str(doctor_token_fee),
         "platform_fee": str(platform_fee),
@@ -9101,9 +9814,12 @@ def cancel_patient_token(
 # ============================================================
 
 class FreeTokenRequest(BaseModel):
-    hospital: str
-    department: str
-    doctor: str
+    hospital: Optional[str] = ""
+    hospital_id: Optional[int] = None
+    branch_id: Optional[int] = None
+    doctor_id: Optional[int] = None
+    department: Optional[str] = ""
+    doctor: Optional[str] = ""
     appointment_date: Optional[str] = None
     booking_for: Optional[str] = "self"
 
@@ -9121,23 +9837,16 @@ def create_free_token(
     if not patient:
         raise HTTPException(status_code=401, detail="Patient account not found.")
 
-    hospital = find_published_hospital(db, data.hospital.strip())
-    clean_doc_search = re.sub(r'^(dr\.|dr|mr\.|mr)\s*', '', data.doctor.strip(), flags=re.I).strip()
-    doctor = (
-        db.query(Doctor)
-        .filter(
-            Doctor.hospital_id == hospital.id,
-            func.lower(Doctor.department) == data.department.strip().lower(),
-            or_(
-                func.lower(Doctor.name) == data.doctor.strip().lower(),
-                func.lower(Doctor.name) == clean_doc_search.lower(),
-                Doctor.name.ilike(f"%{clean_doc_search}%"),
-            )
-        )
-        .first()
+    hospital, doctor, target_branch = _resolve_hospital_doctor_and_branch(
+        db=db,
+        hospital_name=(data.hospital or "").strip(),
+        hospital_id=getattr(data, "hospital_id", None),
+        branch_id=getattr(data, "branch_id", None),
+        doctor_id=getattr(data, "doctor_id", None),
+        department=(data.department or "").strip(),
+        doctor_name=(data.doctor or "").strip(),
+        require_available=False,
     )
-    if not doctor:
-        raise HTTPException(status_code=404, detail="Doctor not found.")
 
     doc_fee = getattr(doctor, "token_fee", 0) or 0
     if doc_fee > 0:
@@ -9157,7 +9866,15 @@ def create_free_token(
     if target_date < ist_today:
         raise HTTPException(status_code=400, detail="Cannot book appointment for past date.")
 
-    allocated_num = allocate_token_number(db, hospital.id, doctor.department, doctor.name, target_date, doctor.id)
+    allocated_num = allocate_token_number(
+        db,
+        hospital.id,
+        doctor.department,
+        doctor.name,
+        target_date,
+        doctor.id,
+        branch_id=target_branch.id if target_branch else None,
+    )
 
     new_token = Token(
         patient_id=patient.id,
@@ -9169,6 +9886,9 @@ def create_free_token(
         patient_gender=patient.gender,
         hospital=hospital.name,
         hospital_id=hospital.id,
+        organization_id=getattr(hospital, "organization_id", None) or (getattr(target_branch, "organization_id", None) if target_branch else None),
+        branch_id=target_branch.id if target_branch else None,
+        branch_name=target_branch.branch_name if target_branch else None,
         doctor=doctor.name,
         doctor_id=doctor.id,
         department=doctor.department,
@@ -9416,8 +10136,13 @@ def create_token(
     clean_doc_search = re.sub(r'^(dr\.|dr|mr\.|mr)\s*', '', raw_doc_input, flags=re.I).strip() if raw_doc_input else ""
     clean_dept_search = raw_dept_input.lower()
 
+    tag_branch_id = order_tags.get("branch_id")
+    requested_branch_id = getattr(data, "branch_id", None)
+    if requested_branch_id is None and tag_branch_id and str(tag_branch_id).isdigit():
+        requested_branch_id = int(tag_branch_id)
+
     doctor = None
-    tag_doc_id = order_tags.get("doctor_id")
+    tag_doc_id = order_tags.get("doctor_id") or getattr(data, "doctor_id", None)
     if tag_doc_id and str(tag_doc_id).isdigit():
         doctor = (
             db.query(Doctor)
@@ -9429,33 +10154,31 @@ def create_token(
         )
 
     if not doctor and clean_doc_search and clean_dept_search:
-        doctor = (
-            db.query(Doctor)
-            .filter(
-                Doctor.hospital_id == hospital.id,
-                func.lower(Doctor.department) == clean_dept_search,
-                or_(
-                    func.lower(Doctor.name) == raw_doc_input.lower(),
-                    func.lower(Doctor.name) == clean_doc_search.lower(),
-                    Doctor.name.ilike(f"%{clean_doc_search}%")
-                )
-            )
-            .first()
+        dq1 = db.query(Doctor).filter(
+            Doctor.hospital_id == hospital.id,
+            func.lower(Doctor.department) == clean_dept_search,
         )
+        if requested_branch_id is not None:
+            dq1 = dq1.filter(Doctor.branch_id == int(requested_branch_id))
+        doctor = dq1.filter(
+            or_(
+                func.lower(Doctor.name) == raw_doc_input.lower(),
+                func.lower(Doctor.name) == clean_doc_search.lower(),
+                Doctor.name.ilike(f"%{clean_doc_search}%")
+            )
+        ).first()
 
     if not doctor and clean_doc_search:
-        doctor = (
-            db.query(Doctor)
-            .filter(
-                Doctor.hospital_id == hospital.id,
-                or_(
-                    func.lower(Doctor.name) == raw_doc_input.lower(),
-                    func.lower(Doctor.name) == clean_doc_search.lower(),
-                    Doctor.name.ilike(f"%{clean_doc_search}%")
-                )
+        dq2 = db.query(Doctor).filter(Doctor.hospital_id == hospital.id)
+        if requested_branch_id is not None:
+            dq2 = dq2.filter(Doctor.branch_id == int(requested_branch_id))
+        doctor = dq2.filter(
+            or_(
+                func.lower(Doctor.name) == raw_doc_input.lower(),
+                func.lower(Doctor.name) == clean_doc_search.lower(),
+                Doctor.name.ilike(f"%{clean_doc_search}%")
             )
-            .first()
-        )
+        ).first()
 
     if not doctor and order_tags.get("doctor_id") and str(order_tags.get("doctor_id")).isdigit():
         doctor = (
@@ -9469,6 +10192,19 @@ def create_token(
 
     if not doctor:
         raise HTTPException(status_code=404, detail="Doctor not found.")
+
+    resolved_branch_id = getattr(doctor, "branch_id", None) or requested_branch_id
+    target_branch = None
+    if resolved_branch_id is not None:
+        target_branch = db.query(HospitalBranch).filter(
+            HospitalBranch.id == int(resolved_branch_id),
+            HospitalBranch.hospital_id == hospital.id,
+        ).first()
+    if not target_branch:
+        target_branch = db.query(HospitalBranch).filter(
+            HospitalBranch.hospital_id == hospital.id,
+            HospitalBranch.is_active == True,
+        ).order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).first()
 
     canonical_doctor = doctor.name
     canonical_dept = doctor.department
@@ -9553,6 +10289,7 @@ def create_token(
         doctor=canonical_doctor,
         appointment_date=appointment_date,
         doctor_id=doctor.id if doctor else None,
+        branch_id=target_branch.id if target_branch else None,
     )
 
 
@@ -9604,6 +10341,9 @@ def create_token(
         patient_gender=patient_gender,
         hospital=hospital.name,
         hospital_id=hospital.id,
+        organization_id=getattr(hospital, "organization_id", None) or (getattr(target_branch, "organization_id", None) if target_branch else None),
+        branch_id=target_branch.id if target_branch else None,
+        branch_name=target_branch.branch_name if target_branch else None,
         doctor_id=doctor.id if doctor else None,
         department=canonical_dept,
         doctor=canonical_doctor,
@@ -10676,14 +11416,18 @@ def purge_expired_hospital_tokens(db: Session, hospital_id: Optional[int] = None
 @app.get("/hospital/tokens")
 def get_hospital_tokens(
     date: Optional[str] = None,
+    branch_id: Optional[int] = None,
     db: Session = Depends(get_db),
     current_user: dict = Depends(require_role("hospital")),
 ):
     hospital_id = current_user["user_id"]
+    scoped_branch_id = resolve_hospital_branch_scope(db, current_user, branch_id)
     # 1. Automatic 90-day retention purge
     purge_expired_hospital_tokens(db, hospital_id=hospital_id)
 
     query = db.query(Token).filter(Token.hospital_id == hospital_id)
+    if scoped_branch_id is not None:
+        query = query.filter(_branch_filter_clause(db, Token, scoped_branch_id))
 
     if date:
         try:
@@ -10737,48 +11481,72 @@ def create_walk_in_token(
     department = data.department.strip()
     doctor_name = data.doctor.strip()
 
-    if not patient_name or not department or not doctor_name:
+    if not patient_name or not (doctor_name or getattr(data, "doctor_id", None)):
         raise HTTPException(
             status_code=400,
-            detail="Patient name, department, and doctor are required",
+            detail="Patient name and doctor are required",
         )
 
-    clean_doc_search = re.sub(r'^(dr\.|dr|mr\.|mr)\s*', '', doctor_name, flags=re.I).strip()
+    scoped_branch_id = resolve_hospital_branch_scope(db, current_user, getattr(data, "branch_id", None))
+    clean_doc_search = re.sub(r'^(dr\.|dr|mr\.|mr)\s*', '', doctor_name, flags=re.I).strip() if doctor_name else ""
     clean_dept_search = department.strip().lower()
 
-    doctor = (
-        db.query(Doctor)
-        .filter(
+    doctor = None
+    if getattr(data, "doctor_id", None):
+        dq_id = db.query(Doctor).filter(
+            Doctor.id == int(data.doctor_id),
+            Doctor.hospital_id == authenticated_hospital_id,
+        )
+        doctor = dq_id.first()
+
+    if not doctor and clean_doc_search:
+        dq1 = db.query(Doctor).filter(
             Doctor.hospital_id == authenticated_hospital_id,
             func.lower(Doctor.department) == clean_dept_search,
+        )
+        if scoped_branch_id is not None:
+            dq1 = dq1.filter(_branch_filter_clause(db, Doctor, scoped_branch_id))
+        doctor = dq1.filter(
             or_(
                 func.lower(Doctor.name) == doctor_name.lower(),
                 func.lower(Doctor.name) == clean_doc_search.lower(),
                 Doctor.name.ilike(f"%{clean_doc_search}%")
             )
-        )
-        .first()
-    )
+        ).first()
 
-    if not doctor:
-        doctor = (
-            db.query(Doctor)
-            .filter(
-                Doctor.hospital_id == authenticated_hospital_id,
-                or_(
-                    func.lower(Doctor.name) == doctor_name.lower(),
-                    func.lower(Doctor.name) == clean_doc_search.lower(),
-                    Doctor.name.ilike(f"%{clean_doc_search}%")
-                )
+    if not doctor and clean_doc_search:
+        dq2 = db.query(Doctor).filter(Doctor.hospital_id == authenticated_hospital_id)
+        if scoped_branch_id is not None:
+            dq2 = dq2.filter(_branch_filter_clause(db, Doctor, scoped_branch_id))
+        doctor = dq2.filter(
+            or_(
+                func.lower(Doctor.name) == doctor_name.lower(),
+                func.lower(Doctor.name) == clean_doc_search.lower(),
+                Doctor.name.ilike(f"%{clean_doc_search}%")
             )
-            .first()
-        )
+        ).first()
 
     if not doctor:
         raise HTTPException(
             status_code=404,
-            detail=f"Doctor '{doctor_name}' not found in this hospital and department",
+            detail=f"Doctor '{doctor_name}' not found in this hospital branch and department",
         )
+
+    doc_branch_id = getattr(doctor, "branch_id", None)
+    if doc_branch_id is not None:
+        resolve_hospital_branch_scope(db, current_user, doc_branch_id)
+    target_branch_id = doc_branch_id if doc_branch_id is not None else scoped_branch_id
+    target_branch = None
+    if target_branch_id is not None:
+        target_branch = db.query(HospitalBranch).filter(
+            HospitalBranch.id == int(target_branch_id),
+            HospitalBranch.hospital_id == authenticated_hospital_id,
+        ).first()
+    if not target_branch:
+        target_branch = db.query(HospitalBranch).filter(
+            HospitalBranch.hospital_id == authenticated_hospital_id,
+            HospitalBranch.is_active == True,
+        ).order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).first()
 
     # Standardize to canonical doctor and department from database
     doctor_name = doctor.name
@@ -10786,7 +11554,7 @@ def create_walk_in_token(
 
     appointment_date = get_ist_today()
 
-    # Check Daily Token Capacity Limit
+    # Check Daily Token Capacity Limit (isolated per doctor_id)
     hosp_limit = getattr(hospital, "daily_token_limit", None) or 100
     daily_cap = getattr(doctor, "daily_token_limit", None) or hosp_limit
 
@@ -10794,7 +11562,7 @@ def create_walk_in_token(
         db.query(func.count(Token.id))
         .filter(
             Token.hospital_id == authenticated_hospital_id,
-            Token.doctor == doctor_name,
+            Token.doctor_id == doctor.id,
             Token.appointment_date == appointment_date,
             Token.status != "cancelled",
         )
@@ -10815,6 +11583,7 @@ def create_walk_in_token(
             doctor=doctor_name,
             appointment_date=appointment_date,
             doctor_id=doctor.id if doctor else None,
+            branch_id=target_branch.id if target_branch else None,
         )
 
         notes_parts = []
@@ -10864,6 +11633,9 @@ def create_walk_in_token(
             patient_email=matching_patient.email if matching_patient else None,
             hospital=hospital.name,
             hospital_id=authenticated_hospital_id,
+            organization_id=getattr(hospital, "organization_id", None) or (getattr(target_branch, "organization_id", None) if target_branch else None),
+            branch_id=target_branch.id if target_branch else None,
+            branch_name=target_branch.branch_name if target_branch else None,
             department=department,
             doctor=doctor_name,
             doctor_id=doctor.id if doctor else None,
@@ -10920,8 +11692,10 @@ def create_walk_in_token(
 def next_patient(
     hospital: Optional[str] = None,
     hospital_id: Optional[int] = None,
+    branch_id: Optional[int] = None,
     department: Optional[str] = None,
     doctor: Optional[str] = None,
+    doctor_id: Optional[int] = None,
     db: Session = Depends(get_db),
     current_user: dict = Depends(require_role("hospital")),
 ):
@@ -10954,41 +11728,46 @@ def next_patient(
             detail="Hospital does not match your account",
         )
 
-    if not department or not doctor:
+    scoped_branch_id = resolve_hospital_branch_scope(db, current_user, branch_id)
+
+    if not department or (not doctor and not doctor_id):
         raise HTTPException(
             status_code=400,
             detail="Department and doctor are required",
         )
 
-    today = date.today()
+    today = get_ist_today()
 
-    current = (
-        db.query(Token)
-        .filter(
-            Token.hospital_id == authenticated_hospital_id,
-            Token.department == department,
-            Token.doctor == doctor,
-            Token.appointment_date == today,
-            Token.status == "serving",
-        )
-        .first()
+    cur_q = db.query(Token).filter(
+        Token.hospital_id == authenticated_hospital_id,
+        Token.department == department,
+        Token.appointment_date == today,
+        Token.status == "serving",
     )
+    if scoped_branch_id is not None:
+        cur_q = cur_q.filter(_branch_filter_clause(db, Token, scoped_branch_id))
+    if doctor_id is not None:
+        cur_q = cur_q.filter(Token.doctor_id == int(doctor_id))
+    else:
+        cur_q = cur_q.filter(Token.doctor == doctor)
+    current = cur_q.first()
 
     if current:
         current.status = "completed"
 
-    next_token = (
-        db.query(Token)
-        .filter(
-            Token.hospital_id == authenticated_hospital_id,
-            Token.department == department,
-            Token.doctor == doctor,
-            Token.appointment_date == today,
-            Token.status == "waiting",
-        )
-        .order_by(Token.token_number.asc())
-        .first()
+    nxt_q = db.query(Token).filter(
+        Token.hospital_id == authenticated_hospital_id,
+        Token.department == department,
+        Token.appointment_date == today,
+        Token.status == "waiting",
     )
+    if scoped_branch_id is not None:
+        nxt_q = nxt_q.filter(_branch_filter_clause(db, Token, scoped_branch_id))
+    if doctor_id is not None:
+        nxt_q = nxt_q.filter(Token.doctor_id == int(doctor_id))
+    else:
+        nxt_q = nxt_q.filter(Token.doctor == doctor)
+    next_token = nxt_q.order_by(Token.token_number.asc()).first()
 
     if not next_token:
         db.commit()
@@ -11057,24 +11836,27 @@ def update_token_number(
             detail="Token not found",
         )
 
+    resolve_hospital_branch_scope(db, current_user, getattr(token, "branch_id", None))
+
     if token.status not in ("waiting", "serving"):
         raise HTTPException(
             status_code=400,
             detail="Only waiting or serving tokens can be changed",
         )
 
-    duplicate = (
-        db.query(Token)
-        .filter(
-            Token.hospital_id == hospital_id,
-            Token.department == token.department,
-            Token.doctor == token.doctor,
-            Token.appointment_date == token.appointment_date,
-            Token.token_number == data.token_number,
-            Token.id != token.id,
-        )
-        .first()
+    dup_q = db.query(Token).filter(
+        Token.hospital_id == hospital_id,
+        Token.appointment_date == token.appointment_date,
+        Token.token_number == data.token_number,
+        Token.id != token.id,
     )
+    if getattr(token, "doctor_id", None):
+        dup_q = dup_q.filter(Token.doctor_id == token.doctor_id)
+    else:
+        dup_q = dup_q.filter(Token.department == token.department, Token.doctor == token.doctor)
+        if getattr(token, "branch_id", None) is not None:
+            dup_q = dup_q.filter(Token.branch_id == token.branch_id)
+    duplicate = dup_q.first()
 
     if duplicate:
         raise HTTPException(
@@ -11298,14 +12080,17 @@ def get_queue_status_for_token(db: Session, token: Token, cache: Optional[dict] 
 
         # 4. Live Queue Status - Only active for today's consultations
         if token.appointment_date == today_ist:
-            queue_key = (token.hospital_id, getattr(doctor, "id", None) or token.doctor or token.department, today_ist)
+            t_bid = getattr(token, "branch_id", None)
+            queue_key = (token.hospital_id, t_bid, getattr(doctor, "id", None) or token.doctor or token.department, today_ist)
             if queue_key not in cache["serving"]:
                 q = db.query(Token).filter(
                     Token.hospital_id == token.hospital_id,
                     Token.appointment_date == today_ist,
                 )
+                if t_bid is not None:
+                    q = q.filter(Token.branch_id == t_bid)
                 if doctor:
-                    q = q.filter(or_(Token.doctor_id == doctor.id, Token.doctor == doctor.name))
+                    q = q.filter(Token.doctor_id == doctor.id)
                 elif token.doctor:
                     q = q.filter(Token.doctor == token.doctor)
                 elif token.department:
@@ -11387,17 +12172,21 @@ def call_token(
             detail="Token not found",
         )
 
-    # When calling/recalling this token, manage any existing serving token for the same doctor/hospital
-    other_serving = (
-        db.query(Token)
-        .filter(
-            Token.hospital_id == current_user["user_id"],
-            Token.doctor == token.doctor,
-            Token.status == "serving",
-            Token.id != token.id,
-        )
-        .all()
+    resolve_hospital_branch_scope(db, current_user, getattr(token, "branch_id", None))
+
+    # When calling/recalling this token, manage any existing serving token for the same doctor within the same branch
+    other_q = db.query(Token).filter(
+        Token.hospital_id == current_user["user_id"],
+        Token.status == "serving",
+        Token.id != token.id,
     )
+    if getattr(token, "doctor_id", None):
+        other_q = other_q.filter(Token.doctor_id == token.doctor_id)
+    else:
+        other_q = other_q.filter(Token.doctor == token.doctor)
+        if getattr(token, "branch_id", None) is not None:
+            other_q = other_q.filter(Token.branch_id == token.branch_id)
+    other_serving = other_q.all()
     for other in other_serving:
         # If recalling an earlier token, revert higher token number to waiting so it is not lost
         other_num = other.token_number or 0
@@ -11526,6 +12315,7 @@ def get_token_live_status(
 @app.get("/hospitals/{hospital_id}/live-queue")
 def get_hospital_live_queue(
     hospital_id: int,
+    branch_id: Optional[int] = None,
     db: Session = Depends(get_db),
 ):
     hospital = db.query(Hospital).filter(Hospital.id == hospital_id).first()
@@ -11540,25 +12330,24 @@ def get_hospital_live_queue(
     today_start = datetime(today.year, today.month, today.day, 0, 0, 0)
     today_end = datetime(today.year, today.month, today.day, 23, 59, 59)
 
-    today_tokens = (
-        db.query(Token)
-        .filter(
-            Token.hospital_id == hospital_id,
-            or_(
-                Token.appointment_date == today,
-                and_(Token.appointment_date.is_(None), Token.created_at >= today_start, Token.created_at <= today_end),
-            ),
-        )
-        .order_by(Token.token_number.asc())
-        .all()
+    lq = db.query(Token).filter(
+        Token.hospital_id == hospital_id,
+        or_(
+            Token.appointment_date == today,
+            and_(Token.appointment_date.is_(None), Token.created_at >= today_start, Token.created_at <= today_end),
+        ),
     )
+    if branch_id is not None:
+        lq = lq.filter(Token.branch_id == int(branch_id))
+    today_tokens = lq.order_by(Token.token_number.asc()).all()
 
     # Fallback to recent tokens if date match is empty (avoids blank TV on boundary dates)
     if not today_tokens:
+        fb_q = db.query(Token).filter(Token.hospital_id == hospital_id)
+        if branch_id is not None:
+            fb_q = fb_q.filter(Token.branch_id == int(branch_id))
         today_tokens = (
-            db.query(Token)
-            .filter(Token.hospital_id == hospital_id)
-            .order_by(Token.id.desc())
+            fb_q.order_by(Token.id.desc())
             .limit(50)
             .all()
         )
@@ -11581,6 +12370,7 @@ def get_hospital_live_queue(
     return {
         "success": True,
         "hospital_id": hospital.id,
+        "branch_id": scoped_branch_id,
         "hospital_name": hospital.name,
         "hospital_city": hospital.city,
         "appointment_date": str(today),
@@ -11616,6 +12406,8 @@ def complete_token(
             status_code=404,
             detail="Token not found",
         )
+
+    resolve_hospital_branch_scope(db, current_user, getattr(token, "branch_id", None))
 
     token.status = "completed"
     token.completed_at = datetime.utcnow()
@@ -11670,6 +12462,8 @@ def skip_token(
             status_code=404,
             detail="Token not found",
         )
+
+    resolve_hospital_branch_scope(db, current_user, getattr(token, "branch_id", None))
 
     token.status = "skipped"
     ist_time = (datetime.utcnow() + timedelta(hours=5, minutes=30)).strftime("%I:%M %p")
@@ -13539,7 +14333,7 @@ def add_hospital_doctor(
     hospital_id: int,
     data: HospitalDoctorCreate,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_hospital_owner),
+    current_user: dict = Depends(require_hospital_owner_or_branch_manager),
 ):
     # Check hospital
     hospital = (
@@ -13558,6 +14352,11 @@ def add_hospital_doctor(
             status_code=403,
             detail="You cannot add doctors to another hospital.",
         )
+
+    org, primary_branch = ensure_hospital_org_and_primary_branch(db, hospital)
+    scoped_bid = resolve_hospital_branch_scope(db, current_user, getattr(data, "branch_id", None))
+    target_branch_id = scoped_bid if scoped_bid is not None else primary_branch.id
+    target_branch = db.query(HospitalBranch).filter(HospitalBranch.id == target_branch_id).first()
     # Clean data
     name = data.name.strip()
     department = data.department.strip()
@@ -13653,9 +14452,10 @@ def add_hospital_doctor(
                 detail="End time must be later than start time.",
             )
 
-    # Prevent duplicate doctor records within the same hospital and department
+    # Prevent duplicate doctor records within the same branch and department
     existing_doc = db.query(Doctor).filter(
         Doctor.hospital_id == hospital_id,
+        Doctor.branch_id == target_branch_id,
         func.lower(Doctor.name) == func.lower(name),
         func.lower(Doctor.department) == func.lower(department),
     ).first()
@@ -13680,12 +14480,14 @@ def add_hospital_doctor(
         return {
             "success": True,
             "message": "Doctor already registered and updated successfully",
-            "doctor": doctor_to_dict(existing_doc, hospital),
+            "doctor": doctor_to_dict(existing_doc, hospital, target_branch),
         }
 
     # Create doctor
     doctor = Doctor(
         hospital_id=hospital_id,
+        organization_id=org.id,
+        branch_id=target_branch_id,
         name=name,
         department=department,
         specialization=specialization,
@@ -13706,7 +14508,7 @@ def add_hospital_doctor(
     return {
         "success": True,
         "message": "Doctor added successfully",
-        "doctor": doctor_to_dict(doctor, hospital),
+        "doctor": doctor_to_dict(doctor, hospital, target_branch),
     }
 # ============================================================
 # ADMIN - APPROVE PAYMENT ACCOUNT
@@ -13930,6 +14732,7 @@ def admin_tokens(
 @app.get("/hospitals/{hospital_id}/collection-summary")
 def get_hospital_collection_summary(
     hospital_id: Optional[int] = None,
+    branch_id: Optional[int] = None,
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
@@ -13944,7 +14747,10 @@ def get_hospital_collection_summary(
     """
     user_role = current_user.get("role")
     if user_role == "hospital":
-        if current_user.get("staff_id") is not None:
+        acc_role = current_user.get("account_role") or _resolve_hospital_account_role(
+            current_user.get("staff_id"), current_user.get("staff_role")
+        )
+        if acc_role == "hospital_staff" or (acc_role == "branch_manager" and not current_user.get("can_view_finance")):
             raise HTTPException(
                 status_code=403,
                 detail="Hospital Owner permission required to access financial collection history.",
@@ -13967,30 +14773,32 @@ def get_hospital_collection_summary(
     ist_today = ist_now.date()
     curr_month_str = ist_today.strftime("%Y-%m")
 
+    scoped_branch_id = branch_id
+    if user_role == "hospital":
+        scoped_branch_id = resolve_hospital_branch_scope(db, current_user, branch_id)
+
     # Fetch all non-cancelled, non-refunded collection & completed tokens across full history
     status_norm = func.lower(func.coalesce(Token.status, ""))
     payment_norm = func.lower(func.coalesce(Token.payment_status, ""))
-    valid_tokens = (
-        db.query(Token)
-        .filter(
-            Token.hospital_id == target_hospital_id,
-            status_norm != "cancelled",
-            payment_norm != "refunded",
-            or_(
-                status_norm == "completed",
-                Token.booking_type == "WALK_IN",
-                and_(
-                    payment_norm.in_(["paid", "succeeded", "completed", "captured", "success"]),
-                    or_(
-                        Token.token_fee > 0,
-                        Token.total_amount > 0
-                    )
+    tok_q = db.query(Token).filter(
+        Token.hospital_id == target_hospital_id,
+        status_norm != "cancelled",
+        payment_norm != "refunded",
+        or_(
+            status_norm == "completed",
+            Token.booking_type == "WALK_IN",
+            and_(
+                payment_norm.in_(["paid", "succeeded", "completed", "captured", "success"]),
+                or_(
+                    Token.token_fee > 0,
+                    Token.total_amount > 0,
                 )
             )
         )
-        .order_by(Token.appointment_date.desc(), Token.id.desc())
-        .all()
     )
+    if scoped_branch_id is not None:
+        tok_q = tok_q.filter(_branch_filter_clause(db, Token, scoped_branch_id))
+    valid_tokens = tok_q.order_by(Token.appointment_date.desc(), Token.id.desc()).all()
 
     today_collection = 0
     today_tokens_count = 0
@@ -14116,6 +14924,7 @@ def get_hospital_collection_summary(
     return {
         "success": True,
         "hospital_id": hospital.id,
+        "branch_id": scoped_branch_id,
         "hospital_name": hospital.name,
         "hospital_fee": int(hospital.token_fee or 0),
         "today": {
@@ -14297,6 +15106,7 @@ def get_admin_collection_summary(
 def hospital_tokens(
     hospital_id: int,
     date: Optional[str] = None,
+    branch_id: Optional[int] = None,
     db: Session = Depends(get_db),
     current_user: dict = Depends(require_role("hospital")),
 ):
@@ -14307,10 +15117,14 @@ def hospital_tokens(
             detail="You cannot access another hospital's tokens."
         )
 
+    scoped_branch_id = resolve_hospital_branch_scope(db, current_user, branch_id)
+
     # 1. Automatic 90-day retention purge
     purge_expired_hospital_tokens(db, hospital_id=hospital_id)
 
     query = db.query(Token).filter(Token.hospital_id == hospital_id)
+    if scoped_branch_id is not None:
+        query = query.filter(_branch_filter_clause(db, Token, scoped_branch_id))
 
     if date:
         try:
@@ -14635,7 +15449,7 @@ async def upload_doctor_photo(
     doctor_id: int,
     photo: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_hospital_owner),
+    current_user: dict = Depends(require_hospital_owner_or_branch_manager),
 ):
     """Upload a doctor photo for patient browsing cards."""
     doctor = db.query(Doctor).filter(Doctor.id == doctor_id).first()
@@ -14647,6 +15461,7 @@ async def upload_doctor_photo(
             status_code=403,
             detail="You cannot upload a photo for another hospital's doctor",
         )
+    resolve_hospital_branch_scope(db, current_user, getattr(doctor, "branch_id", None))
 
     content_type = (photo.content_type or "").lower()
     if content_type not in ALLOWED_DOCTOR_PHOTO_TYPES:
@@ -14977,7 +15792,7 @@ def mark_doctor_on_leave(
     doctor_id: int,
     data: DoctorLeaveRequest,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_hospital_owner),
+    current_user: dict = Depends(require_hospital_owner_or_branch_manager),
 ):
     """Marks a doctor on leave for a given date. Automatically cancels all active tokens
     for this doctor on that date, updates payment status to 'refunded', and logs 100% refund."""
@@ -14991,6 +15806,7 @@ def mark_doctor_on_leave(
     doctor = db.query(Doctor).filter(Doctor.id == doctor_id, Doctor.hospital_id == hospital_id).first()
     if not doctor:
         raise HTTPException(status_code=404, detail="Doctor not found in this hospital.")
+    resolve_hospital_branch_scope(db, current_user, getattr(doctor, "branch_id", None))
 
     try:
         leave_dt = date.fromisoformat(data.leave_date.strip())
@@ -15011,6 +15827,8 @@ def mark_doctor_on_leave(
     else:
         exc = DoctorScheduleException(
             doctor_id=doctor_id,
+            organization_id=getattr(doctor, "organization_id", None),
+            branch_id=getattr(doctor, "branch_id", None),
             exception_date=leave_dt,
             is_closed=True,
             reason=reason,
@@ -15100,11 +15918,16 @@ def cancel_doctor_leave(
     doctor_id: int,
     leave_date: str,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_hospital_owner),
+    current_user: dict = Depends(require_hospital_owner_or_branch_manager),
 ):
     """Cancels a doctor's leave for a specific date if doctor resumes OPD."""
     if current_user["user_id"] != hospital_id:
         raise HTTPException(status_code=403, detail="Unauthorized.")
+
+    doc = db.query(Doctor).filter(Doctor.id == doctor_id, Doctor.hospital_id == hospital_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Doctor not found.")
+    resolve_hospital_branch_scope(db, current_user, getattr(doc, "branch_id", None))
 
     try:
         leave_dt = date.fromisoformat(leave_date.strip())

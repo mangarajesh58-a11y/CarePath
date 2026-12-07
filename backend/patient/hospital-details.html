@@ -289,6 +289,8 @@
         }
 
         let currentLoadedHospital = null;
+        let selectedHospitalBranch = null;
+        let loadedHospitalBranches = [];
 
         async function fetchHospitalWithRetry(id, maxRetries = 3) {
             for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -615,6 +617,100 @@
                 `;
                 hospitalContainer.appendChild(commCard);
 
+                // BRANCH SELECTION PANEL (SINGLE & MULTI-BRANCH HOSPITALS)
+                const branchSection = document.createElement("div");
+                branchSection.id = "hospitalBranchesSection";
+                branchSection.setAttribute("style", "margin: 18px 0 14px; background: #fff; border: 1.5px solid #cbd5e1; border-radius: 14px; padding: 16px;");
+                hospitalContainer.appendChild(branchSection);
+
+                const applyBranchSelection = (br) => {
+                    selectedHospitalBranch = br || null;
+                    try {
+                        if (br && br.id) {
+                            localStorage.setItem("selectedBranchId", String(br.id));
+                            localStorage.setItem("selectedBranchName", br.branch_name || br.name || "");
+                            localStorage.setItem("selectedBranchAddress", br.address || "");
+                            localStorage.setItem("selectedBranchPhone", br.phone || "");
+                        } else {
+                            localStorage.removeItem("selectedBranchId");
+                            localStorage.removeItem("selectedBranchName");
+                        }
+                    } catch (_) {}
+                    branchSection.querySelectorAll(".branch-select-card").forEach(c => {
+                        const isSel = br && String(c.getAttribute("data-branch-id")) === String(br.id);
+                        c.style.borderColor = isSel ? "#2563eb" : "#e2e8f0";
+                        c.style.background = isSel ? "#eff6ff" : "#f8fafc";
+                    });
+                };
+
+                const renderBranchesIntoSection = (branchesList) => {
+                    loadedHospitalBranches = Array.isArray(branchesList) ? branchesList : [];
+                    if (loadedHospitalBranches.length === 0) {
+                        branchSection.style.display = "none";
+                        return;
+                    }
+                    if (!selectedHospitalBranch || !loadedHospitalBranches.some(b => String(b.id) === String(selectedHospitalBranch.id))) {
+                        const primary = loadedHospitalBranches.find(b => b.is_primary) || loadedHospitalBranches[0];
+                        selectedHospitalBranch = primary;
+                    }
+                    if (loadedHospitalBranches.length === 1) {
+                        const b = loadedHospitalBranches[0];
+                        applyBranchSelection(b);
+                        branchSection.style.display = "block";
+                        branchSection.innerHTML = `
+                            <div style="font-weight:800;font-size:14px;color:#0f172a;margin-bottom:4px;">📍 Clinic / Branch Location</div>
+                            <div style="font-size:13px;color:#334155;font-weight:600;">${b.branch_name || hospName}</div>
+                            <div style="font-size:12.5px;color:#64748b;margin-top:2px;">${[b.address, b.city].filter(Boolean).join(", ") || "Main Hospital Campus"}${b.phone ? " • 📞 " + b.phone : ""}</div>
+                        `;
+                        return;
+                    }
+                    branchSection.style.display = "block";
+                    branchSection.innerHTML = `
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                            <div style="font-weight:800;font-size:15px;color:#0f172a;">📍 Select Hospital Branch (${loadedHospitalBranches.length})</div>
+                            <span style="font-size:11.5px;color:#1d4ed8;font-weight:700;">Choose a location before viewing doctors</span>
+                        </div>
+                        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
+                            ${loadedHospitalBranches.map(b => {
+                                const isSel = selectedHospitalBranch && String(selectedHospitalBranch.id) === String(b.id);
+                                return `
+                                <button type="button" class="branch-select-card" data-branch-id="${b.id}" style="text-align:left;padding:12px;border-radius:10px;border:2px solid ${isSel ? "#2563eb" : "#e2e8f0"};background:${isSel ? "#eff6ff" : "#f8fafc"};cursor:pointer;">
+                                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                                        <strong style="font-size:13.5px;color:#0f172a;">${b.branch_name || "Branch"}</strong>
+                                        ${b.is_primary ? '<span style="font-size:10.5px;background:#dcfce7;color:#166534;padding:2px 6px;border-radius:999px;font-weight:700;">Main</span>' : ''}
+                                    </div>
+                                    <div style="font-size:12px;color:#475569;margin-top:4px;">${[b.address, b.city].filter(Boolean).join(", ") || "Location details available"}</div>
+                                    <div style="font-size:11.5px;color:#64748b;margin-top:4px;">🕒 ${b.opening_time || "09:00"} - ${b.closing_time || "21:00"}${b.doctors_count != null ? ` • 🩺 ${b.doctors_count} Doctors` : ""}</div>
+                                </button>`;
+                            }).join("")}
+                        </div>
+                    `;
+                    branchSection.querySelectorAll(".branch-select-card").forEach(btn => {
+                        btn.addEventListener("click", () => {
+                            const bid = btn.getAttribute("data-branch-id");
+                            const found = loadedHospitalBranches.find(x => String(x.id) === String(bid));
+                            if (found) applyBranchSelection(found);
+                        });
+                    });
+                };
+
+                if (Array.isArray(hospitalData.branches) && hospitalData.branches.length) {
+                    renderBranchesIntoSection(hospitalData.branches);
+                } else if (hospitalData.id || hospitalData.hospital_id) {
+                    const targetHid = hospitalData.id || hospitalData.hospital_id;
+                    branchSection.innerHTML = `<div style="font-size:12.5px;color:#64748b;">Loading hospital branch locations...</div>`;
+                    fetch(`${API}/hospitals/${encodeURIComponent(targetHid)}/branches`)
+                        .then(r => r.ok ? r.json() : null)
+                        .then(bData => {
+                            if (bData && Array.isArray(bData.branches)) {
+                                renderBranchesIntoSection(bData.branches);
+                            } else {
+                                branchSection.style.display = "none";
+                            }
+                        })
+                        .catch(() => { branchSection.style.display = "none"; });
+                }
+
                 const button = document.createElement("button");
                 button.type = "button";
                 button.className = "continue-button";
@@ -633,7 +729,12 @@
                     }
                     safeStore("selectedHospital", JSON.stringify(hospitalData));
                     safeStore("selectedHospitalTokenFee", "0");
-
+                    if (selectedHospitalBranch && selectedHospitalBranch.id) {
+                        safeStore("selectedBranchId", String(selectedHospitalBranch.id));
+                        safeStore("selectedBranchName", selectedHospitalBranch.branch_name || "");
+                        window.location.href = "./doctor.html?id=" + encodeURIComponent(hId) + "&branch_id=" + encodeURIComponent(selectedHospitalBranch.id);
+                        return;
+                    }
                     window.location.href = "./doctor.html?id=" + encodeURIComponent(hId);
                 };
 

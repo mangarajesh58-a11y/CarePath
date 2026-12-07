@@ -753,6 +753,8 @@ const stored = (...keys) => {
 
 const initialUrlParams = new URLSearchParams(window.location.search);
 const urlParamHospId = initialUrlParams.get("hospital_id") || initialUrlParams.get("hospitalId") || initialUrlParams.get("id");
+const urlParamBranchId = initialUrlParams.get("branch_id") || initialUrlParams.get("branchId");
+const urlParamBranchName = initialUrlParams.get("branch_name") || initialUrlParams.get("branchName");
 const urlParamDocId = initialUrlParams.get("doctor_id") || initialUrlParams.get("doctorId");
 const urlParamHospName = initialUrlParams.get("hospital") || initialUrlParams.get("hospital_name");
 const urlParamDocName = initialUrlParams.get("doctor");
@@ -764,6 +766,8 @@ if (urlParamHospId) {
     safeSetStorage("hospital_id", urlParamHospId);
     safeSetStorage("hospitalId", urlParamHospId);
 }
+if (urlParamBranchId) safeSetStorage("selectedBranchId", urlParamBranchId);
+if (urlParamBranchName) safeSetStorage("selectedBranchName", urlParamBranchName);
 if (urlParamDocId) safeSetStorage("selectedDoctorId", urlParamDocId);
 if (urlParamHospName) safeSetStorage("selectedHospitalName", urlParamHospName);
 if (urlParamDocName) safeSetStorage("selectedDoctor", urlParamDocName);
@@ -838,6 +842,14 @@ async function refreshAuthToken() {
 
 function getSelectedHospitalName() {
     return urlParamHospName || stored("selectedHospitalName", "tokenHospital", "hospital");
+}
+
+function getSelectedBranchId() {
+    return urlParamBranchId || stored("selectedBranchId", "branch_id", "branchId");
+}
+
+function getSelectedBranchName() {
+    return urlParamBranchName || stored("selectedBranchName", "branch_name");
 }
 
 function getSelectedDepartment() {
@@ -1119,7 +1131,9 @@ async function recalculateDynamicFees() {
 }
 
 function displayBooking() {
-    byId("hospitalName").textContent = getSelectedHospitalName() || "Not selected";
+    const hName = getSelectedHospitalName() || "Not selected";
+    const bName = getSelectedBranchName();
+    byId("hospitalName").textContent = (bName && bName.toLowerCase() !== hName.toLowerCase()) ? `${hName} — ${bName}` : hName;
     byId("department").textContent = getSelectedDepartment() || "Not selected";
     byId("doctor").textContent = getSelectedDoctor() || "Not selected";
 
@@ -1403,7 +1417,10 @@ async function updateQueuePreview(dateVal) {
     const dept = getSelectedDepartment();
     if (!hospitalId || !doc || !dateVal) return;
     try {
-        const res = await fetch(`${API}/tokens/next-available?hospital_id=${encodeURIComponent(hospitalId)}&department=${encodeURIComponent(dept)}&doctor=${encodeURIComponent(doc)}&appointment_date=${encodeURIComponent(dateVal)}`);
+        const bId = getSelectedBranchId();
+        const dId = getSelectedDoctorId();
+        const nextUrl = `${API}/tokens/next-available?hospital_id=${encodeURIComponent(hospitalId)}&department=${encodeURIComponent(dept)}&doctor=${encodeURIComponent(doc)}&appointment_date=${encodeURIComponent(dateVal)}${bId ? `&branch_id=${encodeURIComponent(bId)}` : ""}${dId ? `&doctor_id=${encodeURIComponent(dId)}` : ""}`;
+        const res = await fetch(nextUrl);
         if (res.ok) {
             const data = await res.json();
             const badge = byId("queuePreviewTokenNumber");
@@ -1596,6 +1613,9 @@ async function createCashfreeOrder() {
         patient_age: bData.patient_age || null,
         family_member_id: bData.family_member_id || null,
         hospital: getSelectedHospitalName(),
+        hospital_id: hospitalId ? Number(hospitalId) : null,
+        branch_id: getSelectedBranchId() ? Number(getSelectedBranchId()) : null,
+        doctor_id: getSelectedDoctorId() ? Number(getSelectedDoctorId()) : null,
         department: getSelectedDepartment(),
         doctor: getSelectedDoctor(),
         appointment_date: appointmentDate,
@@ -1754,6 +1774,9 @@ async function verifyPaymentAndCreateToken(orderId) {
                     patient_relation: (bData && bData.patient_relation) || "Self",
                     patient_age: (bData && bData.patient_age) || null,
                     hospital: getSelectedHospitalName(),
+                    hospital_id: hospitalId ? Number(hospitalId) : null,
+                    branch_id: getSelectedBranchId() ? Number(getSelectedBranchId()) : null,
+                    doctor_id: getSelectedDoctorId() ? Number(getSelectedDoctorId()) : null,
                     department: getSelectedDepartment(),
                     doctor: getSelectedDoctor(),
                     appointment_date: appointmentDate || null,

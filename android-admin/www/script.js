@@ -1452,6 +1452,52 @@ async function viewHospital(id) {
             }
         );
 
+        // Multi-branch & Staff Overview (Organization -> Branches -> Managers & Staff)
+        const ovContainer = document.createElement("div");
+        ovContainer.id = "adminMultiBranchOverviewBlock";
+        ovContainer.style.cssText = "margin-top:14px;padding:12px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;";
+        ovContainer.innerHTML = `<div style="font-size:12.5px;color:#64748b;">Loading organization branches &amp; staff accounts...</div>`;
+        detailsElement.appendChild(ovContainer);
+
+        fetch(`${API}/admin/hospitals/${hospitalId}/overview`, { headers: getAdminAuthHeaders() })
+            .then(r => r.ok ? r.json() : null)
+            .then(ov => {
+                if (!ov) { ovContainer.style.display = "none"; return; }
+                const org = ov.organization || {};
+                const branches = Array.isArray(ov.branches) ? ov.branches : [];
+                const staff = Array.isArray(ov.staff) ? ov.staff : [];
+                const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+                ovContainer.innerHTML = `
+                    <div style="font-weight:800;font-size:14px;color:#0f172a;margin-bottom:8px;">🏢 Organization &amp; Branches (${branches.length})</div>
+                    <div style="font-size:12.5px;color:#334155;margin-bottom:8px;">
+                        <strong>Org ID:</strong> #${esc(org.id || hospitalId)} • <strong>Owner:</strong> ${esc(ov.hospital?.email || hospital.email || "—")}
+                    </div>
+                    <div style="display:grid;gap:6px;margin-bottom:12px;">
+                        ${branches.map(b => `
+                            <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;font-size:12.5px;">
+                                <strong>${esc(b.branch_name || b.name)}</strong> ${b.is_primary ? '<span style="background:#dcfce7;color:#166534;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:700;">Main</span>' : ''}
+                                <span style="color:#64748b;">(${esc(b.branch_code || ("BR-" + b.id))})</span>
+                                <div style="color:#475569;margin-top:2px;">${esc([b.address, b.city].filter(Boolean).join(", ") || "—")} • 📞 ${esc(b.phone || "—")}</div>
+                                <div style="color:#0369a1;font-weight:600;margin-top:2px;">Doctors: ${b.doctors_count ?? 0} • Tokens: ${b.tokens_count ?? 0}</div>
+                            </div>
+                        `).join("") || '<div style="font-size:12px;color:#64748b;">No branches recorded.</div>'}
+                    </div>
+                    <div style="font-weight:800;font-size:13.5px;color:#0f172a;margin-bottom:6px;">👥 Branch Managers &amp; Staff (${staff.length})</div>
+                    <div style="display:grid;gap:6px;">
+                        ${staff.map(s => `
+                            <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;font-size:12px;">
+                                <strong>${esc(s.full_name)}</strong>
+                                <span style="background:#eef2ff;color:#3730a3;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:700;">${s.role === "branch_manager" ? "Branch Manager" : esc(s.role)}</span>
+                                ${s.branch_name ? `<span style="background:#fef3c7;color:#92400e;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:700;">${esc(s.branch_name)}</span>` : ""}
+                                <span style="color:${s.is_active ? "#15803d" : "#b91c1c"};font-weight:700;">• ${s.is_active ? "Active" : "Inactive"}</span>
+                                <div style="color:#475569;margin-top:2px;">${esc(s.email)}${s.username ? ` • @${esc(s.username)}` : ""}</div>
+                            </div>
+                        `).join("") || '<div style="font-size:12px;color:#64748b;">Single-branch / no staff accounts created.</div>'}
+                    </div>
+                `;
+            })
+            .catch(() => { ovContainer.style.display = "none"; });
+
         // =====================================================
         // CERTIFICATE
         // IMPORTANT:

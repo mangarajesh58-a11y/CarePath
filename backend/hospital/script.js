@@ -2427,10 +2427,14 @@ async function loadDoctors() {
 
 
     try {
+        const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+        const docUrl = activeBid
+            ? `${API}/hospitals/${hospitalId}/doctors?branch_id=${encodeURIComponent(activeBid)}`
+            : `${API}/hospitals/${hospitalId}/doctors`;
 
         const response =
             await fetch(
-                `${API}/hospitals/${hospitalId}/doctors`,
+                docUrl,
                 {
                     headers:
                         getHospitalAuthHeaders()
@@ -2575,7 +2579,7 @@ function renderHospitalDoctorCards(doctors, container) {
                                 ${escapeHtml(doctor.name || "Doctor")}
                             </h3>
                             <span style="font-size: 13px; color: #64748b; font-weight: 500;">
-                                ${escapeHtml(doctor.specialization || doctor.department || "General")}
+                                ${escapeHtml(doctor.specialization || doctor.department || "General")}${doctor.branch_name ? ` • ${escapeHtml(doctor.branch_name)}` : ""}
                             </span>
                         </div>
                     </div>
@@ -2942,6 +2946,11 @@ async function addDoctor() {
             "doctorIsAvailable"
         )?.value === "true";
 
+    const branchSelectEl = document.getElementById("doctorBranchId");
+    const chosenBranchId = branchSelectEl && branchSelectEl.value
+        ? Number(branchSelectEl.value)
+        : (typeof getActiveBranchId === "function" ? getActiveBranchId() : null);
+
 
     if (!name) {
 
@@ -3063,7 +3072,9 @@ async function addDoctor() {
                                 endTime,
 
                             is_available:
-                                isAvailable
+                                isAvailable,
+
+                            ...(chosenBranchId ? { branch_id: chosenBranchId } : {})
 
                         })
 
@@ -3661,7 +3672,34 @@ function sendHospitalHeartbeat() {
     } catch (e) {}
 }
 
+function populateDoctorBranchSelector() {
+    const group = document.getElementById("doctorBranchGroup");
+    const sel = document.getElementById("doctorBranchId");
+    if (!group || !sel) return;
+    const branches = typeof getHospitalBranches === "function" ? getHospitalBranches() : [];
+    const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+    const isOwner = typeof isHospitalOwner === "function" ? isHospitalOwner() : true;
+    if (!isOwner || branches.length <= 1) {
+        group.style.display = "none";
+        sel.innerHTML = activeBid ? `<option value="${escapeHtml(activeBid)}" selected>Assigned Branch</option>` : "";
+        return;
+    }
+    group.style.display = "block";
+    sel.innerHTML = branches.map(b => {
+        const bLabel = (b.branch_name || b.name || `Branch #${b.id}`) + (b.city ? ` (${b.city})` : "") + (b.is_primary ? " - Main" : "");
+        const selected = activeBid ? (Number(activeBid) === Number(b.id)) : Boolean(b.is_primary);
+        return `<option value="${escapeHtml(b.id)}"${selected ? " selected" : ""}>${escapeHtml(bLabel)}</option>`;
+    }).join("");
+}
+
 if (typeof window !== "undefined") {
+    document.addEventListener("DOMContentLoaded", populateDoctorBranchSelector);
+    window.addEventListener("qarovia:branch-changed", function () {
+        populateDoctorBranchSelector();
+        if (document.getElementById("doctorsList")) {
+            loadDoctors();
+        }
+    });
     setTimeout(sendHospitalHeartbeat, 1500);
     setInterval(sendHospitalHeartbeat, 45000);
 }

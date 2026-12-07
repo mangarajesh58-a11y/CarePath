@@ -634,8 +634,11 @@ function applyCenterSummaryToHero(data) {
     heroImg.style.display = "none";
     heroEmoji.style.display = "block";
   }
-  document.getElementById("actorRolePill").textContent = (a.staff_role || "OWNER").toUpperCase();
-  document.getElementById("topActorSub").textContent = a.is_staff ? `Staff Mode (${a.staff_role})` : "Hospital Owner Full Control";
+  const roleStr = a.account_role === "branch_manager" ? "BRANCH MANAGER" : (a.is_staff ? (a.staff_role || "STAFF") : "OWNER").toUpperCase();
+  document.getElementById("actorRolePill").textContent = roleStr;
+  document.getElementById("topActorSub").textContent = a.account_role === "branch_manager"
+    ? `Branch Manager (${a.branch_name || "Assigned Branch"})`
+    : (a.is_staff ? `Staff Mode (${a.staff_role})` : "Hospital Owner Full Control");
   document.getElementById("kBranches").textContent = c.branches || 0;
   document.getElementById("kDoctors").textContent = c.doctors || 0;
   document.getElementById("kStaff").textContent = c.staff || 0;
@@ -651,11 +654,17 @@ async function loadCenterSummary() {
   if (!hToken()) { window.location.replace("index.html"); return; }
   const prevHid = centerData?.hospital?.id ? String(centerData.hospital.id) : null;
   try {
-    const fresh = await hFetch("/hospital/center/summary");
+    const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+    const sumUrl = activeBid ? `/hospital/center/summary?branch_id=${encodeURIComponent(activeBid)}` : "/hospital/center/summary";
+    const fresh = await hFetch(sumUrl);
     if (!fresh || !fresh.hospital) return;
-    if (fresh.actor && fresh.actor.is_staff) {
+    if (fresh.actor && fresh.actor.is_staff && fresh.actor.account_role !== "branch_manager") {
       window.location.replace("dashboard.html");
       return;
+    }
+    if (fresh.hospital_info && Array.isArray(fresh.hospital_info.branches)) {
+      localStorage.setItem("hospitalBranches", JSON.stringify(fresh.hospital_info.branches));
+      if (typeof renderHospitalBranchBanner === "function") renderHospitalBranchBanner();
     }
     const newHid = String(fresh.hospital.id || "");
     if (prevHid && newHid && prevHid !== newHid) {
@@ -729,7 +738,9 @@ async function renderHospitalOverview(page = 1, forceRefresh = false) {
       host.innerHTML = `<div class="dash-stats-grid"><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div></div><div class="dash-sections-grid"><div class="skel-box" style="min-height:190px;"></div><div class="skel-box" style="min-height:190px;"></div></div>`;
     }
     try {
-      const fresh = await hFetch(`/hospital/profile/dashboard?activity_page=${encodeURIComponent(page)}&activity_page_size=8`);
+      const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+      const dashUrl = `/hospital/profile/dashboard?activity_page=${encodeURIComponent(page)}&activity_page_size=8${activeBid ? `&branch_id=${encodeURIComponent(activeBid)}` : ""}`;
+      const fresh = await hFetch(dashUrl);
       if (fresh && fresh.hospital) {
         hDashData = fresh;
         if (page === 1) writeHospitalProfileCache("dash", fresh);
@@ -1041,9 +1052,15 @@ async function renderBranches() {
     hFetch(`/hospitals/${centerData.hospital.id}/closures`)
   ]);
   const branches = br.branches || [];
+  if (Array.isArray(branches) && branches.length) {
+    localStorage.setItem("hospitalBranches", JSON.stringify(branches));
+    if (typeof renderHospitalBranchBanner === "function") renderHospitalBranchBanner();
+  }
   const closures = Array.isArray(cl) ? cl : (cl.closures || []);
+  const isOwner = typeof isHospitalOwner === "function" ? isHospitalOwner() : (!centerData?.actor?.is_staff);
   document.getElementById("hWsBody").innerHTML = `
     <div class="ws-head"><h2>📍 Branches, Locations &amp; Planned Closures</h2></div>
+    ${isOwner ? `
     <form onsubmit="addBranchSubmit(event)" class="item-card" style="margin-bottom:16px;">
       <strong>Add Hospital Branch / Satellite Clinic</strong>
       <div class="form-grid" style="margin-top:8px;">
@@ -1054,15 +1071,42 @@ async function renderBranches() {
       </div>
       <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;margin-top:8px;">+ Add Branch</button>
     </form>
+    ` : `<div class="item-card" style="margin-bottom:14px;background:#eef2ff;border-color:#c7d2fe;color:#3730a3;font-size:13px;">You are viewing your assigned branch workspace. Only the Hospital Owner can add or remove branches.</div>`}
     <div class="cards-grid">${branches.map(b => `
       <div class="item-card">
-        <b>${esc(b.branch_name)}</b>
-        <div style="font-size:12.5px;color:var(--muted);">${esc(b.city || "")} • ${esc(b.address || "")}</div>
-        <div style="font-size:12px;">📞 ${esc(b.phone || "—")} • Hours: ${esc(b.opening_time)} - ${esc(b.closing_time)}</div>
-        <button class="btn btn-danger btn-sm" style="width:fit-content;" onclick="delBranch(${b.id})">Remove</button>
-      </div>`).join("") || `<div class="item-card">No secondary branches configured yet.</div>`}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <b>${esc(b.branch_name || b.name)}</b>
+          ${b.is_primary ? `<span class="pill p-green">Main Branch</span>` : `<span class="pill p-blue">${esc(b.branch_code || "Branch #" + b.id)}</span>`}
+        </div>
+        <div style="font-size:12.5px;color:var(--muted);">${esc(b.city || "")}${b.address ? " • " + esc(b.address) : ""}</div>
+        <div style="font-size:12px;">📞 ${esc(b.phone || "—")} • Hours: ${esc(b.opening_time || "09:00")} - ${esc(b.closing_time || "21:00")}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+          <button type="button" class="btn btn-soft btn-sm" onclick="editBranchPrompt(${b.id}, '${esc(b.branch_name || b.name || "")}', '${esc(b.phone || "")}', '${esc(b.address || "")}')">Edit Details</button>
+          ${(isOwner && !b.is_primary) ? `<button type="button" class="btn btn-danger btn-sm" onclick="delBranch(${b.id})">Remove</button>` : ""}
+        </div>
+      </div>`).join("") || `<div class="item-card">No branches configured yet.</div>`}</div>
     <h3 style="margin-top:18px;">Planned OPD Closures (${closures.length})</h3>
     <div class="cards-grid">${closures.map(c=>`<div class="item-card"><b>${esc(c.closure_date)}</b><div>${esc(c.reason||"Holiday")}</div></div>`).join("") || `<div class="item-card">No upcoming closures scheduled.</div>`}</div>`;
+}
+
+async function editBranchPrompt(id, curName, curPhone, curAddr) {
+  const nextName = prompt("Branch Name:", curName || "");
+  if (nextName === null) return;
+  const nextPhone = prompt("Branch Phone:", curPhone || "");
+  if (nextPhone === null) return;
+  const nextAddr = prompt("Branch Address:", curAddr || "");
+  if (nextAddr === null) return;
+  await hFetch(`/hospital/branches/${id}`, {
+    method: "PUT",
+    body: JSON.stringify({
+      branch_name: nextName.trim() || curName,
+      phone: nextPhone.trim(),
+      address: nextAddr.trim()
+    })
+  });
+  hToast("Branch updated!");
+  await loadCenterSummary();
+  await openHMenu("branches");
 }
 
 async function addBranchSubmit(e) {
@@ -1115,7 +1159,11 @@ async function uploadHospCert() {
 }
 
 async function renderDoctorsDuty() {
-  const docs = await hFetch(`/hospitals/${centerData.hospital.id}/doctors`);
+  const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+  const docsUrl = activeBid
+    ? `/hospitals/${centerData.hospital.id}/doctors?branch_id=${encodeURIComponent(activeBid)}`
+    : `/hospitals/${centerData.hospital.id}/doctors`;
+  const docs = await hFetch(docsUrl);
   const arr = Array.isArray(docs) ? docs : (docs.doctors || []);
   document.getElementById("hWsBody").innerHTML = `
     <div class="ws-head"><h2>🩺 Doctors, Schedules &amp; Availability (${arr.length})</h2><a href="doctors.html" class="btn btn-primary btn-sm">Open Full Doctors Editor →</a></div>
@@ -1135,21 +1183,48 @@ async function toggleDocDuty(docId) {
 }
 
 async function renderStaffManager() {
-  const d = await hFetch("/hospital/staff");
+  const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+  const stUrl = activeBid ? `/hospital/staff?branch_id=${encodeURIComponent(activeBid)}` : "/hospital/staff";
+  const [d, brData] = await Promise.all([
+    hFetch(stUrl),
+    hFetch("/hospital/branches").catch(() => ({ branches: [] }))
+  ]);
   const list = d.staff || [];
+  const branches = brData.branches || (typeof getHospitalBranches === "function" ? getHospitalBranches() : []);
+  const isOwner = typeof isHospitalOwner === "function" ? isHospitalOwner() : true;
+  const branchOpts = branches.length
+    ? branches.map(b => `<option value="${b.id}" ${(activeBid && Number(activeBid) === Number(b.id)) ? "selected" : (b.is_primary && !activeBid ? "selected" : "")}>${esc(b.branch_name || b.name)}${b.is_primary ? " (Main)" : ""}</option>`).join("")
+    : `<option value="">Main Branch</option>`;
+
   document.getElementById("hWsBody").innerHTML = `
-    <div class="ws-head"><h2>👥 Hospital Staff &amp; Role-Based Permissions</h2></div>
+    <div class="ws-head"><h2>👥 Branch Managers &amp; Hospital Staff</h2></div>
     <form onsubmit="addStaffSubmit(event)" class="item-card" style="margin-bottom:16px;">
-      <strong>Create Authorized Staff Account</strong>
+      <strong>Create Authorized Branch Account</strong>
       <div class="form-grid" style="margin-top:8px;">
         <div class="fg"><label>Full Name *</label><input id="stName" required minlength="2"></div>
         <div class="fg"><label>Work Email *</label><input id="stEmail" type="email" required></div>
+        <div class="fg"><label>Username (Optional)</label><input id="stUsername" placeholder="e.g. branch.staff1"></div>
+        <div class="fg">
+          <label>Account Role *</label>
+          <select id="stRole" onchange="document.getElementById('stMgrPermWrap').style.display=this.value==='branch_manager'?'flex':'none'">
+            <option value="hospital_staff">Hospital Staff (Queue &amp; Check-In)</option>
+            ${isOwner ? `<option value="branch_manager">Branch Manager (Branch Doctors &amp; Ops)</option>` : ""}
+          </select>
+        </div>
+        <div class="fg">
+          <label>Assigned Branch *</label>
+          <select id="stBranchId" ${isOwner ? "" : "disabled"}>${branchOpts}</select>
+        </div>
+        <div class="fg" id="stMgrPermWrap" style="display:none;align-items:end;">
+          <label style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:12.5px;cursor:pointer;">
+            <input id="stCanManageStaff" type="checkbox" checked> Allow manager to create branch staff
+          </label>
+        </div>
         <div class="fg"><label>Password (min 8 chars) *</label><input id="stPass" type="password" minlength="8" required autocomplete="new-password"></div>
         <div class="fg"><label>Confirm Password *</label><input id="stConfirmPass" type="password" minlength="8" required autocomplete="new-password"></div>
-        <input id="stRole" type="hidden" value="hospital_staff">
       </div>
       <div id="stFormErr" role="status" aria-live="polite" style="display:none;margin-top:8px;padding:8px 10px;border-radius:8px;font-size:12.5px;font-weight:600;background:#fee2e2;color:#991b1b;"></div>
-      <button type="submit" id="stSubmitBtn" class="btn btn-primary btn-sm" style="width:fit-content;margin-top:8px;">+ Create Staff Login</button>
+      <button type="submit" id="stSubmitBtn" class="btn btn-primary btn-sm" style="width:fit-content;margin-top:8px;">+ Create Account</button>
     </form>
     <div class="cards-grid">${list.map(s => `
       <div class="item-card">
@@ -1157,14 +1232,17 @@ async function renderStaffManager() {
           <b>${esc(s.full_name)}</b>
           <span class="pill ${s.is_active ? 'p-green' : 'p-amber'}">${s.is_active ? 'Active' : 'Inactive'}</span>
         </div>
-        <div style="font-size:12.5px;color:var(--muted);">${esc(s.email)}</div>
-        <div style="font-size:11.5px;">Role: <span class="pill p-blue">${esc(s.role)}</span></div>
+        <div style="font-size:12.5px;color:var(--muted);">${esc(s.email)}${s.username ? ` • @${esc(s.username)}` : ""}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;font-size:11.5px;">
+          <span class="pill p-blue">${s.role === "branch_manager" ? "Branch Manager" : esc(s.role)}</span>
+          ${s.branch_name ? `<span class="pill" style="background:#fef3c7;color:#92400e;">${esc(s.branch_name)}</span>` : ""}
+        </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
           <button class="btn btn-soft btn-sm" onclick="toggleStaffActive(${s.id}, ${!s.is_active})">${s.is_active?"Deactivate":"Activate"}</button>
           <button class="btn btn-soft btn-sm" onclick="resetStaffPwdPrompt(${s.id}, '${esc(s.full_name)}')">Reset Password</button>
           <button class="btn btn-danger btn-sm" onclick="delStaff(${s.id})">Delete</button>
         </div>
-      </div>`).join("") || `<div class="item-card">No sub-staff accounts added yet.</div>`}</div>`;
+      </div>`).join("") || `<div class="item-card">No branch manager or staff accounts added yet.</div>`}</div>`;
 }
 
 async function addStaffSubmit(e) {
@@ -1186,6 +1264,11 @@ async function addStaffSubmit(e) {
     showErr("Password and confirm password do not match.");
     return;
   }
+  const roleVal = document.getElementById("stRole").value;
+  const brSel = document.getElementById("stBranchId");
+  const brIdVal = brSel && brSel.value ? Number(brSel.value) : null;
+  const usrVal = (document.getElementById("stUsername")?.value || "").trim() || null;
+  const canMgrVal = Boolean(document.getElementById("stCanManageStaff")?.checked);
   if (btn) btn.disabled = true;
   try {
     await hFetch("/hospital/staff", {
@@ -1193,16 +1276,19 @@ async function addStaffSubmit(e) {
       body: JSON.stringify({
         full_name: document.getElementById("stName").value.trim(),
         email: document.getElementById("stEmail").value.trim(),
+        username: usrVal,
         password: pwd,
         confirm_password: cpwd,
-        role: document.getElementById("stRole").value
+        role: roleVal,
+        branch_id: brIdVal,
+        can_manage_staff: roleVal === "branch_manager" ? canMgrVal : false
       })
     });
-    hToast("Staff account created! They can log in via Hospital Staff tab.");
+    hToast("Account created! They can log in via Manager / Staff tab.");
     await loadCenterSummary();
     await renderStaffManager();
   } catch (err) {
-    showErr(err && err.message ? err.message : "Unable to create staff account.");
+    showErr(err && err.message ? err.message : "Unable to create account.");
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -1590,8 +1676,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   const startHash = (window.location.hash || "#overview").replace("#", "") || "overview";
   const verifyPromise = (typeof verifyHospitalSessionRole === "function")
-    ? verifyHospitalSessionRole({ ownerOnly: true, redirectUrl: "dashboard.html" })
+    ? verifyHospitalSessionRole({ ownerOnly: true, allowBranchManager: true, redirectUrl: "dashboard.html" })
     : Promise.resolve();
+  window.addEventListener("qarovia:branch-changed", async () => {
+    await loadCenterSummary();
+    await openHMenu(hCurMenu || "overview", false);
+  });
   if (startHash === "overview") {
     await Promise.allSettled([
       loadCenterSummary(),

@@ -1011,6 +1011,9 @@
         <!-- Rendered instantly via script -->
       </section>
 
+      <!-- Branch Selector Strip (auto-shown for multi-branch hospitals) -->
+      <section class="dept-scroll-row" id="patientBranchFilterStrip" style="display:none;" aria-label="Select Hospital Branch"></section>
+
       <!-- Department Filter Chips (Horizontally Scrollable) -->
       <section class="dept-scroll-row" id="departmentChips" aria-label="Filter by Department">
         <!-- Rendered instantly via script -->
@@ -1227,6 +1230,7 @@
     // ============================================================
     const urlParams = new URLSearchParams(window.location.search);
     const urlHospId = urlParams.get("id") || urlParams.get("hospital_id") || urlParams.get("hospitalId");
+    const urlBranchId = urlParams.get("branch_id") || urlParams.get("branchId");
     const urlDoctorId = urlParams.get("doctor_id") || urlParams.get("doctorId");
 
     function safeSetStorage(key, value) {
@@ -1240,6 +1244,9 @@
 
     let activeHospitalId = null;
     let activeHospitalName = null;
+    let activeBranchId = null;
+    let activeBranchName = null;
+    let activeHospitalBranches = [];
 
     if (urlHospId && urlHospId.toUpperCase() !== "ALL") {
       // User opened a specific hospital and clicked View & Book:
@@ -1251,16 +1258,29 @@
         const match = PRESEED_HOSPITALS.find(h => String(h.id) === String(activeHospitalId));
         if (match) activeHospitalName = match.name;
       } catch (e) {}
+      if (urlBranchId) {
+        activeBranchId = String(urlBranchId);
+        safeSetStorage("selectedBranchId", activeBranchId);
+      } else {
+        try {
+          const stBid = localStorage.getItem("selectedBranchId");
+          if (stBid) activeBranchId = stBid;
+        } catch (_) {}
+      }
     } else {
       // User clicked 'Doctors' from dashboard or nav dock:
       // Show ALL doctors in our Q-Arovia!
       activeHospitalId = null;
       activeHospitalName = null;
+      activeBranchId = null;
+      activeBranchName = null;
       try {
         localStorage.removeItem("hospital_id");
         localStorage.removeItem("selectedHospitalId");
         localStorage.removeItem("selectedHospital");
         localStorage.removeItem("selectedHospitalName");
+        localStorage.removeItem("selectedBranchId");
+        localStorage.removeItem("selectedBranchName");
       } catch (e) {}
     }
 
@@ -1469,6 +1489,11 @@
       let docsToScan = allDoctors;
       if (activeHospitalId && activeHospitalId !== "ALL") {
         docsToScan = allDoctors.filter(d => String(d.hospital_id) === String(activeHospitalId));
+        if (activeBranchId) {
+          const priBr = activeHospitalBranches.find(b => b.is_primary);
+          const isPrimarySel = priBr && String(priBr.id) === String(activeBranchId);
+          docsToScan = docsToScan.filter(d => String(d.branch_id) === String(activeBranchId) || (isPrimarySel && !d.branch_id));
+        }
       }
 
       const depts = [...new Set(docsToScan.map(d => (d.department || "").trim()).filter(Boolean))].sort();
@@ -1518,9 +1543,14 @@
 
       let filtered = allDoctors;
 
-      // Filter by hospital
+      // Filter by hospital & branch
       if (activeHospitalId && activeHospitalId !== "ALL") {
         filtered = filtered.filter(d => String(d.hospital_id) === String(activeHospitalId));
+        if (activeBranchId) {
+          const priBr = activeHospitalBranches.find(b => b.is_primary);
+          const isPrimarySel = priBr && String(priBr.id) === String(activeBranchId);
+          filtered = filtered.filter(d => String(d.branch_id) === String(activeBranchId) || (isPrimarySel && !d.branch_id));
+        }
       }
 
       // Filter by department
@@ -1619,7 +1649,7 @@
 
               <!-- Hospital Banner Strip -->
               <div class="doc-hospital-banner" style="margin-top: 12px;">
-                <span class="doc-hosp-name-text">🏥 ${escapeHtml(hospName)}${doc.hospital_city ? ` (${escapeHtml(doc.hospital_city)})` : ''}</span>
+                <span class="doc-hosp-name-text">🏥 ${escapeHtml(hospName)}${doc.branch_name ? ` • ${escapeHtml(doc.branch_name)}` : (doc.hospital_city ? ` (${escapeHtml(doc.hospital_city)})` : '')}</span>
                 ${distStr ? `<span class="doc-dist-badge">${distStr}</span>` : ''}
               </div>
 
@@ -1742,6 +1772,16 @@
 
       const bookingParams = new URLSearchParams();
       bookingParams.set("hospital_id", String(targetHospId));
+      const docBranchId = doctor.branch_id || activeBranchId || "";
+      const docBranchName = doctor.branch_name || activeBranchName || "";
+      if (docBranchId) {
+        safeSetStorage("selectedBranchId", String(docBranchId));
+        bookingParams.set("branch_id", String(docBranchId));
+      }
+      if (docBranchName) {
+        safeSetStorage("selectedBranchName", String(docBranchName));
+        bookingParams.set("branch_name", String(docBranchName));
+      }
       if (doctor.id !== undefined && doctor.id !== null) bookingParams.set("doctor_id", String(doctor.id));
       if (doctor.name) bookingParams.set("doctor", String(doctor.name));
       if (doctor.department) bookingParams.set("department", String(doctor.department));
@@ -1798,10 +1838,56 @@
       renderCards();
     }
 
+    function renderPatientBranchStrip() {
+      const strip = document.getElementById("patientBranchFilterStrip");
+      if (!strip) return;
+      if (!activeHospitalId || activeHospitalId === "ALL" || !Array.isArray(activeHospitalBranches) || activeHospitalBranches.length <= 1) {
+        strip.style.display = "none";
+        return;
+      }
+      strip.style.display = "flex";
+      const allBtn = `<button type="button" class="dept-chip-btn ${!activeBranchId ? 'active' : ''}" data-branch="">All Branches (${activeHospitalBranches.length})</button>`;
+      const brBtns = activeHospitalBranches.map(b => {
+        const sel = activeBranchId && String(activeBranchId) === String(b.id);
+        return `<button type="button" class="dept-chip-btn ${sel ? 'active' : ''}" data-branch="${escapeHtml(b.id)}">📍 ${escapeHtml(b.branch_name || b.name)}${b.city ? ` (${escapeHtml(b.city)})` : ''}</button>`;
+      }).join("");
+      strip.innerHTML = allBtn + brBtns;
+      strip.querySelectorAll("button[data-branch]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const val = btn.getAttribute("data-branch") || "";
+          activeBranchId = val || null;
+          const bObj = activeHospitalBranches.find(x => String(x.id) === String(val));
+          activeBranchName = bObj ? (bObj.branch_name || bObj.name) : null;
+          if (activeBranchId) {
+            safeSetStorage("selectedBranchId", activeBranchId);
+            if (activeBranchName) safeSetStorage("selectedBranchName", activeBranchName);
+          } else {
+            try { localStorage.removeItem("selectedBranchId"); localStorage.removeItem("selectedBranchName"); } catch (_) {}
+          }
+          renderPatientBranchStrip();
+          renderDepartmentChips();
+          renderCards();
+        });
+      });
+    }
+
     async function fetchFreshData() {
       try {
         let liveDoctors = [];
         const hasSpecificHospital = Boolean(activeHospitalId && activeHospitalId !== "ALL");
+
+        if (hasSpecificHospital) {
+          fetchJsonWithTimeout(`${API}/hospitals/${encodeURIComponent(activeHospitalId)}/branches`, 15000)
+            .then(bRes => {
+              if (bRes && Array.isArray(bRes.branches)) {
+                activeHospitalBranches = bRes.branches;
+                renderPatientBranchStrip();
+                renderDepartmentChips();
+                renderCards();
+              }
+            })
+            .catch(() => {});
+        }
 
         const hospPromise = hasSpecificHospital
           ? fetchJsonWithTimeout(`${API}/hospitals/${encodeURIComponent(activeHospitalId)}/doctors`, 30000)

@@ -1876,10 +1876,12 @@ async function loadWalkInDepartments() {
     }
 
     try {
+        const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+        const deptUrl = activeBid
+            ? `${API}/hospitals/${encodeURIComponent(hospitalId)}/departments?branch_id=${encodeURIComponent(activeBid)}`
+            : `${API}/hospitals/${encodeURIComponent(hospitalId)}/departments`;
 
-        const response = await fetch(
-            `${API}/hospitals/${encodeURIComponent(hospitalId)}/departments`
-        );
+        const response = await fetch(deptUrl);
 
         const departments = await readResponse(response);
 
@@ -1972,7 +1974,8 @@ async function updateQueueWalkInLiveTracker() {
         estWaitEl.textContent = estMins > 0 ? `~${estMins}m` : "No wait";
 
         try {
-            const nextRes = await fetch(`${API}/tokens/next-available?hospital_id=${encodeURIComponent(activeHospId)}&department=${encodeURIComponent(rawDeptVal)}&doctor=${encodeURIComponent(docNamePure)}&appointment_date=${encodeURIComponent(todayStr)}`, {
+            const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+            const nextRes = await fetch(`${API}/tokens/next-available?hospital_id=${encodeURIComponent(activeHospId)}&department=${encodeURIComponent(rawDeptVal)}&doctor=${encodeURIComponent(docNamePure)}&appointment_date=${encodeURIComponent(todayStr)}${activeBid ? `&branch_id=${encodeURIComponent(activeBid)}` : ""}`, {
                 headers: getAuthHeaders()
             });
             if (nextRes.ok) {
@@ -2031,7 +2034,8 @@ async function updateQueueWalkInLiveTracker() {
 
         if (activeHospId) {
             try {
-                const nextRes = await fetch(`${API}/tokens/next-available?hospital_id=${encodeURIComponent(activeHospId)}&appointment_date=${encodeURIComponent(todayStr)}`, {
+                const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+                const nextRes = await fetch(`${API}/tokens/next-available?hospital_id=${encodeURIComponent(activeHospId)}&appointment_date=${encodeURIComponent(todayStr)}${activeBid ? `&branch_id=${encodeURIComponent(activeBid)}` : ""}`, {
                     headers: getAuthHeaders()
                 });
                 if (nextRes.ok) {
@@ -2079,10 +2083,12 @@ async function loadWalkInDoctors() {
     }
 
     try {
+        const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+        const docUrl = activeBid
+            ? `${API}/hospitals/${encodeURIComponent(hospitalId)}/doctors?department=${encodeURIComponent(department)}&branch_id=${encodeURIComponent(activeBid)}`
+            : `${API}/hospitals/${encodeURIComponent(hospitalId)}/doctors?department=${encodeURIComponent(department)}`;
 
-        const response = await fetch(
-            `${API}/hospitals/${encodeURIComponent(hospitalId)}/doctors?department=${encodeURIComponent(department)}`
-        );
+        const response = await fetch(docUrl);
 
         const doctors = await readResponse(response);
 
@@ -2193,6 +2199,13 @@ async function registerWalkIn(event) {
 
 
     try {
+        const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+        const walkPayload = {
+            patient_name: patientName,
+            department: department,
+            doctor: doctor
+        };
+        if (activeBid) walkPayload.branch_id = activeBid;
 
         const response = await fetch(
             `${API}/hospital/walk-in-tokens`,
@@ -2201,11 +2214,7 @@ async function registerWalkIn(event) {
 
                 headers: authHeaders(true),
 
-                body: JSON.stringify({
-                    patient_name: patientName,
-                    department: department,
-                    doctor: doctor
-                })
+                body: JSON.stringify(walkPayload)
             }
         );
 
@@ -2215,13 +2224,20 @@ async function registerWalkIn(event) {
 
         if (!response.ok) {
 
-            if (
-                response.status === 401 ||
-                response.status === 403
-            ) {
+            if (response.status === 401) {
 
                 throw new Error(
                     "Your hospital session has expired. Please log in again."
+                );
+
+            }
+
+            if (response.status === 403) {
+
+                throw new Error(
+                    typeof data.detail === "string"
+                        ? data.detail
+                        : "You do not have permission for this branch action."
                 );
 
             }
@@ -2368,9 +2384,11 @@ async function loadTokens() {
             dateInput.value = selectedDate;
         }
 
-        const url = selectedDate 
-            ? `${API}/hospitals/${encodeURIComponent(hospitalId)}/tokens?date=${encodeURIComponent(selectedDate)}`
-            : `${API}/hospitals/${encodeURIComponent(hospitalId)}/tokens`;
+        const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+        const tokParams = [];
+        if (selectedDate) tokParams.push(`date=${encodeURIComponent(selectedDate)}`);
+        if (activeBid) tokParams.push(`branch_id=${encodeURIComponent(activeBid)}`);
+        const url = `${API}/hospitals/${encodeURIComponent(hospitalId)}/tokens${tokParams.length ? "?" + tokParams.join("&") : ""}`;
 
         const response = await fetch(
             url,
@@ -2385,13 +2403,23 @@ async function loadTokens() {
 
         if (!response.ok) {
 
-            if (
-                response.status === 401 ||
-                response.status === 403
-            ) {
+            if (response.status === 401) {
 
                 showMessage(
                     "Your hospital session has expired. Please log in again.",
+                    true
+                );
+
+                return;
+
+            }
+
+            if (response.status === 403) {
+
+                showMessage(
+                    typeof data.detail === "string"
+                        ? data.detail
+                        : "Access restricted to your assigned hospital branch.",
                     true
                 );
 
@@ -2947,6 +2975,11 @@ document.addEventListener(
 document
     .getElementById("walkInDepartment")
     .addEventListener("change", loadWalkInDoctors);
+
+window.addEventListener("qarovia:branch-changed", function () {
+    loadWalkInDepartments();
+    loadTokens();
+});
 
 loadWalkInDepartments();
 
