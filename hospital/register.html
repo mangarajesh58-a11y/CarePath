@@ -1268,6 +1268,82 @@ function isValidEmailFormat(email) {
     return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || "").trim());
 }
 
+let otpSentForEmail = "";
+let otpSentAtMs = 0;
+
+async function requestHospitalEmailOtpApi(email) {
+    const response = await fetchWithTimeout(`${API_URL}/registration/request-otp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            role: "hospital",
+            email: email
+        })
+    }, 18000);
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        throw new Error(data.detail || "Unable to send verification code. Please try again.");
+    }
+    otpSentForEmail = email;
+    otpSentAtMs = Date.now();
+    return data;
+}
+
+async function verifyHospitalEmailOtpApi(email, otp) {
+    const response = await fetchWithTimeout(`${API_URL}/registration/verify-otp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            role: "hospital",
+            email: email,
+            otp: otp
+        })
+    }, 18000);
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        throw new Error(data.detail || "Invalid or expired verification code.");
+    }
+    return data;
+}
+
+function formatFriendlyOtpError(err, fallbackMsg) {
+    if (err?.name === "AbortError") {
+        return "Request timed out. Please check your internet connection and try again.";
+    }
+    if (err?.message === "Failed to fetch" || err instanceof TypeError) {
+        return "Please check your internet connection and try again.";
+    }
+    return err?.message || fallbackMsg;
+}
+
+function markHospitalEmailVerifiedUi(email) {
+    isHospitalEmailVerified = true;
+    verifiedHospitalEmail = email;
+    clearFieldError("email");
+
+    const otpInput = document.getElementById("regOtpInput");
+    const btnVerify = document.getElementById("btnVerifyHospitalOtp");
+    const btnSend = document.getElementById("btnSendHospitalOtp");
+    const otpFeedback = document.getElementById("otpFeedback");
+    const otpSection = document.getElementById("otpSection");
+
+    if (otpSection) otpSection.style.display = "block";
+    if (btnVerify) {
+        btnVerify.textContent = "✓ Verified";
+        btnVerify.style.background = "#16a34a";
+        btnVerify.disabled = true;
+    }
+    if (otpInput) otpInput.disabled = true;
+    if (btnSend) btnSend.style.display = "none";
+    if (otpFeedback) {
+        otpFeedback.style.display = "block";
+        otpFeedback.style.color = "#166534";
+        otpFeedback.textContent = "✓ Hospital email verified successfully!";
+    }
+}
+
 async function handleSendHospitalOtp() {
     const email = getValue("email").toLowerCase();
     const btnSend = document.getElementById("btnSendHospitalOtp");
@@ -1287,19 +1363,7 @@ async function handleSendHospitalOtp() {
     otpFeedback.style.display = "none";
 
     try {
-        const response = await fetchWithTimeout(`${API_URL}/registration/request-otp`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                role: "hospital",
-                email: email
-            })
-        }, 18000);
-
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-            throw new Error(data.detail || "Unable to send verification code. Please try again.");
-        }
+        await requestHospitalEmailOtpApi(email);
 
         otpSection.style.display = "block";
         btnSend.textContent = "Resend OTP";
@@ -1311,12 +1375,7 @@ async function handleSendHospitalOtp() {
         otpFeedback.textContent = `✓ Verification code sent to ${email}. Please check your email inbox and spam folder.`;
         showMessage("Verification code sent to your hospital email. Please enter it above to verify.", "success");
     } catch (err) {
-        const friendlyErr = err?.name === "AbortError"
-            ? "Request timed out. Please check your internet connection and try again."
-            : (err?.message === "Failed to fetch" || err instanceof TypeError
-                ? "Please check your internet connection and try again."
-                : (err.message || "Unable to send verification code. Please try again."));
-        showMessage(friendlyErr, "error");
+        showMessage(formatFriendlyOtpError(err, "Unable to send verification code. Please try again."), "error");
         btnSend.disabled = false;
         btnSend.textContent = "Send OTP";
     }
@@ -1341,47 +1400,121 @@ async function handleVerifyHospitalOtp() {
     btnVerify.textContent = "Verifying...";
 
     try {
-        const response = await fetchWithTimeout(`${API_URL}/registration/verify-otp`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                role: "hospital",
-                email: email,
-                otp: otp
-            })
-        }, 18000);
-
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-            throw new Error(data.detail || "Invalid or expired verification code.");
-        }
-
-        isHospitalEmailVerified = true;
-        verifiedHospitalEmail = email;
-        clearFieldError("email");
-
-        btnVerify.textContent = "✓ Verified";
-        btnVerify.style.background = "#16a34a";
-        btnVerify.disabled = true;
-        otpInput.disabled = true;
-
-        const btnSend = document.getElementById("btnSendHospitalOtp");
-        if (btnSend) btnSend.style.display = "none";
-
-        otpFeedback.style.display = "block";
-        otpFeedback.style.color = "#166534";
-        otpFeedback.textContent = "✓ Hospital email verified successfully!";
+        await verifyHospitalEmailOtpApi(email, otp);
+        markHospitalEmailVerifiedUi(email);
         showMessage("Hospital email verified successfully!", "success");
     } catch (err) {
         otpFeedback.style.display = "block";
         otpFeedback.style.color = "#dc2626";
         otpFeedback.textContent = err?.name === "AbortError"
             ? "Verification timed out. Please try again."
-            : (err?.message === "Failed to fetch" || err instanceof TypeError
-                ? "Please check your internet connection and try again."
-                : (err.message || "Verification failed. Please try again."));
+            : formatFriendlyOtpError(err, "Verification failed. Please try again.");
         btnVerify.disabled = false;
         btnVerify.textContent = "Verify Code";
+    }
+}
+
+function openRegOtpStepModal(email) {
+    const modal = document.getElementById("regOtpStepModal");
+    const emailDisp = document.getElementById("modalOtpTargetEmail");
+    const inp = document.getElementById("modalRegOtpInput");
+    const fb = document.getElementById("modalOtpFeedback");
+    const btn = document.getElementById("modalVerifyOtpBtn");
+    if (emailDisp) emailDisp.textContent = email;
+    if (inp) inp.value = (document.getElementById("regOtpInput")?.value || "").trim();
+    if (fb) {
+        fb.style.display = "block";
+        fb.style.color = "#0369a1";
+        fb.textContent = `A 6-digit verification code has been sent to ${email}. Enter it below to complete registration.`;
+    }
+    if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Verify OTP & Complete Registration →";
+    }
+    if (modal) {
+        modal.style.display = "flex";
+        setTimeout(() => { try { inp && inp.focus(); } catch (_) {} }, 120);
+    }
+}
+
+function closeRegOtpStepModal() {
+    const modal = document.getElementById("regOtpStepModal");
+    if (modal) modal.style.display = "none";
+}
+
+async function resendModalHospitalOtp() {
+    const email = getValue("email").toLowerCase();
+    const btn = document.getElementById("modalResendOtpBtn");
+    const fb = document.getElementById("modalOtpFeedback");
+    if (!email || !isValidEmailFormat(email)) return;
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Sending...";
+    }
+    try {
+        await requestHospitalEmailOtpApi(email);
+        if (fb) {
+            fb.style.display = "block";
+            fb.style.color = "#0369a1";
+            fb.textContent = `✓ A new 6-digit verification code was sent to ${email}. Check inbox & spam folder.`;
+        }
+    } catch (err) {
+        if (fb) {
+            fb.style.display = "block";
+            fb.style.color = "#dc2626";
+            fb.textContent = formatFriendlyOtpError(err, "Unable to resend verification code.");
+        }
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = "Resend OTP";
+        }
+    }
+}
+
+async function verifyAndCompleteHospitalRegistration() {
+    const email = getValue("email").toLowerCase();
+    const inp = document.getElementById("modalRegOtpInput");
+    const otp = (inp?.value || "").trim();
+    const fb = document.getElementById("modalOtpFeedback");
+    const btn = document.getElementById("modalVerifyOtpBtn");
+
+    if (!otp || otp.length !== 6 || !/^\d{6}$/.test(otp)) {
+        if (fb) {
+            fb.style.display = "block";
+            fb.style.color = "#dc2626";
+            fb.textContent = "Please enter the 6-digit numeric verification code.";
+        }
+        try { inp && inp.focus(); } catch (_) {}
+        return;
+    }
+
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Verifying OTP...";
+    }
+    try {
+        await verifyHospitalEmailOtpApi(email, otp);
+        markHospitalEmailVerifiedUi(email);
+        if (fb) {
+            fb.style.display = "block";
+            fb.style.color = "#166534";
+            fb.textContent = "✓ Email verified! Submitting hospital registration...";
+        }
+        if (btn) btn.textContent = "Submitting Registration...";
+        const formData = validateAndBuildRegistrationFormData({ requireOtpVerified: true });
+        await submitHospitalRegistrationPayload(formData);
+        closeRegOtpStepModal();
+    } catch (err) {
+        if (fb) {
+            fb.style.display = "block";
+            fb.style.color = "#dc2626";
+            fb.textContent = formatFriendlyOtpError(err, "Verification failed. Please check the code and try again.");
+        }
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = "Verify OTP & Complete Registration →";
+        }
     }
 }
 
@@ -1389,7 +1522,8 @@ async function handleVerifyHospitalOtp() {
    VALIDATE & BUILD FORM DATA
 ========================================================= */
 
-function validateAndBuildRegistrationFormData() {
+function validateAndBuildRegistrationFormData(options = {}) {
+    const requireOtpVerified = options.requireOtpVerified !== false;
     clearAllFieldErrors();
 
     const name = getValue("name");
@@ -1417,8 +1551,8 @@ function validateAndBuildRegistrationFormData() {
         addErr("email", "Official Hospital Email", "Hospital email is required.");
     } else if (!isValidEmailFormat(email)) {
         addErr("email", "Official Hospital Email", "Please enter a valid email address.");
-    } else if (!isHospitalEmailVerified || verifiedHospitalEmail !== email) {
-        addErr("email", "Email OTP Verification", "Please verify your official hospital email using Send OTP before registering.");
+    } else if (requireOtpVerified && (!isHospitalEmailVerified || verifiedHospitalEmail !== email)) {
+        addErr("email", "Email OTP Verification", "Please verify your official hospital email using OTP before completing registration.");
     }
 
     if (!phone) {
@@ -1575,6 +1709,57 @@ async function readResponse(response) {
 
 let isSubmittingRegistration = false;
 
+async function submitHospitalRegistrationPayload(formData) {
+    registerButton.textContent = "Submitting Registration...";
+
+    let response;
+    try {
+        response = await fetchWithTimeout(`${API_URL}/hospitals`, {
+            method: "POST",
+            body: formData
+        }, 35000);
+    } catch (netErr) {
+        if (netErr && netErr.name === "AbortError") {
+            throw netErr;
+        }
+        registerButton.textContent = "Retrying Registration...";
+        await new Promise(r => setTimeout(r, 1500));
+        response = await fetchWithTimeout(`${API_URL}/hospitals`, {
+            method: "POST",
+            body: formData
+        }, 35000);
+    }
+
+    const data = await readResponse(response);
+
+    const hospName = getValue("name") || "Hospital Partner";
+    const nameEl = document.getElementById("successHospitalName");
+    if (nameEl) nameEl.textContent = hospName;
+    const sModal = document.getElementById("regSuccessModal");
+    if (sModal) sModal.style.display = "flex";
+
+    showMessage(
+        data.message || "Your registration was successful. Your account is pending verification.",
+        "success"
+    );
+
+    form.reset();
+    clearAllFieldErrors();
+    isHospitalEmailVerified = false;
+    verifiedHospitalEmail = "";
+    otpSentForEmail = "";
+    otpSentAtMs = 0;
+    photoPreview.src = "";
+    photoPreviewContainer.style.display = "none";
+    const certPreview = document.getElementById("regCertPreviewBox");
+    if (certPreview) {
+        certPreview.style.display = "none";
+        certPreview.innerHTML = "";
+    }
+    if (ifscFeedback) ifscFeedback.style.display = "none";
+    return data;
+}
+
 form.addEventListener(
     "submit",
     async function (event) {
@@ -1590,53 +1775,26 @@ form.addEventListener(
         showMessage("");
 
         try {
-            const formData = validateAndBuildRegistrationFormData();
-            registerButton.textContent = "Submitting Registration...";
+            // Validate all form inputs first before transitioning to Verify OTP or submitting
+            const email = getValue("email").toLowerCase();
+            const otpAlreadyDone = Boolean(isHospitalEmailVerified && verifiedHospitalEmail === email);
+            const formData = validateAndBuildRegistrationFormData({ requireOtpVerified: otpAlreadyDone });
 
-            let response;
-            try {
-                response = await fetchWithTimeout(`${API_URL}/hospitals`, {
-                    method: "POST",
-                    body: formData
-                }, 35000);
-            } catch (netErr) {
-                if (netErr && netErr.name === "AbortError") {
-                    throw netErr;
+            if (!otpAlreadyDone) {
+                const otpSection = document.getElementById("otpSection");
+                const btnSend = document.getElementById("btnSendHospitalOtp");
+                const recentlySent = otpSentForEmail === email && (Date.now() - otpSentAtMs) < 30000;
+                if (!recentlySent) {
+                    registerButton.textContent = "Sending Verification OTP...";
+                    await requestHospitalEmailOtpApi(email);
+                    if (otpSection) otpSection.style.display = "block";
+                    if (btnSend) btnSend.textContent = "Resend OTP";
                 }
-                registerButton.textContent = "Retrying Registration...";
-                await new Promise(r => setTimeout(r, 1500));
-                response = await fetchWithTimeout(`${API_URL}/hospitals`, {
-                    method: "POST",
-                    body: formData
-                }, 35000);
+                openRegOtpStepModal(email);
+                return;
             }
 
-            const data = await readResponse(response);
-
-            const hospName = getValue("name") || "Hospital Partner";
-            const nameEl = document.getElementById("successHospitalName");
-            if (nameEl) nameEl.textContent = hospName;
-            const sModal = document.getElementById("regSuccessModal");
-            if (sModal) sModal.style.display = "flex";
-
-            showMessage(
-                data.message || "Your registration was successful. Your account is pending verification.",
-                "success"
-            );
-
-            form.reset();
-            clearAllFieldErrors();
-            isHospitalEmailVerified = false;
-            verifiedHospitalEmail = "";
-            photoPreview.src = "";
-            photoPreviewContainer.style.display = "none";
-            const certPreview = document.getElementById("regCertPreviewBox");
-            if (certPreview) {
-                certPreview.style.display = "none";
-                certPreview.innerHTML = "";
-            }
-            if (ifscFeedback) ifscFeedback.style.display = "none";
-
+            await submitHospitalRegistrationPayload(formData);
         } catch (error) {
             let errText = error?.message || "Unable to complete registration. Please try again.";
             if (error?.name === "AbortError") {
@@ -1907,6 +2065,49 @@ function closeCertCamera() {
 }
 </script>
 
+
+<!-- STEP 2: EMAIL OTP VERIFICATION MODAL -->
+<div id="regOtpStepModal" style="display:none; position:fixed; inset:0; z-index:999998; background:rgba(15,23,42,0.82); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); align-items:center; justify-content:center; padding:18px;" role="dialog" aria-modal="true" aria-labelledby="modalOtpHeading">
+    <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:20px; max-width:440px; width:100%; padding:26px 22px; box-shadow:0 24px 60px rgba(0,0,0,0.45); color:#0f172a;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+            <span style="font-size:11.5px; font-weight:800; color:#0369a1; background:#e0f2fe; border:1px solid #bae6fd; padding:3px 10px; border-radius:999px;">STEP 2 OF 2 • VERIFY EMAIL OTP</span>
+            <button type="button" onclick="closeRegOtpStepModal()" style="background:transparent; border:none; color:#64748b; font-size:22px; line-height:1; cursor:pointer; padding:2px 6px;" aria-label="Back to Edit Form">&times;</button>
+        </div>
+        <h2 id="modalOtpHeading" style="font-size:20px; font-weight:800; color:#0f172a; margin:0 0 6px;">Verify Official Hospital Email</h2>
+        <p style="font-size:13px; color:#475569; margin:0 0 14px; line-height:1.45;">
+            Verification code sent to <strong id="modalOtpTargetEmail" style="color:#0f172a;">hospital@example.com</strong>
+        </p>
+
+        <label for="modalRegOtpInput" style="display:block; font-size:12.5px; font-weight:700; color:#334155; margin-bottom:6px;">Enter 6-Digit Verification Code</label>
+        <input
+            type="text"
+            id="modalRegOtpInput"
+            placeholder="••••••"
+            maxlength="6"
+            pattern="[0-9]{6}"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            style="width:100%; height:48px; text-align:center; letter-spacing:6px; font-family:'JetBrains Mono', monospace; font-size:20px; font-weight:800; color:#059669; background:#f8fafc; border:1.5px solid #94a3b8; border-radius:12px; box-sizing:border-box;"
+            onkeydown="if(event.key==='Enter'){event.preventDefault();verifyAndCompleteHospitalRegistration();}"
+        >
+
+        <div id="modalOtpFeedback" role="status" aria-live="polite" style="display:none; font-size:12.5px; font-weight:600; margin-top:10px; line-height:1.4;"></div>
+
+        <button
+            type="button"
+            id="modalVerifyOtpBtn"
+            onclick="verifyAndCompleteHospitalRegistration()"
+            style="width:100%; margin-top:16px; height:46px; background:linear-gradient(135deg, #059669 0%, #047857 100%); color:#ffffff; border:none; border-radius:12px; font-weight:800; font-size:14.5px; cursor:pointer; box-shadow:0 4px 12px rgba(5,150,105,0.28);"
+        >
+            Verify OTP &amp; Complete Registration →
+        </button>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:12px; flex-wrap:wrap;">
+            <button type="button" onclick="closeRegOtpStepModal()" style="background:#f1f5f9; color:#334155; border:1px solid #cbd5e1; border-radius:8px; padding:8px 12px; font-size:12.5px; font-weight:700; cursor:pointer;">← Back &amp; Edit Form</button>
+            <button type="button" id="modalResendOtpBtn" onclick="resendModalHospitalOtp()" style="background:transparent; color:#0284c7; border:none; padding:8px 4px; font-size:12.5px; font-weight:700; cursor:pointer; text-decoration:underline;">Resend OTP</button>
+        </div>
+    </div>
+</div>
 
 <!-- REGISTRATION SUCCESS MODAL -->
 <div id="regSuccessModal" style="display:none; position:fixed; inset:0; z-index:999999; background:rgba(7,19,41,0.92); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); align-items:center; justify-content:center; padding:20px;">
