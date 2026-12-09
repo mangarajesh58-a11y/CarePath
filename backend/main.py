@@ -6845,6 +6845,34 @@ async def register_hospital(
             detail="Hospital email is required",
         )
 
+    if not (phone and phone.strip()):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Hospital phone number is required",
+        )
+
+    if not (city and city.strip()):
+
+        raise HTTPException(
+            status_code=400,
+            detail="City / district is required",
+        )
+
+    if not (address and address.strip()):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Hospital address is required",
+        )
+
+    if not (description and description.strip()):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Hospital description is required",
+        )
+
     if not registration_number:
 
         raise HTTPException(
@@ -6857,6 +6885,55 @@ async def register_hospital(
         raise HTTPException(
             status_code=400,
             detail="Issuing authority is required",
+        )
+
+    if not (license_expiry_date and license_expiry_date.strip()):
+
+        raise HTTPException(
+            status_code=400,
+            detail="License expiry date is required",
+        )
+
+    if not hospital_photo:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Hospital facility photo is required",
+        )
+
+    if not (account_name and account_name.strip()):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Bank account holder name is required",
+        )
+
+    if not (account_number and account_number.strip()):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Bank account number is required",
+        )
+
+    if not (ifsc and ifsc.strip()):
+
+        raise HTTPException(
+            status_code=400,
+            detail="IFSC code is required",
+        )
+
+    if not re.match(r"^[A-Z]{4}0[A-Z0-9]{6}$", ifsc.strip().upper()):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid IFSC code format",
+        )
+
+    if not (upi and upi.strip()):
+
+        raise HTTPException(
+            status_code=400,
+            detail="UPI ID is required",
         )
 
     if len(password) < 6:
@@ -7061,31 +7138,42 @@ async def register_hospital(
             )
 
     # --------------------------------------------------------
-    # OPTIONAL HOSPITAL PHOTO
+    # HOSPITAL PHOTO (REQUIRED)
     # --------------------------------------------------------
     photo_base64_str = None
     photo_filename = None
     photo_ext = ".jpg"
     if hospital_photo:
+        photo_data = await hospital_photo.read()
+        if not photo_data:
+            raise HTTPException(
+                status_code=400,
+                detail="Hospital facility photo file is empty",
+            )
+        if len(photo_data) > MAX_HOSPITAL_PHOTO_SIZE:
+            raise HTTPException(
+                status_code=400,
+                detail="Hospital facility photo must be 5 MB or smaller",
+            )
+        photo_base64_str = base64.b64encode(photo_data).decode("utf-8")
+        photo_ct = (hospital_photo.content_type or "").split(";")[0].strip().lower()
+        photo_name_ext = os.path.splitext(hospital_photo.filename or "")[1].lower()
+        if photo_ct in {"image/jpg", "image/pjpeg"}:
+            photo_ct = "image/jpeg"
+        elif photo_ct in {"", "application/octet-stream", "binary/octet-stream"}:
+            photo_ct = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}.get(photo_name_ext, "image/jpeg")
+        if photo_ct not in ALLOWED_HOSPITAL_PHOTO_TYPES:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid hospital facility photo format. Only JPG, PNG and WEBP are allowed.",
+            )
+        photo_ext = ALLOWED_HOSPITAL_PHOTO_TYPES.get(photo_ct, ".jpg")
+        photo_filename = f"hospital_pending_{uuid.uuid4().hex}{photo_ext}"
         try:
-            photo_data = await hospital_photo.read()
-            if photo_data and len(photo_data) <= MAX_HOSPITAL_PHOTO_SIZE:
-                photo_base64_str = base64.b64encode(photo_data).decode("utf-8")
-                photo_ct = (hospital_photo.content_type or "").split(";")[0].strip().lower()
-                photo_name_ext = os.path.splitext(hospital_photo.filename or "")[1].lower()
-                if photo_ct in {"image/jpg", "image/pjpeg"}:
-                    photo_ct = "image/jpeg"
-                elif photo_ct in {"", "application/octet-stream", "binary/octet-stream"}:
-                    photo_ct = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}.get(photo_name_ext, "image/jpeg")
-                photo_ext = ALLOWED_HOSPITAL_PHOTO_TYPES.get(photo_ct, ".jpg")
-                photo_filename = f"hospital_pending_{uuid.uuid4().hex}{photo_ext}"
-                try:
-                    with open(os.path.join(HOSPITAL_PHOTO_DIR, photo_filename), "wb") as f:
-                        f.write(photo_data)
-                except Exception as disk_err:
-                    logging.warning("Could not cache photo to disk: %s", disk_err)
-        except Exception as photo_err:
-            logging.warning("Could not read hospital photo on registration: %s", photo_err)
+            with open(os.path.join(HOSPITAL_PHOTO_DIR, photo_filename), "wb") as f:
+                f.write(photo_data)
+        except Exception as disk_err:
+            logging.warning("Could not cache photo to disk: %s", disk_err)
 
     # --------------------------------------------------------
     # PAYMENT / BANK ACCOUNT DETAILS

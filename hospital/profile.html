@@ -1064,10 +1064,10 @@ async function renderBranches() {
     <form onsubmit="addBranchSubmit(event)" class="item-card" style="margin-bottom:16px;">
       <strong>Add Hospital Branch / Satellite Clinic</strong>
       <div class="form-grid" style="margin-top:8px;">
-        <div class="fg"><label>Branch Name *</label><input id="brName" required placeholder="e.g. Jubilee Hills Wing"></div>
-        <div class="fg"><label>City</label><input id="brCity" placeholder="City"></div>
-        <div class="fg"><label>Phone</label><input id="brPhone" placeholder="Branch phone"></div>
-        <div class="fg"><label>Address</label><input id="brAddr" placeholder="Street & Landmark"></div>
+        <div class="fg"><label>Branch Name *</label><input id="brName" required placeholder="Enter branch name"></div>
+        <div class="fg"><label>City</label><input id="brCity" placeholder="Enter city"></div>
+        <div class="fg"><label>Phone</label><input id="brPhone" placeholder="Enter branch phone number"></div>
+        <div class="fg"><label>Address</label><input id="brAddr" placeholder="Enter branch address"></div>
       </div>
       <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;margin-top:8px;">+ Add Branch</button>
     </form>
@@ -1203,7 +1203,7 @@ async function renderStaffManager() {
       <div class="form-grid" style="margin-top:8px;">
         <div class="fg"><label>Full Name *</label><input id="stName" required minlength="2"></div>
         <div class="fg"><label>Work Email *</label><input id="stEmail" type="email" required></div>
-        <div class="fg"><label>Username (Optional)</label><input id="stUsername" placeholder="e.g. branch.staff1"></div>
+        <div class="fg"><label>Username (Optional)</label><input id="stUsername" placeholder="Enter staff username"></div>
         <div class="fg">
           <label>Account Role *</label>
           <select id="stRole" onchange="document.getElementById('stMgrPermWrap').style.display=this.value==='branch_manager'?'flex':'none'">
@@ -1585,7 +1585,7 @@ async function renderHSecurity() {
       <form onsubmit="requestHospClosure(event)" class="item-card" style="border-color:var(--danger);">
         <strong style="color:var(--danger);">Auditable Account Deactivation Request</strong>
         <input id="hcPass" type="password" placeholder="Verify Owner Password" required style="min-height:38px;padding:6px;border-radius:8px;border:1px solid var(--border);">
-        <input id="hcReason" placeholder="Closure reason (e.g. Renovation)" required style="min-height:38px;padding:6px;border-radius:8px;border:1px solid var(--border);">
+        <input id="hcReason" placeholder="Enter closure or deactivation reason" required style="min-height:38px;padding:6px;border-radius:8px;border:1px solid var(--border);">
         <button type="submit" class="btn btn-danger btn-sm">Submit Deactivation Request</button>
       </form>
     </div>` : `<div class="item-card" style="margin-bottom:14px;">Logged in as Staff (<b>${esc(centerData.actor.staff_role)}</b>). Password &amp; closure controls require Hospital Owner access.</div>`}

@@ -1270,12 +1270,12 @@ async function renderFamilyMembers() {
       </div>
       <form onsubmit="addFamilyMemberSubmit(event)" style="background:var(--surface-alt);border:1px solid var(--border);padding:14px;border-radius:14px;margin-bottom:16px;">
         <div class="form-grid">
-          <div class="fg"><label>Member Full Name *</label><input id="fmName" required placeholder="e.g. Lakshmi Devi"></div>
+          <div class="fg"><label>Member Full Name *</label><input id="fmName" required placeholder="Enter member full name"></div>
           <div class="fg"><label>Relationship *</label><select id="fmRel"><option>Spouse</option><option>Parent</option><option>Child</option><option>Sibling</option><option>Other</option></select></div>
-          <div class="fg"><label>Age</label><input id="fmAge" type="number" min="0" max="120" placeholder="Age"></div>
+          <div class="fg"><label>Age</label><input id="fmAge" type="number" min="0" max="120" placeholder="Enter age"></div>
           <div class="fg"><label>Gender</label><select id="fmGen"><option value="">Select</option><option>Male</option><option>Female</option><option>Other</option></select></div>
-          <div class="fg"><label>Blood Group</label><input id="fmBlood" placeholder="e.g. B+"></div>
-          <div class="fg"><label>Phone (Optional)</label><input id="fmPhone" placeholder="Mobile"></div>
+          <div class="fg"><label>Blood Group</label><input id="fmBlood" placeholder="Enter blood group"></div>
+          <div class="fg"><label>Phone (Optional)</label><input id="fmPhone" placeholder="Enter mobile number (optional)"></div>
         </div>
         <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;font-weight:600;margin:10px 0;">
           <input type="checkbox" id="fmConsent" checked> Consent granted to view medical records &amp; manage appointments
@@ -1360,7 +1360,7 @@ async function renderMedicalRecords() {
       </div>
       <form onsubmit="uploadMedicalRecordSubmit(event)" style="background:var(--surface-alt);border:1px solid var(--border);padding:14px;border-radius:14px;margin-bottom:16px;">
         <div class="form-grid">
-          <div class="fg"><label>Document Title *</label><input id="recTitle" required placeholder="e.g. CBC Blood Report"></div>
+          <div class="fg"><label>Document Title *</label><input id="recTitle" required placeholder="Enter document title"></div>
           <div class="fg"><label>Category</label><select id="recCat"><option value="medical_report">Medical Report</option><option value="prescription">Prescription</option><option value="lab_report">Lab Report</option><option value="scan">Scan / X-Ray</option><option value="consultation">Consultation Note</option></select></div>
           <div class="fg"><label>Patient</label><select id="recFam"><option value="">Self</option>${fams.map(f=>`<option value="${f.id}">${esc(f.full_name)} (${esc(f.relationship)})</option>`).join("")}</select></div>
           <div class="fg"><label>Record Date</label><input id="recDate" type="date"></div>

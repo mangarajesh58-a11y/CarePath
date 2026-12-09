@@ -184,8 +184,8 @@
         </p>
         <form onsubmit="submitHospOffer(event)">
             <div class="form-grid">
-                <div class="f-field"><label for="hCode">Coupon Code *</label><input id="hCode" type="text" required placeholder="e.g. CARE100" style="text-transform:uppercase;"></div>
-                <div class="f-field"><label for="hTitle">Offer Title *</label><input id="hTitle" type="text" required placeholder="Flat ₹100 Off Cardiology OPD"></div>
+                <div class="f-field"><label for="hCode">Coupon Code *</label><input id="hCode" type="text" required placeholder="Enter coupon code" style="text-transform:uppercase;"></div>
+                <div class="f-field"><label for="hTitle">Offer Title *</label><input id="hTitle" type="text" required placeholder="Enter offer title"></div>
                 <div class="f-field">
                     <label for="hFundModel">Funding Type</label>
                     <select id="hFundModel" onchange="toggleHospJointFields()">
@@ -208,7 +208,7 @@
                         <option value="percentage">Percentage %</option>
                     </select>
                 </div>
-                <div class="f-field"><label for="hDiscVal">Discount Value *</label><input id="hDiscVal" type="number" step="0.01" min="0" required placeholder="100"></div>
+                <div class="f-field"><label for="hDiscVal">Discount Value *</label><input id="hDiscVal" type="number" step="0.01" min="0" required placeholder="Enter discount value"></div>
                 <div class="f-field"><label for="hMaxCap">Max Cap (₹)</label><input id="hMaxCap" type="number" step="0.01" min="0" placeholder="Optional"></div>
                 <div class="f-field"><label for="hMinAmt">Min Consultation Fee (₹)</label><input id="hMinAmt" type="number" step="0.01" min="0" value="0"></div>
                 <div class="f-field"><label for="hDoctor">Participating Doctor</label><select id="hDoctor"><option value="">All Hospital Doctors</option></select></div>
@@ -217,7 +217,7 @@
                 <div class="f-field"><label for="hStart">Start Date (IST)</label><input id="hStart" type="datetime-local"></div>
                 <div class="f-field"><label for="hEnd">End Date (IST)</label><input id="hEnd" type="datetime-local"></div>
             </div>
-            <div class="f-field" style="margin-top:12px;"><label for="hDesc">Offer Description</label><textarea id="hDesc" rows="2" placeholder="Applicable on OPD visits..."></textarea></div>
+            <div class="f-field" style="margin-top:12px;"><label for="hDesc">Offer Description</label><textarea id="hDesc" rows="2" placeholder="Enter offer description and terms"></textarea></div>
             <div style="display:flex; gap:16px; margin:12px 0; font-size:13px; font-weight:600;">
                 <label><input type="checkbox" id="hNewPat"> New Patients Only</label>
                 <label><input type="checkbox" id="hFirstBook"> First Booking Only</label>

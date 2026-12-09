@@ -581,7 +581,7 @@
                         type="text"
                         id="name"
                         name="name"
-                        placeholder="e.g. Sree Care Multi-Speciality Hospital"
+                        placeholder="Enter hospital name"
                         autocomplete="organization"
                         required
                     >
@@ -607,7 +607,7 @@
                         type="email"
                         id="email"
                         name="email"
-                        placeholder="hospital@qarovia.in"
+                        placeholder="Enter official hospital email"
                         autocomplete="email"
                         inputmode="email"
                         required
@@ -624,7 +624,7 @@
                         <input
                             type="text"
                             id="regOtpInput"
-                            placeholder="••••••"
+                            placeholder="Enter 6-digit OTP"
                             maxlength="6"
                             pattern="[0-9]{6}"
                             inputmode="numeric"
@@ -651,7 +651,7 @@
                         type="tel"
                         id="phone"
                         name="phone"
-                        placeholder="e.g. 9876543210"
+                        placeholder="Enter hospital phone number"
                         autocomplete="tel"
                         inputmode="tel"
                         required
@@ -669,7 +669,7 @@
                         type="text"
                         id="city"
                         name="city"
-                        placeholder="e.g. Hyderabad"
+                        placeholder="Enter city or district"
                         required
                     >
                     <div class="field-error" id="err_city"></div>
@@ -683,7 +683,7 @@
                     <textarea
                         id="address"
                         name="address"
-                        placeholder="Building name, landmark, road, pin code"
+                        placeholder="Enter complete street address, landmark, and pin code"
                         required
                     ></textarea>
                     <div class="field-error" id="err_address"></div>
@@ -692,13 +692,15 @@
                 <div class="form-group form-full">
                     <label for="description">
                         <span>Hospital Description &amp; Key Departments</span>
-                        <span class="optional-badge">Optional</span>
+                        <span class="required">*</span>
                     </label>
                     <textarea
                         id="description"
                         name="description"
-                        placeholder="e.g. 24/7 Emergency, Cardiology, General Medicine, Pediatrics, Orthopedics..."
+                        placeholder="Enter hospital description and key departments"
+                        required
                     ></textarea>
+                    <div class="field-error" id="err_description"></div>
                 </div>
             </div>
 
@@ -707,14 +709,14 @@
                 <div class="section-icon si-photo">📷</div>
                 <div>
                     <h3>Hospital Facility Photo</h3>
-                    <p>High quality photo of hospital front entrance or reception (can also be added later)</p>
+                    <p>High quality photo of hospital front entrance or reception (required)</p>
                 </div>
             </div>
 
             <div class="form-group">
                 <label for="hospital_photo">
                     <span>Upload Facility Photo</span>
-                    <span class="optional-badge">Optional</span>
+                    <span class="required">*</span>
                 </label>
                 <div class="file-upload-box" id="hospitalPhotoDropBox">
                     <input
@@ -722,6 +724,7 @@
                         id="hospital_photo"
                         name="hospital_photo"
                         accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                        required
                         style="background: transparent; border: none; padding: 0; color: #64748b; font-size: 13px;"
                     >
                 </div>
@@ -753,7 +756,7 @@
                         type="text"
                         id="registration_number"
                         name="registration_number"
-                        placeholder="e.g. REG/TS/2024/0981"
+                        placeholder="Enter registration or license number"
                         required
                     >
                     <div class="field-error" id="err_registration_number"></div>
@@ -768,7 +771,7 @@
                         type="text"
                         id="issuing_authority"
                         name="issuing_authority"
-                        placeholder="e.g. DM&HO / State Health Dept"
+                        placeholder="Enter issuing health authority"
                         required
                     >
                     <div class="field-error" id="err_issuing_authority"></div>
@@ -777,13 +780,15 @@
                 <div class="form-group form-full">
                     <label for="license_expiry_date">
                         <span>License Expiry Date</span>
-                        <span class="optional-badge">Optional</span>
+                        <span class="required">*</span>
                     </label>
                     <input
                         type="date"
                         id="license_expiry_date"
                         name="license_expiry_date"
+                        required
                     >
+                    <div class="field-error" id="err_license_expiry_date"></div>
                 </div>
 
                 <div class="form-group form-full">
@@ -825,7 +830,7 @@
                 <div class="section-icon si-payout">💳</div>
                 <div>
                     <h3>Bank &amp; Payout Settlement</h3>
-                    <p>Configure automated bank and UPI settlements (optional during registration)</p>
+                    <p>Configure automated bank and UPI settlements (required)</p>
                 </div>
             </div>
 
@@ -834,44 +839,49 @@
                 <div class="form-group">
                     <label for="account_name">
                         <span>Bank Account Holder Name</span>
-                        <span class="optional-badge">Optional</span>
+                        <span class="required">*</span>
                     </label>
                     <input
                         type="text"
                         id="account_name"
                         name="account_name"
-                        placeholder="Hospital Legal Account Name"
+                        placeholder="Enter bank account holder name"
                         autocomplete="off"
+                        required
                     >
+                    <div class="field-error" id="err_account_name"></div>
                 </div>
 
                 <div class="form-group">
                     <label for="account_number">
                         <span>Bank Account Number</span>
-                        <span class="optional-badge">Optional</span>
+                        <span class="required">*</span>
                     </label>
                     <input
                         type="password"
                         id="account_number"
                         name="account_number"
-                        placeholder="Bank Account Number"
+                        placeholder="Enter bank account number"
                         inputmode="numeric"
                         autocomplete="off"
+                        required
                     >
+                    <div class="field-error" id="err_account_number"></div>
                 </div>
 
                 <div class="form-group">
                     <label for="ifsc">
                         <span>IFSC Code</span>
-                        <span class="optional-badge">Optional</span>
+                        <span class="required">*</span>
                     </label>
                     <input
                         type="text"
                         id="ifsc"
                         name="ifsc"
-                        placeholder="e.g. SBIN0001234"
+                        placeholder="Enter 11-character IFSC code"
                         maxlength="11"
                         autocomplete="off"
+                        required
                     >
                     <div class="field-error" id="err_ifsc"></div>
                     <span id="ifscFeedback" class="hint" style="display:none; font-weight:700;"></span>
@@ -880,15 +890,17 @@
                 <div class="form-group">
                     <label for="upi">
                         <span>UPI ID</span>
-                        <span class="optional-badge">Optional</span>
+                        <span class="required">*</span>
                     </label>
                     <input
                         type="text"
                         id="upi"
                         name="upi"
-                        placeholder="hospital@upi"
+                        placeholder="Enter hospital UPI ID"
                         autocomplete="off"
+                        required
                     >
+                    <div class="field-error" id="err_upi"></div>
                 </div>
             </div>
 
@@ -911,7 +923,7 @@
                         type="password"
                         id="password"
                         name="password"
-                        placeholder="Minimum 6 characters"
+                        placeholder="Enter password (minimum 6 characters)"
                         minlength="6"
                         autocomplete="new-password"
                         required
@@ -928,7 +940,7 @@
                         type="password"
                         id="confirm_password"
                         name="confirm_password"
-                        placeholder="Re-enter password"
+                        placeholder="Enter password again to confirm"
                         minlength="6"
                         autocomplete="new-password"
                         required
@@ -1097,13 +1109,20 @@ function clearFieldError(fieldId) {
 
 function clearAllFieldErrors() {
     [
-        "name", "email", "phone", "city", "address",
+        "name", "email", "phone", "city", "address", "description",
         "hospital_photo", "registration_number", "issuing_authority",
-        "license_certificate", "ifsc", "password", "confirm_password"
+        "license_expiry_date", "license_certificate",
+        "account_name", "account_number", "ifsc", "upi",
+        "password", "confirm_password"
     ].forEach(clearFieldError);
 }
 
-["name", "email", "phone", "city", "address", "registration_number", "issuing_authority", "ifsc", "password", "confirm_password"].forEach((fid) => {
+[
+    "name", "email", "phone", "city", "address", "description",
+    "registration_number", "issuing_authority", "license_expiry_date",
+    "account_name", "account_number", "ifsc", "upi",
+    "password", "confirm_password"
+].forEach((fid) => {
     const el = document.getElementById(fid);
     if (el) {
         el.addEventListener("input", () => clearFieldError(fid));
@@ -1531,9 +1550,14 @@ function validateAndBuildRegistrationFormData(options = {}) {
     const phone = getValue("phone");
     const city = getValue("city");
     const address = getValue("address");
+    const description = getValue("description");
     const regNo = getValue("registration_number");
     const authority = getValue("issuing_authority");
+    const expiryDate = document.getElementById("license_expiry_date")?.value || "";
+    const accountName = getValue("account_name");
+    const accountNumber = getValue("account_number");
     const ifscCode = getValue("ifsc").toUpperCase();
+    const upiId = getValue("upi");
     const password = document.getElementById("password").value;
     const confirmPassword = document.getElementById("confirm_password").value;
     const certificate = certificateInput.files[0];
@@ -1563,13 +1587,18 @@ function validateAndBuildRegistrationFormData(options = {}) {
 
     if (!city) addErr("city", "City / District", "City / district is required.");
     if (!address) addErr("address", "Hospital Address", "Hospital address is required.");
+    if (!description) addErr("description", "Hospital Description", "Hospital description and key departments are required.");
 
-    if (hospitalPhoto) {
+    if (!hospitalPhoto) {
+        addErr("hospital_photo", "Facility Photo", "Hospital facility photo is required.");
+    } else {
         const photoExtOk = /\.(jpe?g|png|webp)$/i.test(hospitalPhoto.name || "");
         const photoType = (hospitalPhoto.type || "").toLowerCase();
         const allowedPhotoTypes = ["image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/webp"];
         if (!allowedPhotoTypes.includes(photoType) && !((!photoType || photoType === "application/octet-stream") && photoExtOk)) {
             addErr("hospital_photo", "Facility Photo", "Hospital photo must be JPG, JPEG, PNG, or WEBP.");
+        } else if (hospitalPhoto.size === 0) {
+            addErr("hospital_photo", "Facility Photo", "Selected hospital photo file is empty.");
         } else if (hospitalPhoto.size > 5 * 1024 * 1024) {
             addErr("hospital_photo", "Facility Photo", "Hospital photo must be 5 MB or smaller.");
         }
@@ -1577,6 +1606,7 @@ function validateAndBuildRegistrationFormData(options = {}) {
 
     if (!regNo) addErr("registration_number", "Registration / License Number", "Registration number is required.");
     if (!authority) addErr("issuing_authority", "Issuing Authority", "Issuing authority is required.");
+    if (!expiryDate) addErr("license_expiry_date", "License Expiry Date", "License expiry date is required.");
 
     if (!certificate) {
         addErr("license_certificate", "Registration Certificate", "Hospital registration certificate is required.");
@@ -1594,8 +1624,19 @@ function validateAndBuildRegistrationFormData(options = {}) {
         }
     }
 
-    if (ifscCode && (ifscCode.length !== 11 || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscCode))) {
-        addErr("ifsc", "IFSC Code", "IFSC must be 11 characters (e.g. SBIN0001234).");
+    if (!accountName) addErr("account_name", "Bank Account Holder Name", "Bank account holder name is required.");
+    if (!accountNumber) addErr("account_number", "Bank Account Number", "Bank account number is required.");
+
+    if (!ifscCode) {
+        addErr("ifsc", "IFSC Code", "IFSC code is required.");
+    } else if (ifscCode.length !== 11 || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscCode)) {
+        addErr("ifsc", "IFSC Code", "IFSC must be 11 characters (4 letters, 0, and 6 alphanumeric characters).");
+    }
+
+    if (!upiId) {
+        addErr("upi", "UPI ID", "UPI ID is required.");
+    } else if (!/^[\w.\-]{2,}@[a-zA-Z0-9.\-]{2,}$/.test(upiId)) {
+        addErr("upi", "UPI ID", "Please enter a valid UPI ID.");
     }
 
     if (!password) {
@@ -1637,28 +1678,19 @@ function validateAndBuildRegistrationFormData(options = {}) {
     data.append("phone", phone);
     data.append("city", city);
     data.append("address", address);
-    data.append("description", getValue("description"));
+    data.append("description", description);
     data.append("registration_number", regNo);
     data.append("issuing_authority", authority);
     data.append("password", password);
-
-    const expiryDate = document.getElementById("license_expiry_date")?.value || "";
-    if (expiryDate) {
-        data.append("license_expiry_date", expiryDate);
-    }
+    data.append("license_expiry_date", expiryDate);
 
     data.append("license_certificate", certificate);
-    if (hospitalPhoto) {
-        data.append("hospital_photo", hospitalPhoto);
-    }
+    data.append("hospital_photo", hospitalPhoto);
 
-    const accountName = getValue("account_name");
-    const accountNumber = getValue("account_number");
-    const upiId = getValue("upi");
-    if (accountName) data.append("account_name", accountName);
-    if (accountNumber) data.append("account_number", accountNumber);
-    if (ifscCode) data.append("ifsc", ifscCode);
-    if (upiId) data.append("upi", upiId);
+    data.append("account_name", accountName);
+    data.append("account_number", accountNumber);
+    data.append("ifsc", ifscCode);
+    data.append("upi", upiId);
 
     return data;
 }
@@ -2082,7 +2114,7 @@ function closeCertCamera() {
         <input
             type="text"
             id="modalRegOtpInput"
-            placeholder="••••••"
+            placeholder="Enter 6-digit OTP"
             maxlength="6"
             pattern="[0-9]{6}"
             inputmode="numeric"

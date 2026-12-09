@@ -163,13 +163,19 @@ class MultiBranchArchitectureTests(unittest.TestCase):
                 "phone": "9848011223",
                 "city": "Hyderabad",
                 "address": "Road No 12, Banjara Hills",
+                "description": "Multi-speciality OPD & Emergency Care",
                 "registration_number": f"REG-{self.tag}",
                 "issuing_authority": "Telangana Medical Council",
                 "license_expiry_date": "2030-12-31",
+                "account_name": f"Apollo Multi Care {self.tag}",
+                "account_number": "123456789012",
+                "ifsc": "SBIN0001234",
+                "upi": "hospitalpay@upi",
                 "password": self.single_pwd,
             },
             files={
                 "license_certificate": ("license.pdf", b"%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF", "application/pdf"),
+                "hospital_photo": ("facility.png", b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc```\x00\x00\x00\x04\x00\x01\xf6\x178U\x00\x00\x00\x00IEND\xaeB`\x82", "image/png"),
             },
         )
         self.assertIn(res.status_code, (200, 201), res.text)
