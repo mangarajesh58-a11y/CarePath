@@ -1310,13 +1310,20 @@
 
         async function fetchQueue() {
             try {
-                const res = await fetch(`${API}/hospitals/${encodeURIComponent(hospitalId)}/live-queue`);
+                const urlBranchId = new URLSearchParams(window.location.search).get("branch_id");
+                const storedBranchId = (typeof getActiveBranchId === "function" ? getActiveBranchId() : localStorage.getItem("hospitalActiveBranchId")) || "";
+                const activeBid = urlBranchId || storedBranchId;
+                const branchQuery = activeBid ? `?branch_id=${encodeURIComponent(activeBid)}` : "";
+                const res = await fetch(`${API}/hospitals/${encodeURIComponent(hospitalId)}/live-queue${branchQuery}`);
                 if (!res.ok) return;
                 const data = await res.json();
 
                 if (data.hospital_name) {
-                    document.getElementById("hospitalNameDisplay").textContent = data.hospital_name;
-                    document.getElementById("hospitalSubDisplay").textContent = `${data.hospital_city || "OPD Clinic"} • Waiting Room Live Queue`;
+                    const displayTitle = data.branch_name && data.branch_name !== data.hospital_name
+                        ? `${data.hospital_name} — ${data.branch_name}`
+                        : (data.branch_name || data.hospital_name);
+                    document.getElementById("hospitalNameDisplay").textContent = displayTitle;
+                    document.getElementById("hospitalSubDisplay").textContent = `${data.branch_city || data.hospital_city || "OPD Clinic"} • Waiting Room Live Queue`;
                 }
 
                 // Stats

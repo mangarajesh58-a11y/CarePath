@@ -23,7 +23,9 @@ from models import (
     Hospital,
     HospitalOrganization,
     HospitalBranch,
+    HospitalBranchPhoto,
     HospitalStaff,
+    OrganizationDoctorProfile,
     Doctor,
     DoctorWeeklySchedule,
     DoctorScheduleException,
@@ -85,20 +87,24 @@ def ensure_hospital_org_and_primary_branch(db, hospital: Hospital) -> tuple[Hosp
         .first()
     )
     if not branch:
+        hosp_img = getattr(hospital, "image_url", None)
         branch = HospitalBranch(
             hospital_id=hospital.id,
             organization_id=org.id,
             branch_code=f"BR-{hospital.id}-01",
             branch_name=f"{hospital.name} - Main Branch",
+            description=getattr(hospital, "description", None),
             city=hospital.city,
             address=hospital.address,
             phone=hospital.phone,
             email=hospital.email,
+            cover_image_url=hosp_img,
             opening_time=getattr(hospital, "opening_time", None) or "09:00",
             closing_time=getattr(hospital, "closing_time", None) or "21:00",
             break_start_time=getattr(hospital, "break_start_time", None) or "13:00",
             break_end_time=getattr(hospital, "break_end_time", None) or "14:00",
             daily_token_limit=getattr(hospital, "daily_token_limit", None) or 100,
+            token_fee=getattr(hospital, "token_fee", None),
             ambulance_phone=getattr(hospital, "ambulance_phone", None),
             latitude=getattr(hospital, "latitude", None),
             longitude=getattr(hospital, "longitude", None),
@@ -107,11 +113,30 @@ def ensure_hospital_org_and_primary_branch(db, hospital: Hospital) -> tuple[Hosp
         )
         db.add(branch)
         db.flush()
+        if hosp_img or getattr(hospital, "photo_base64", None):
+            db.add(
+                HospitalBranchPhoto(
+                    organization_id=org.id,
+                    hospital_id=hospital.id,
+                    branch_id=branch.id,
+                    photo_type="cover",
+                    image_url=hosp_img or f"/hospital-photos/hospital_{hospital.id}.jpg",
+                    photo_base64=getattr(hospital, "photo_base64", None),
+                    is_cover=True,
+                    sort_order=0,
+                    caption="Main Branch Facility",
+                )
+            )
+            db.flush()
     else:
         if getattr(branch, "organization_id", None) is None:
             branch.organization_id = org.id
         if not getattr(branch, "branch_code", None):
             branch.branch_code = f"BR-{hospital.id}-{branch.id:02d}"
+        if getattr(branch, "is_primary", False) and not getattr(branch, "description", None) and getattr(hospital, "description", None):
+            branch.description = hospital.description
+        if getattr(branch, "is_primary", False) and not getattr(branch, "cover_image_url", None) and getattr(hospital, "image_url", None):
+            branch.cover_image_url = hospital.image_url
         # Guarantee one primary branch exists among active branches
         has_primary = (
             db.query(HospitalBranch.id)
@@ -132,7 +157,13 @@ def upgrade(target_engine=None, run_backfill: bool = True):
     eng = target_engine or engine
     Base.metadata.create_all(
         bind=eng,
-        tables=[HospitalOrganization.__table__, HospitalBranch.__table__, HospitalStaff.__table__],
+        tables=[
+            HospitalOrganization.__table__,
+            HospitalBranch.__table__,
+            HospitalBranchPhoto.__table__,
+            HospitalStaff.__table__,
+            OrganizationDoctorProfile.__table__,
+        ],
         checkfirst=True,
     )
 
@@ -146,10 +177,18 @@ def upgrade(target_engine=None, run_backfill: bool = True):
         "hospital_branches": {
             "organization_id": "INTEGER NULL",
             "branch_code": "VARCHAR(40) NULL",
+            "description": "TEXT NULL",
+            "logo_url": "VARCHAR(500) NULL",
+            "logo_base64": "TEXT NULL",
+            "cover_image_url": "VARCHAR(500) NULL",
             "break_start_time": "VARCHAR(10) NULL DEFAULT '13:00'",
             "break_end_time": "VARCHAR(10) NULL DEFAULT '14:00'",
+            "available_days": "VARCHAR(120) NULL",
             "daily_token_limit": "INTEGER NULL DEFAULT 100",
+            "token_fee": "INTEGER NULL",
             "ambulance_phone": "VARCHAR(50) NULL",
+            "departments_json": "TEXT NULL",
+            "specialties_json": "TEXT NULL",
             "updated_at": "TIMESTAMP NULL",
         },
         "hospital_staff": {
@@ -164,6 +203,22 @@ def upgrade(target_engine=None, run_backfill: bool = True):
         },
         "doctors": {
             "organization_id": "INTEGER NULL",
+            "branch_id": "INTEGER NULL",
+            "doctor_profile_id": "INTEGER NULL",
+        },
+        "offers": {
+            "target_branch_id": "INTEGER NULL",
+        },
+        "offer_campaigns": {
+            "owner_branch_id": "INTEGER NULL",
+        },
+        "offer_redemptions": {
+            "branch_id": "INTEGER NULL",
+        },
+        "discount_ledger": {
+            "branch_id": "INTEGER NULL",
+        },
+        "hospital_advertisements": {
             "branch_id": "INTEGER NULL",
         },
         "doctor_weekly_schedules": {
@@ -182,6 +237,7 @@ def upgrade(target_engine=None, run_backfill: bool = True):
         "hospital_closures": {
             "organization_id": "INTEGER NULL",
             "branch_id": "INTEGER NULL",
+            "doctor_profile_id": "INTEGER NULL",
         },
         "hospital_announcements": {
             "organization_id": "INTEGER NULL",
@@ -190,6 +246,7 @@ def upgrade(target_engine=None, run_backfill: bool = True):
         "hospital_direct_messages": {
             "organization_id": "INTEGER NULL",
             "branch_id": "INTEGER NULL",
+            "doctor_profile_id": "INTEGER NULL",
         },
         "hospital_settings": {
             "organization_id": "INTEGER NULL",
@@ -254,10 +311,14 @@ def upgrade(target_engine=None, run_backfill: bool = True):
     index_stmts = [
         "CREATE INDEX IF NOT EXISTS ix_hospitals_organization_id ON hospitals (organization_id)",
         "CREATE INDEX IF NOT EXISTS ix_hospital_branches_organization_id ON hospital_branches (organization_id)",
+        "CREATE INDEX IF NOT EXISTS ix_hospital_branch_photos_branch_id ON hospital_branch_photos (branch_id)",
         "CREATE INDEX IF NOT EXISTS ix_hospital_staff_organization_id ON hospital_staff (organization_id)",
         "CREATE INDEX IF NOT EXISTS ix_hospital_staff_user_id ON hospital_staff (user_id)",
+        "CREATE INDEX IF NOT EXISTS ix_organization_doctor_profiles_org_id ON organization_doctor_profiles (organization_id)",
         "CREATE INDEX IF NOT EXISTS ix_doctors_organization_id ON doctors (organization_id)",
         "CREATE INDEX IF NOT EXISTS ix_doctors_branch_id ON doctors (branch_id)",
+        "CREATE INDEX IF NOT EXISTS ix_doctors_doctor_profile_id ON doctors (doctor_profile_id)",
+        "CREATE INDEX IF NOT EXISTS ix_offers_target_branch_id ON offers (target_branch_id)",
         "CREATE INDEX IF NOT EXISTS ix_tokens_organization_id ON tokens (organization_id)",
         "CREATE INDEX IF NOT EXISTS ix_tokens_branch_id ON tokens (branch_id)",
     ]
@@ -323,14 +384,26 @@ def upgrade(target_engine=None, run_backfill: bool = True):
     stats = {"organizations": 0, "branches": 0, "doctors_updated": 0, "tokens_updated": 0, "staff_updated": 0}
     try:
         from sqlalchemy.orm import defer
-        # Fast pre-check: if every hospital already has organization_id and no doctor/token lacks branch_id, exit in 1 query!
+        # Fast pre-check: if every hospital has org, no doctor lacks branch/profile, no token/staff lacks branch,
+        # and no primary branch with hospital photo lacks HospitalBranchPhoto, exit fast!
         needs_hosp = db.query(Hospital.id).filter(Hospital.organization_id == None).first() is not None
-        needs_doc = db.query(Doctor.id).filter(Doctor.branch_id == None).first() is not None
+        needs_doc = db.query(Doctor.id).filter((Doctor.branch_id == None) | (Doctor.doctor_profile_id == None)).first() is not None
         needs_tok = db.query(Token.id).filter(Token.branch_id == None).first() is not None
         needs_stf = db.query(HospitalStaff.id).filter(
             (HospitalStaff.branch_id == None) | (HospitalStaff.organization_id == None)
         ).first() is not None
-        if not (needs_hosp or needs_doc or needs_tok or needs_stf):
+        needs_br_photo = (
+            db.query(HospitalBranch.id)
+            .join(Hospital, Hospital.id == HospitalBranch.hospital_id)
+            .filter(
+                HospitalBranch.is_primary == True,
+                HospitalBranch.cover_image_url == None,
+                Hospital.image_url != None,
+            )
+            .first()
+            is not None
+        )
+        if not (needs_hosp or needs_doc or needs_tok or needs_stf or needs_br_photo):
             return stats
 
         hospitals = (
@@ -403,12 +476,36 @@ def upgrade(target_engine=None, run_backfill: bool = True):
                     br.organization_id = org.id
                 if not any(x.is_primary for x in blist):
                     br.is_primary = True
+                if br.is_primary and not br.description and hosp.description:
+                    br.description = hosp.description
+                if br.is_primary and not br.cover_image_url and hosp.image_url:
+                    br.cover_image_url = hosp.image_url
+            if br.is_primary and (hosp.image_url or hosp.photo_base64):
+                has_br_photo = db.query(HospitalBranchPhoto.id).filter(
+                    HospitalBranchPhoto.branch_id == br.id
+                ).first()
+                if not has_br_photo:
+                    db.add(
+                        HospitalBranchPhoto(
+                            organization_id=org.id,
+                            hospital_id=hosp.id,
+                            branch_id=br.id,
+                            photo_type="cover",
+                            image_url=hosp.image_url or f"/hospital-photos/hospital_{hosp.id}.jpg",
+                            is_cover=True,
+                            sort_order=0,
+                            caption="Main Branch Facility",
+                        )
+                    )
             primary_branch_map[hosp.id] = (br.id, br.branch_name)
 
         db.commit()
 
-        # Batch update doctors, staff, tokens, schedules, closures, announcements, messages, settings
+        # Batch update doctors, org doctor profiles, staff, tokens, schedules, closures, announcements, messages, settings
         all_docs = db.query(Doctor).options(defer(Doctor.photo_base64)).all()
+        existing_profiles = {}
+        for prof in db.query(OrganizationDoctorProfile).options(defer(OrganizationDoctorProfile.photo_base64)).all():
+            existing_profiles[(prof.hospital_id, (prof.name or "").strip().lower(), (prof.department or "").strip().lower())] = prof
         doc_branch_map = {}
         for d in all_docs:
             oid = org_map.get(d.hospital_id)
@@ -418,6 +515,25 @@ def upgrade(target_engine=None, run_backfill: bool = True):
             if pbr and d.branch_id is None:
                 d.branch_id = pbr[0]
                 stats["doctors_updated"] += 1
+            if d.doctor_profile_id is None and (d.organization_id or oid):
+                pkey = (d.hospital_id, (d.name or "").strip().lower(), (d.department or "").strip().lower())
+                prof = existing_profiles.get(pkey)
+                if not prof:
+                    prof = OrganizationDoctorProfile(
+                        organization_id=d.organization_id or oid,
+                        hospital_id=d.hospital_id,
+                        name=d.name,
+                        department=d.department,
+                        specialization=d.specialization,
+                        experience=d.experience,
+                        image_url=d.image_url,
+                        default_token_fee=d.token_fee,
+                        is_active=True,
+                    )
+                    db.add(prof)
+                    db.flush()
+                    existing_profiles[pkey] = prof
+                d.doctor_profile_id = prof.id
             doc_branch_map[d.id] = (d.organization_id or oid, d.branch_id or (pbr[0] if pbr else None))
 
         for st in db.query(HospitalStaff).all():

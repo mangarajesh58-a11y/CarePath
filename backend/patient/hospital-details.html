@@ -233,16 +233,16 @@
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;">
                             <div>
                                 <label style="display: block; font-size: 12.5px; font-weight: 700; color: #334155; margin-bottom: 4px;">Contact Phone *</label>
-                                <input type="tel" id="inquiryPatientPhone" placeholder="Mobile number" required style="width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13px; outline: none;">
+                                <input type="tel" id="inquiryPatientPhone" placeholder="Enter contact mobile number" required style="width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13px; outline: none;">
                             </div>
                             <div>
                                 <label style="display: block; font-size: 12.5px; font-weight: 700; color: #334155; margin-bottom: 4px;">Email (Optional)</label>
-                                <input type="email" id="inquiryPatientEmail" placeholder="your@email.com" style="width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13px; outline: none;">
+                                <input type="email" id="inquiryPatientEmail" placeholder="Enter email address (optional)" style="width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13px; outline: none;">
                             </div>
                         </div>
                         <div style="margin-bottom: 12px;">
                             <label style="display: block; font-size: 12.5px; font-weight: 700; color: #334155; margin-bottom: 4px;">Subject</label>
-                            <input type="text" id="inquirySubject" placeholder="e.g. OPD Timings, Bed Availability, Specialist Consultation" style="width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13px; outline: none;">
+                            <input type="text" id="inquirySubject" placeholder="Enter inquiry subject" style="width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13px; outline: none;">
                         </div>
                         <div style="margin-bottom: 16px;">
                             <label style="display: block; font-size: 12.5px; font-weight: 700; color: #334155; margin-bottom: 4px;">Message *</label>
@@ -312,6 +312,10 @@
         async function showHospitalDetails() {
             const urlParams = new URLSearchParams(window.location.search);
             const urlHospitalId = urlParams.get("id") || urlParams.get("hospital_id") || urlParams.get("hospitalId");
+            const urlBranchId = urlParams.get("branch_id") || localStorage.getItem("selectedBranchId");
+            if (urlBranchId) {
+                selectedHospitalBranch = { id: Number(urlBranchId) };
+            }
 
             if (urlHospitalId) {
                 // ============================================================
@@ -332,7 +336,7 @@
                 }
 
                 // 2. Check preseeded hospitals if not yet rendered
-                if (!rendered0ms) {
+                if (!rendered0ms && typeof PRESEED_HOSPITALS !== "undefined" && Array.isArray(PRESEED_HOSPITALS)) {
                     const matchPreseed = PRESEED_HOSPITALS.find(h => String(h.id) === String(urlHospitalId));
                     if (matchPreseed) {
                         renderHospitalContent(matchPreseed);
@@ -454,11 +458,26 @@
 
                 currentLoadedHospital = hospitalData;
 
+                const resolveMediaUrl = (u) => {
+                    if (!u || typeof u !== "string") return "";
+                    const clean = u.trim();
+                    if (!clean) return "";
+                    if (clean.startsWith("http") || clean.startsWith("data:")) return clean;
+                    return API + (clean.startsWith("/") ? "" : "/") + clean;
+                };
+
+                const headerWrap = document.createElement("div");
+                headerWrap.style.cssText = "display:flex;align-items:center;gap:12px;margin-bottom:10px;";
+                const logoImg = document.createElement("img");
+                logoImg.id = "hospBranchLogoImg";
+                logoImg.style.cssText = "width:48px;height:48px;border-radius:12px;object-fit:cover;border:1px solid #cbd5e1;display:none;";
                 const heading = document.createElement("h2");
+                heading.id = "hospBranchHeading";
+                heading.style.margin = "0";
                 heading.textContent =
                     hospitalData.name || hospitalData.hospital_name || "Hospital";
-
-                hospitalContainer.appendChild(heading);
+                headerWrap.append(logoImg, heading);
+                hospitalContainer.appendChild(headerWrap);
 
                 const imageUrl =
                     hospitalData.cover_image_url ||
@@ -471,13 +490,10 @@
 
                 const fallbackPhoto = "https://images.unsplash.com/photo-1586773860418-d37222d8fce3?auto=format&fit=crop&w=900&q=80";
                 const image = document.createElement("img");
+                image.id = "hospBranchHeroPhoto";
                 image.className = "hospital-image";
-                image.src = imageUrl
-                    ? (imageUrl.startsWith("http") || imageUrl.startsWith("data:")
-                        ? imageUrl
-                        : "https://carepath-3q9q.onrender.com/" + imageUrl.replace(/^\/+/, ""))
-                    : fallbackPhoto;
-                image.alt = "Hospital building";
+                image.src = resolveMediaUrl(imageUrl) || fallbackPhoto;
+                image.alt = "Hospital branch photograph";
                 image.onerror = function() {
                     if (this.src !== fallbackPhoto) {
                         this.src = fallbackPhoto;
@@ -485,61 +501,41 @@
                 };
                 hospitalContainer.appendChild(image);
 
-                addDetail(
-                    hospitalContainer,
-                    "Hospital ID",
-                    String(hospitalData.id ?? hospitalData.hospital_id ?? "")
-                );
+                const galleryThumbs = document.createElement("div");
+                galleryThumbs.id = "hospBranchGalleryThumbs";
+                galleryThumbs.style.cssText = "display:flex;gap:8px;overflow-x:auto;padding:4px 0 10px;";
+                hospitalContainer.appendChild(galleryThumbs);
 
-                addDetail(
-                    hospitalContainer,
-                    "Location",
-                    hospitalData.city || hospitalData.address || hospitalData.location
-                );
-                
-                addDetail(
-                    hospitalContainer,
-                    "Phone",
-                    hospitalData.phone
-                );
+                const detailValues = {};
+                const addTrackedDetail = (key, label, value) => {
+                    const row = document.createElement("p");
+                    row.className = "detail-row";
+                    const strong = document.createElement("span");
+                    strong.className = "detail-label";
+                    strong.textContent = label + ": ";
+                    const text = document.createElement("span");
+                    text.textContent = value || "Not provided";
+                    row.append(strong, text);
+                    hospitalContainer.appendChild(row);
+                    detailValues[key] = text;
+                };
 
-                if (hospitalData.description) {
-                    addDetail(
-                        hospitalContainer,
-                        "Description",
-                        hospitalData.description
-                    );
-                }
-
-                if (hospitalData.operating_hours_12h || (hospitalData.opening_time && hospitalData.closing_time)) {
-                    addDetail(
-                        hospitalContainer,
-                        "OPD Hours",
-                        hospitalData.operating_hours_12h || `${hospitalData.opening_time} - ${hospitalData.closing_time}`
-                    );
-                }
-
-                addDetail(
-                    hospitalContainer,
-                    "OPD Break Timing",
-                    hospitalData.break_hours_12h || "1:00 PM - 2:00 PM (Lunch Break)"
-                );
+                addTrackedDetail("hospitalId", "Hospital ID", String(hospitalData.id ?? hospitalData.hospital_id ?? ""));
+                addTrackedDetail("location", "Address & City", [hospitalData.address, hospitalData.city || hospitalData.location].filter(Boolean).join(", ") || "Not provided");
+                addTrackedDetail("coordinates", "Coordinates", (hospitalData.latitude != null && hospitalData.longitude != null) ? `${hospitalData.latitude}, ${hospitalData.longitude}` : "Not provided");
+                addTrackedDetail("phone", "Phone", hospitalData.phone || "Not provided");
+                addTrackedDetail("description", "Description", hospitalData.description || "Verified healthcare facility");
+                addTrackedDetail("hours", "OPD Hours", hospitalData.operating_hours_12h || (hospitalData.opening_time && hospitalData.closing_time ? `${hospitalData.opening_time} - ${hospitalData.closing_time}` : "Not provided"));
+                addTrackedDetail("breakHours", "OPD Break Timing", hospitalData.break_hours_12h || "1:00 PM - 2:00 PM (Lunch Break)");
+                addTrackedDetail("departments", "Departments", Array.isArray(hospitalData.departments) ? hospitalData.departments.join(", ") : (hospitalData.departments || "General Medicine"));
+                addTrackedDetail("specialties", "Specialties", Array.isArray(hospitalData.specialties) ? hospitalData.specialties.join(", ") : "General Consultation");
+                addTrackedDetail("facilities", "Facilities", Array.isArray(hospitalData.facilities) ? hospitalData.facilities.join(", ") : "OPD & Diagnostics");
 
                 if (hospitalData.is_on_break) {
                     const breakNotice = document.createElement("div");
                     breakNotice.setAttribute("style", "margin: 14px 0; background: #fef3c7; border: 1.5px solid #fde047; color: #854d0e; padding: 12px 16px; border-radius: 12px; font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.04);");
                     breakNotice.innerHTML = `<span>🟡</span> OPD is currently on lunch break (${hospitalData.break_hours_12h || '1:00 PM - 2:00 PM'}). Doctor consultations will resume promptly after break.`;
                     hospitalContainer.insertBefore(breakNotice, hospitalContainer.children[2] || hospitalContainer.firstChild);
-                }
-
-                if (hospitalData.departments) {
-                    addDetail(
-                        hospitalContainer,
-                        "Departments",
-                        Array.isArray(hospitalData.departments)
-                            ? hospitalData.departments.join(", ")
-                            : hospitalData.departments
-                    );
                 }
 
                 // DIRECT COMMUNICATION BLOCK FOR PATIENT
@@ -623,6 +619,33 @@
                 branchSection.setAttribute("style", "margin: 18px 0 14px; background: #fff; border: 1.5px solid #cbd5e1; border-radius: 14px; padding: 16px;");
                 hospitalContainer.appendChild(branchSection);
 
+                // BRANCH OFFERS CONTAINER
+                const branchOffersCard = document.createElement("div");
+                branchOffersCard.id = "hospitalBranchOffersSection";
+                branchOffersCard.setAttribute("style", "margin: 14px 0; background: #fffbeb; border: 1.5px solid #fde68a; border-radius: 14px; padding: 14px; display: none;");
+                hospitalContainer.appendChild(branchOffersCard);
+
+                const loadBranchOffers = (hid, bid) => {
+                    if (!hid) return;
+                    const qs = `hospital_id=${encodeURIComponent(hid)}${bid ? `&branch_id=${encodeURIComponent(bid)}` : ""}`;
+                    fetch(`${API}/offers/available?${qs}`)
+                        .then(r => r.ok ? r.json() : null)
+                        .then(oData => {
+                            const list = (oData && Array.isArray(oData.offers)) ? oData.offers : [];
+                            if (!list.length) {
+                                branchOffersCard.style.display = "none";
+                                return;
+                            }
+                            branchOffersCard.style.display = "block";
+                            branchOffersCard.innerHTML = `
+                                <div style="font-weight:800;font-size:14px;color:#92400e;margin-bottom:8px;">🎁 Active Offers for This Branch (${list.length})</div>
+                                <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                                    ${list.map(o => `<span style="background:#fff;border:1px dashed #d97706;color:#b45309;padding:5px 10px;border-radius:8px;font-size:12px;font-weight:700;">${o.code} • ${o.discount_type === 'percentage' ? o.discount_value + '%' : '₹' + o.discount_value} OFF (${o.title})</span>`).join("")}
+                                </div>`;
+                        })
+                        .catch(() => { branchOffersCard.style.display = "none"; });
+                };
+
                 const applyBranchSelection = (br) => {
                     selectedHospitalBranch = br || null;
                     try {
@@ -641,6 +664,62 @@
                         c.style.borderColor = isSel ? "#2563eb" : "#e2e8f0";
                         c.style.background = isSel ? "#eff6ff" : "#f8fafc";
                     });
+
+                    if (br) {
+                        const brTitle = br.branch_name && br.branch_name.toLowerCase() !== hospName.toLowerCase()
+                            ? `${hospName} — ${br.branch_name}`
+                            : (br.branch_name || hospName);
+                        heading.textContent = brTitle;
+
+                        if (br.logo_url) {
+                            logoImg.src = resolveMediaUrl(br.logo_url);
+                            logoImg.style.display = "block";
+                        } else {
+                            logoImg.style.display = "none";
+                        }
+
+                        // Strictly render ONLY THIS BRANCH's photographs (never another branch's)
+                        const brPhotos = Array.isArray(br.photos) ? br.photos.filter(p => !p.is_logo && (p.photo_url || typeof p === "string")) : [];
+                        const brPrimaryCover = br.cover_image_url || (brPhotos[0] ? (brPhotos[0].photo_url || brPhotos[0]) : "");
+                        if (brPrimaryCover) {
+                            image.src = resolveMediaUrl(brPrimaryCover);
+                        } else if (br.is_primary && imageUrl) {
+                            image.src = resolveMediaUrl(imageUrl);
+                        } else {
+                            image.src = fallbackPhoto;
+                        }
+
+                        galleryThumbs.replaceChildren();
+                        brPhotos.forEach((p, idx) => {
+                            const pUrl = resolveMediaUrl(p.photo_url || p);
+                            if (!pUrl) return;
+                            const thumb = document.createElement("img");
+                            thumb.src = pUrl;
+                            thumb.alt = p.caption || `${br.branch_name || "Branch"} photo ${idx + 1}`;
+                            thumb.style.cssText = "width:72px;height:52px;object-fit:cover;border-radius:8px;border:2px solid #cbd5e1;cursor:pointer;flex-shrink:0;";
+                            thumb.onclick = () => { image.src = pUrl; };
+                            galleryThumbs.appendChild(thumb);
+                        });
+
+                        detailValues.location.textContent = [br.address, br.city].filter(Boolean).join(", ") || "Not provided";
+                        detailValues.coordinates.textContent = (br.latitude != null && br.longitude != null) ? `${br.latitude}, ${br.longitude}` : "Not provided";
+                        detailValues.phone.textContent = br.phone || hospitalData.phone || "Not provided";
+                        detailValues.description.textContent = br.description || hospitalData.description || "Verified branch location";
+                        detailValues.hours.textContent = br.operating_hours_12h || (br.opening_time && br.closing_time ? `${br.opening_time} - ${br.closing_time}` : detailValues.hours.textContent);
+                        detailValues.breakHours.textContent = br.break_hours_12h || detailValues.breakHours.textContent;
+                        if (Array.isArray(br.departments) && br.departments.length) {
+                            detailValues.departments.textContent = br.departments.join(", ");
+                        }
+                        if (Array.isArray(br.specialties) && br.specialties.length) {
+                            detailValues.specialties.textContent = br.specialties.join(", ");
+                        } else {
+                            detailValues.specialties.textContent = "General Consultation";
+                        }
+                        if (Array.isArray(br.facilities) && br.facilities.length) {
+                            detailValues.facilities.textContent = br.facilities.join(", ");
+                        }
+                        loadBranchOffers(hospitalData.id ?? hospitalData.hospital_id, br.id);
+                    }
                 };
 
                 const renderBranchesIntoSection = (branchesList) => {
@@ -649,10 +728,10 @@
                         branchSection.style.display = "none";
                         return;
                     }
-                    if (!selectedHospitalBranch || !loadedHospitalBranches.some(b => String(b.id) === String(selectedHospitalBranch.id))) {
-                        const primary = loadedHospitalBranches.find(b => b.is_primary) || loadedHospitalBranches[0];
-                        selectedHospitalBranch = primary;
-                    }
+                    const matchedBranch = selectedHospitalBranch
+                        ? loadedHospitalBranches.find(b => String(b.id) === String(selectedHospitalBranch.id))
+                        : null;
+                    selectedHospitalBranch = matchedBranch || loadedHospitalBranches.find(b => b.is_primary) || loadedHospitalBranches[0];
                     if (loadedHospitalBranches.length === 1) {
                         const b = loadedHospitalBranches[0];
                         applyBranchSelection(b);
@@ -664,6 +743,8 @@
                         `;
                         return;
                     }
+                    const initialBranch = selectedHospitalBranch || loadedHospitalBranches.find(b => b.is_primary) || loadedHospitalBranches[0];
+                    applyBranchSelection(initialBranch);
                     branchSection.style.display = "block";
                     branchSection.innerHTML = `
                         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
@@ -871,7 +952,8 @@
                     patient_phone: phone,
                     patient_email: email || null,
                     subject: subject,
-                    message: message
+                    message: message,
+                    branch_id: (selectedHospitalBranch && selectedHospitalBranch.id) ? Number(selectedHospitalBranch.id) : null
                 })
             }).catch(err => {
                 console.warn("Background inquiry delivery queued:", err);

@@ -690,9 +690,13 @@
     <h2>➕ Add Doctor</h2>
 
     <div class="form-group" id="doctorBranchGroup" style="display:none;">
-        <label for="doctorBranchId">Assign to Hospital Branch *</label>
+        <label for="doctorBranchId">Primary Target Branch *</label>
         <select id="doctorBranchId"></select>
-        <small style="color: #64748b; display: block; margin-top: 4px;">Each branch maintains its own doctors, schedules, and token queue.</small>
+        <div id="doctorBranchMultiWrap" style="margin-top:8px;display:none;">
+            <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:4px;">Also assign this doctor profile to additional branches:</div>
+            <div id="doctorBranchCheckboxes" style="display:flex;flex-wrap:wrap;gap:10px;"></div>
+        </div>
+        <small style="color: #64748b; display: block; margin-top: 4px;">Creates one canonical organization doctor profile assigned to each selected branch without duplicating doctor identity.</small>
     </div>
 
     <div class="form-group">
@@ -700,7 +704,7 @@
         <input
             type="text"
             id="doctorName"
-            placeholder="Example: Dr. Kumar"
+            placeholder="Enter doctor name"
             autocomplete="off"
         >
     </div>
@@ -710,7 +714,7 @@
         <input
             type="text"
             id="doctorDepartment"
-            placeholder="Example: Cardiology"
+            placeholder="Enter department"
             autocomplete="off"
         >
     </div>
@@ -720,7 +724,7 @@
         <input
             type="text"
             id="doctorSpecialization"
-            placeholder="Example: Cardiologist"
+            placeholder="Enter specialization"
             autocomplete="off"
         >
     </div>
@@ -730,7 +734,7 @@
         <input
             type="text"
             id="doctorExperience"
-            placeholder="Example: 8 years"
+            placeholder="Enter years of experience"
             autocomplete="off"
         >
     </div>
@@ -740,7 +744,7 @@
         <input
             type="text"
             id="doctorRoomNumber"
-            placeholder="Example: Room 102, Cabin 4, OPD Block B"
+            placeholder="Enter OPD room or cabin number"
             autocomplete="off"
         >
     </div>
@@ -750,7 +754,7 @@
         <input
             type="number"
             id="doctorTokenFee"
-            placeholder="Example: 100 (Default: Hospital Token Fee)"
+            placeholder="Enter consultation token fee"
             min="0"
             step="1"
             autocomplete="off"
@@ -821,6 +825,50 @@
     </div>
 
 
+
+    <!-- ==============================
+         ORGANIZATION DOCTOR PROFILES (OWNER)
+    ============================== -->
+    <div id="orgDoctorDirectoryCard" data-owner-only="true" class="list-card" style="display:none; margin-bottom:20px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+            <div>
+                <h2 style="margin:0;">🏥 Organization Doctor Directory &amp; Multi-Branch Assignments</h2>
+                <small style="color:#64748b;">One canonical doctor profile can operate at multiple branches with separate rooms, fees, and OPD timings.</small>
+            </div>
+            <button type="button" onclick="loadOrganizationDoctorProfiles()" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;padding:7px 12px;border-radius:8px;font-weight:700;font-size:12px;cursor:pointer;">🔄 Refresh Profiles</button>
+        </div>
+        <div id="orgDoctorProfilesList">
+            <div class="empty-message">Loading organization doctor profiles...</div>
+        </div>
+    </div>
+
+    <!-- ASSIGN DOCTOR TO BRANCHES MODAL -->
+    <div id="assignDoctorBranchModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:99999; align-items:center; justify-content:center; padding:16px; overflow-y:auto;">
+        <div style="background:#fff; border-radius:16px; max-width:560px; width:100%; padding:22px; box-shadow:0 20px 45px rgba(0,0,0,0.28);">
+            <div style="display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid #e2e8f0; padding-bottom:10px; margin-bottom:14px;">
+                <h3 id="assignModalTitle" style="margin:0; font-size:18px; color:#0f172a;">Assign Doctor to Branches</h3>
+                <button type="button" onclick="closeAssignDoctorModal()" style="background:none; border:none; font-size:22px; cursor:pointer; color:#64748b;">&times;</button>
+            </div>
+            <form onsubmit="submitAssignDoctorBranches(event)">
+                <input type="hidden" id="assignProfileId">
+                <div class="form-group">
+                    <label>Select Target Branch(es) *</label>
+                    <div id="assignBranchCheckboxes" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:6px;"></div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;">
+                    <div class="form-group"><label for="assignRoomNumber">Branch Room / Cabin</label><input id="assignRoomNumber" type="text" placeholder="e.g. OPD-204"></div>
+                    <div class="form-group"><label for="assignTokenFee">Branch Fee (₹)</label><input id="assignTokenFee" type="number" step="0.01" min="0" placeholder="Optional fee"></div>
+                    <div class="form-group"><label for="assignStartTime">OPD Start Time</label><input id="assignStartTime" type="time" value="09:00"></div>
+                    <div class="form-group"><label for="assignEndTime">OPD End Time</label><input id="assignEndTime" type="time" value="17:00"></div>
+                </div>
+                <div class="form-group" style="margin-top:10px;"><label for="assignAvailDays">Available Days</label><input id="assignAvailDays" type="text" value="Mon,Tue,Wed,Thu,Fri,Sat"></div>
+                <div style="display:flex;gap:10px;margin-top:14px;">
+                    <button type="submit" style="flex:1;background:#2563eb;color:#fff;border:none;padding:11px;border-radius:8px;font-weight:700;cursor:pointer;">Save Branch Assignment</button>
+                    <button type="button" onclick="closeAssignDoctorModal()" style="background:#e2e8f0;color:#334155;border:none;padding:11px 18px;border-radius:8px;font-weight:600;cursor:pointer;">Cancel</button>
+                </div>
+            </form>
+        </div>
+    </div>
 
     <!-- ==============================
          DOCTOR LIST
@@ -896,28 +944,28 @@
             <!-- Doctor Name & Department -->
             <div class="form-group">
                 <label for="editDoctorName">Doctor Name *</label>
-                <input type="text" id="editDoctorName" required placeholder="e.g. Dr. Rajesh Kumar" style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; box-sizing:border-box;">
+                <input type="text" id="editDoctorName" required placeholder="Enter doctor name" style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; box-sizing:border-box;">
             </div>
 
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
                 <div class="form-group">
                     <label for="editDoctorDepartment">Department *</label>
-                    <input type="text" id="editDoctorDepartment" required placeholder="e.g. Cardiology" style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; box-sizing:border-box;">
+                    <input type="text" id="editDoctorDepartment" required placeholder="Enter department" style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; box-sizing:border-box;">
                 </div>
                 <div class="form-group">
                     <label for="editDoctorSpecialization">Specialization</label>
-                    <input type="text" id="editDoctorSpecialization" placeholder="e.g. Senior Cardiologist" style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; box-sizing:border-box;">
+                    <input type="text" id="editDoctorSpecialization" placeholder="Enter specialization" style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; box-sizing:border-box;">
                 </div>
             </div>
 
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
                 <div class="form-group">
                     <label for="editDoctorExperience">Experience</label>
-                    <input type="text" id="editDoctorExperience" placeholder="e.g. 10 years" style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; box-sizing:border-box;">
+                    <input type="text" id="editDoctorExperience" placeholder="Enter years of experience" style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; box-sizing:border-box;">
                 </div>
                 <div class="form-group">
                     <label for="editDoctorRoomNumber">Room / Cabin Number</label>
-                    <input type="text" id="editDoctorRoomNumber" placeholder="e.g. Room 102, Cabin B" style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; box-sizing:border-box;">
+                    <input type="text" id="editDoctorRoomNumber" placeholder="Enter room or cabin number" style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; box-sizing:border-box;">
                 </div>
             </div>
 

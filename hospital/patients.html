@@ -362,7 +362,9 @@ async function loadQueueDepartments() {
     doctorSelect.disabled = true;
 
     try {
-        const response = await fetch(`${API}/hospitals/${hospitalId}/departments`, {
+        const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : localStorage.getItem("hospitalActiveBranchId");
+        const branchQs = activeBid ? `?branch_id=${encodeURIComponent(activeBid)}` : "";
+        const response = await fetch(`${API}/hospitals/${hospitalId}/departments${branchQs}`, {
             headers: getHospitalAuthHeaders()
         });
 
@@ -407,7 +409,9 @@ async function loadQueueDoctors() {
     if (!department) return;
 
     try {
-        const response = await fetch(`${API}/hospitals/${hospitalId}/doctors`, {
+        const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : localStorage.getItem("hospitalActiveBranchId");
+        const branchQs = activeBid ? `?branch_id=${encodeURIComponent(activeBid)}` : "";
+        const response = await fetch(`${API}/hospitals/${hospitalId}/doctors${branchQs}`, {
             headers: getHospitalAuthHeaders()
         });
 
@@ -485,7 +489,9 @@ async function loadPatients(silent = false) {
         const d = String(today.getDate()).padStart(2, '0');
         const todayStr = `${y}-${m}-${d}`;
 
-        const response = await fetch(`${API}/hospitals/${hospitalId}/tokens?date=${todayStr}`, {
+        const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : localStorage.getItem("hospitalActiveBranchId");
+        const branchAmp = activeBid ? `&branch_id=${encodeURIComponent(activeBid)}` : "";
+        const response = await fetch(`${API}/hospitals/${hospitalId}/tokens?date=${todayStr}${branchAmp}`, {
             headers: getHospitalAuthHeaders()
         });
 

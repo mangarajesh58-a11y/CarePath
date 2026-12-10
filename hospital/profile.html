@@ -890,7 +890,7 @@ async function renderHospitalOverview(page = 1, forceRefresh = false) {
         </div>
         ${(hi.branches && hi.branches.length) ? hi.branches.slice(0, 5).map(b => `
           <div class="list-row">
-            <div><strong>${esc(b.branch_name)} ${b.is_primary ? "★" : ""}</strong><div style="font-size:12px;color:var(--muted);">${esc(b.city || "")} • ${esc(b.address || "—")}</div></div>
+            <div><strong>${esc(b.branch_name)} ${b.is_primary ? "★" : ""}</strong><div style="font-size:12px;color:var(--muted);">${esc(b.city || "")} • ${esc(b.address || "—")} • 📸 ${esc(b.photo_count || (b.photos || []).length || 0)} photos</div></div>
             <span style="font-size:11.5px;color:var(--muted);">${esc(b.opening_time || "")}–${esc(b.closing_time || "")}</span>
           </div>`).join("") : `<div style="font-size:13px;color:var(--muted);padding:10px 0;">Main hospital campus active. Add annex branches or satellite clinics anytime.</div>`}
       </section>
@@ -1046,12 +1046,18 @@ async function saveHospCore(e) {
   await loadCenterSummary();
 }
 
+let currentBranchMap = {};
+
 async function renderBranches() {
+  const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+  const clQs = activeBid ? `?branch_id=${encodeURIComponent(activeBid)}` : "";
   const [br, cl] = await Promise.all([
     hFetch("/hospital/branches"),
-    hFetch(`/hospitals/${centerData.hospital.id}/closures`)
+    hFetch(`/hospitals/${centerData.hospital.id}/closures${clQs}`)
   ]);
   const branches = br.branches || [];
+  currentBranchMap = {};
+  branches.forEach(b => { currentBranchMap[b.id] = b; });
   if (Array.isArray(branches) && branches.length) {
     localStorage.setItem("hospitalBranches", JSON.stringify(branches));
     if (typeof renderHospitalBranchBanner === "function") renderHospitalBranchBanner();
@@ -1059,68 +1065,260 @@ async function renderBranches() {
   const closures = Array.isArray(cl) ? cl : (cl.closures || []);
   const isOwner = typeof isHospitalOwner === "function" ? isHospitalOwner() : (!centerData?.actor?.is_staff);
   document.getElementById("hWsBody").innerHTML = `
-    <div class="ws-head"><h2>📍 Branches, Locations &amp; Planned Closures</h2></div>
+    <div class="ws-head"><h2>📍 Independent Branch Profiles, Photos &amp; Closures</h2></div>
     ${isOwner ? `
     <form onsubmit="addBranchSubmit(event)" class="item-card" style="margin-bottom:16px;">
-      <strong>Add Hospital Branch / Satellite Clinic</strong>
+      <strong>+ Add New Independent Hospital Branch</strong>
       <div class="form-grid" style="margin-top:8px;">
-        <div class="fg"><label>Branch Name *</label><input id="brName" required placeholder="Enter branch name"></div>
-        <div class="fg"><label>City</label><input id="brCity" placeholder="Enter city"></div>
+        <div class="fg"><label>Branch / Hospital Name *</label><input id="brName" required placeholder="Enter branch name"></div>
+        <div class="fg"><label>City *</label><input id="brCity" required placeholder="Enter city"></div>
         <div class="fg"><label>Phone</label><input id="brPhone" placeholder="Enter branch phone number"></div>
-        <div class="fg"><label>Address</label><input id="brAddr" placeholder="Enter branch address"></div>
+        <div class="fg"><label>Ambulance Phone</label><input id="brAmbPhone" placeholder="Enter ambulance phone"></div>
+        <div class="fg"><label>Complete Address</label><input id="brAddr" placeholder="Enter full branch address"></div>
+        <div class="fg"><label>Consultation Fee (₹)</label><input id="brFee" type="number" step="0.01" min="0" placeholder="Optional override"></div>
+        <div class="fg"><label>Latitude</label><input id="brLat" type="number" step="any" placeholder="e.g. 17.3850"></div>
+        <div class="fg"><label>Longitude</label><input id="brLng" type="number" step="any" placeholder="e.g. 78.4867"></div>
+        <div class="fg"><label>Opening Time</label><input id="brOpen" type="time" value="09:00"></div>
+        <div class="fg"><label>Closing Time</label><input id="brClose" type="time" value="21:00"></div>
+        <div class="fg"><label>Departments (comma-separated)</label><input id="brDepts" placeholder="Cardiology, Orthopedics, General Medicine"></div>
+        <div class="fg"><label>Specialties (comma-separated)</label><input id="brSpecs" placeholder="Cardiac Care, Trauma, Pediatrics"></div>
+        <div class="fg"><label>Facilities (comma-separated)</label><input id="brFacs" placeholder="ICU, 24x7 Pharmacy, Lab"></div>
+        <div class="fg"><label>OPD Rooms (comma-separated)</label><input id="brRooms" placeholder="OPD-1, OPD-2, OPD-3"></div>
       </div>
-      <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;margin-top:8px;">+ Add Branch</button>
+      <div class="fg" style="margin-top:8px;"><label>Branch Description</label><textarea id="brDesc" rows="2" placeholder="Enter branch overview and services"></textarea></div>
+      <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;margin-top:8px;">+ Create Branch</button>
     </form>
-    ` : `<div class="item-card" style="margin-bottom:14px;background:#eef2ff;border-color:#c7d2fe;color:#3730a3;font-size:13px;">You are viewing your assigned branch workspace. Only the Hospital Owner can add or remove branches.</div>`}
+    ` : `<div class="item-card" style="margin-bottom:14px;background:#eef2ff;border-color:#c7d2fe;color:#3730a3;font-size:13px;">You are managing your assigned branch profile. Only the Hospital Owner can create or delete branches.</div>`}
     <div class="cards-grid">${branches.map(b => `
       <div class="item-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-          <b>${esc(b.branch_name || b.name)}</b>
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            ${b.logo_url ? `<img src="${esc(b.logo_url)}" alt="${esc(b.branch_name || b.name)}" style="width:42px;height:42px;border-radius:10px;object-fit:cover;border:1px solid #e2e8f0;">` : `<div style="width:42px;height:42px;border-radius:10px;background:#eff6ff;color:#1d4ed8;display:flex;align-items:center;justify-content:center;font-weight:800;">🏥</div>`}
+            <div>
+              <b>${esc(b.branch_name || b.name)}</b>
+              <div style="font-size:11.5px;color:var(--muted);">${esc(b.city || "")}${b.address ? " • " + esc(b.address) : ""}</div>
+            </div>
+          </div>
           ${b.is_primary ? `<span class="pill p-green">Main Branch</span>` : `<span class="pill p-blue">${esc(b.branch_code || "Branch #" + b.id)}</span>`}
         </div>
-        <div style="font-size:12.5px;color:var(--muted);">${esc(b.city || "")}${b.address ? " • " + esc(b.address) : ""}</div>
-        <div style="font-size:12px;">📞 ${esc(b.phone || "—")} • Hours: ${esc(b.opening_time || "09:00")} - ${esc(b.closing_time || "21:00")}</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
-          <button type="button" class="btn btn-soft btn-sm" onclick="editBranchPrompt(${b.id}, '${esc(b.branch_name || b.name || "")}', '${esc(b.phone || "")}', '${esc(b.address || "")}')">Edit Details</button>
+        ${b.cover_image_url ? `<img src="${esc(b.cover_image_url)}" alt="${esc(b.branch_name || b.name)} Cover" style="width:100%;height:125px;object-fit:cover;border-radius:10px;border:1px solid #e2e8f0;margin-top:6px;">` : ""}
+        <div style="font-size:12px;margin-top:4px;">📞 ${esc(b.phone || "—")} • Hours: ${esc(b.opening_time || "09:00")} - ${esc(b.closing_time || "21:00")} • Fee: ${b.token_fee != null ? "₹" + b.token_fee : "Default"}</div>
+        <div style="font-size:11.5px;color:var(--muted);">📸 ${(b.photos || []).length || b.photo_count || 0} photos • 🩺 ${(b.specialties || []).slice(0,3).join(", ") || "General OPD"}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="openBranchEditorModal(${b.id})">✏️ Edit Branch Profile &amp; Photos</button>
           ${(isOwner && !b.is_primary) ? `<button type="button" class="btn btn-danger btn-sm" onclick="delBranch(${b.id})">Remove</button>` : ""}
         </div>
       </div>`).join("") || `<div class="item-card">No branches configured yet.</div>`}</div>
+    <div id="branchEditorHost"></div>
     <h3 style="margin-top:18px;">Planned OPD Closures (${closures.length})</h3>
     <div class="cards-grid">${closures.map(c=>`<div class="item-card"><b>${esc(c.closure_date)}</b><div>${esc(c.reason||"Holiday")}</div></div>`).join("") || `<div class="item-card">No upcoming closures scheduled.</div>`}</div>`;
 }
 
-async function editBranchPrompt(id, curName, curPhone, curAddr) {
-  const nextName = prompt("Branch Name:", curName || "");
-  if (nextName === null) return;
-  const nextPhone = prompt("Branch Phone:", curPhone || "");
-  if (nextPhone === null) return;
-  const nextAddr = prompt("Branch Address:", curAddr || "");
-  if (nextAddr === null) return;
-  await hFetch(`/hospital/branches/${id}`, {
+async function openBranchEditorModal(branchId) {
+  let b = currentBranchMap[branchId];
+  try {
+    const [bRes, pRes] = await Promise.all([
+      hFetch("/hospital/branches"),
+      hFetch(`/hospital/branches/${branchId}/photos`)
+    ]);
+    const list = bRes.branches || [];
+    const found = list.find(x => Number(x.id) === Number(branchId));
+    if (found) b = found;
+    b.photos = pRes.photos || b?.photos || [];
+    if (pRes.logo_url) b.logo_url = pRes.logo_url;
+  } catch (err) {
+    if (!b) return hToast(err.message || "Unable to load branch profile", false);
+  }
+  const splitCsv = (arr) => Array.isArray(arr) ? arr.join(", ") : "";
+  const host = document.getElementById("branchEditorHost");
+  if (!host) return;
+  host.innerHTML = `
+    <div id="branchProfileEditorModal" style="position:fixed;inset:0;z-index:120;background:rgba(15,23,42,0.62);display:flex;align-items:flex-start;justify-content:center;padding:20px 12px;overflow-y:auto;">
+      <div style="background:#fff;border-radius:18px;max-width:860px;width:100%;padding:20px;box-shadow:0 24px 60px rgba(15,23,42,0.3);margin:auto;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid #e2e8f0;padding-bottom:12px;margin-bottom:14px;">
+          <div>
+            <h3 style="margin:0;">🏥 Edit Branch Profile &amp; Media — ${esc(b.branch_name || b.name)}</h3>
+            <div style="font-size:12px;color:#64748b;">Independent branch profile, coordinates, logo, photos, facilities, specialties &amp; hours</div>
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" onclick="closeBranchEditorModal()">✕ Close</button>
+        </div>
+
+        <form onsubmit="saveBranchFullProfile(event, ${b.id})">
+          <div class="form-grid">
+            <div class="fg"><label>Branch / Hospital Name *</label><input id="ebName" required value="${esc(b.branch_name || b.name || "")}"></div>
+            <div class="fg"><label>City *</label><input id="ebCity" required value="${esc(b.city || "")}"></div>
+            <div class="fg"><label>Complete Address</label><input id="ebAddr" value="${esc(b.address || "")}"></div>
+            <div class="fg"><label>Phone</label><input id="ebPhone" value="${esc(b.phone || "")}"></div>
+            <div class="fg"><label>Ambulance Phone</label><input id="ebAmb" value="${esc(b.ambulance_phone || "")}"></div>
+            <div class="fg"><label>Consultation Fee (₹)</label><input id="ebFee" type="number" step="0.01" min="0" value="${b.token_fee != null ? esc(b.token_fee) : ""}"></div>
+            <div class="fg"><label>Latitude</label><input id="ebLat" type="number" step="any" value="${b.latitude != null ? esc(b.latitude) : ""}"></div>
+            <div class="fg"><label>Longitude</label><input id="ebLng" type="number" step="any" value="${b.longitude != null ? esc(b.longitude) : ""}"></div>
+            <div class="fg"><label>Opening Time</label><input id="ebOpen" type="time" value="${esc(b.opening_time || "09:00")}"></div>
+            <div class="fg"><label>Closing Time</label><input id="ebClose" type="time" value="${esc(b.closing_time || "21:00")}"></div>
+            <div class="fg"><label>Break Start</label><input id="ebBStart" type="time" value="${esc(b.break_start_time || "13:00")}"></div>
+            <div class="fg"><label>Break End</label><input id="ebBEnd" type="time" value="${esc(b.break_end_time || "14:00")}"></div>
+            <div class="fg"><label>Daily Token Limit</label><input id="ebCap" type="number" min="1" value="${esc(b.daily_token_limit || 100)}"></div>
+            <div class="fg"><label>Available Days</label><input id="ebDays" value="${esc(b.available_days || "Mon,Tue,Wed,Thu,Fri,Sat")}"></div>
+            <div class="fg"><label>Departments (comma-separated)</label><input id="ebDepts" value="${esc(splitCsv(b.departments))}"></div>
+            <div class="fg"><label>Specialties (comma-separated)</label><input id="ebSpecs" value="${esc(splitCsv(b.specialties))}"></div>
+            <div class="fg"><label>Facilities (comma-separated)</label><input id="ebFacs" value="${esc(splitCsv(b.facilities))}"></div>
+            <div class="fg"><label>OPD Rooms (comma-separated)</label><input id="ebRooms" value="${esc(splitCsv(b.opd_rooms))}"></div>
+          </div>
+          <div class="fg" style="margin-top:10px;"><label>Branch Description</label><textarea id="ebDesc" rows="2">${esc(b.description || "")}</textarea></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:12px;">
+            <label style="font-size:13px;font-weight:700;"><input type="checkbox" id="ebActive" ${b.is_active !== false ? "checked" : ""}> Branch Active &amp; Visible to Patients</label>
+            <button type="submit" class="btn btn-primary btn-sm">💾 Save Branch Profile</button>
+          </div>
+        </form>
+
+        <hr style="border:none;border-top:1px solid #e2e8f0;margin:18px 0;">
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;">
+          <div class="item-card" style="background:#f8fafc;">
+            <strong>🏷️ Branch Logo</strong>
+            <div style="display:flex;align-items:center;gap:12px;margin:8px 0;">
+              ${b.logo_url ? `<img src="${esc(b.logo_url)}" alt="Branch Logo" style="width:56px;height:56px;border-radius:12px;object-fit:cover;border:1px solid #cbd5e1;">` : `<div style="width:56px;height:56px;border-radius:12px;background:#e2e8f0;display:flex;align-items:center;justify-content:center;font-size:22px;">🏥</div>`}
+              <input type="file" id="ebLogoInput" accept=".jpg,.jpeg,.png,.webp" style="font-size:12px;max-width:190px;">
+            </div>
+            <button type="button" class="btn btn-soft btn-sm" onclick="uploadBranchMedia(${b.id}, true)">Upload Branch Logo</button>
+          </div>
+
+          <div class="item-card" style="background:#f8fafc;">
+            <strong>📸 Branch Photographs (Multi-Upload)</strong>
+            <div class="fg" style="margin:8px 0;">
+              <input type="file" id="ebPhotosInput" accept=".jpg,.jpeg,.png,.webp" multiple style="font-size:12px;">
+            </div>
+            <div class="fg" style="margin-bottom:8px;">
+              <input type="text" id="ebPhotoCaption" placeholder="Optional caption (e.g. Reception, ICU)">
+            </div>
+            <button type="button" class="btn btn-soft btn-sm" onclick="uploadBranchMedia(${b.id}, false)">+ Upload Selected Photo(s)</button>
+          </div>
+        </div>
+
+        <h4 style="margin:16px 0 8px;">Branch Photo Gallery (${(b.photos || []).filter(p => !p.is_logo).length})</h4>
+        <div class="cards-grid" style="grid-template-columns:repeat(auto-fill,minmax(160px,1fr));">
+          ${(b.photos || []).map(p => `
+            <div class="item-card" style="padding:8px;">
+              <img src="${esc(p.photo_url)}" alt="${esc(p.caption || "Branch Photo")}" style="width:100%;height:110px;object-fit:cover;border-radius:8px;border:1px solid #e2e8f0;">
+              <div style="font-size:11px;font-weight:700;margin-top:4px;">${p.is_logo ? "🏷️ Logo" : (p.is_cover ? "⭐ Cover Photo" : "📷 Gallery")}</div>
+              <div style="font-size:11px;color:#64748b;">${esc(p.caption || "")}</div>
+              <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
+                ${(!p.is_cover && !p.is_logo) ? `<button type="button" class="btn btn-soft btn-sm" style="padding:4px 8px;font-size:11px;" onclick="setBranchCoverPhoto(${b.id}, ${p.id})">Set Cover</button>` : ""}
+                <button type="button" class="btn btn-danger btn-sm" style="padding:4px 8px;font-size:11px;" onclick="deleteBranchPhoto(${b.id}, ${p.id})">Delete</button>
+              </div>
+            </div>`).join("") || `<div style="font-size:12.5px;color:#64748b;">No branch photographs uploaded yet.</div>`}
+        </div>
+      </div>
+    </div>`;
+}
+
+function closeBranchEditorModal() {
+  const host = document.getElementById("branchEditorHost");
+  if (host) host.innerHTML = "";
+}
+
+async function saveBranchFullProfile(e, branchId) {
+  e.preventDefault();
+  const splitCsv = (id) => (document.getElementById(id)?.value || "").split(",").map(s => s.trim()).filter(Boolean);
+  const feeRaw = document.getElementById("ebFee").value.trim();
+  const latRaw = document.getElementById("ebLat").value.trim();
+  const lngRaw = document.getElementById("ebLng").value.trim();
+  await hFetch(`/hospital/branches/${branchId}`, {
     method: "PUT",
     body: JSON.stringify({
-      branch_name: nextName.trim() || curName,
-      phone: nextPhone.trim(),
-      address: nextAddr.trim()
+      branch_name: document.getElementById("ebName").value.trim(),
+      city: document.getElementById("ebCity").value.trim(),
+      address: document.getElementById("ebAddr").value.trim(),
+      phone: document.getElementById("ebPhone").value.trim(),
+      ambulance_phone: document.getElementById("ebAmb").value.trim(),
+      token_fee: feeRaw ? parseFloat(feeRaw) : null,
+      latitude: latRaw ? parseFloat(latRaw) : null,
+      longitude: lngRaw ? parseFloat(lngRaw) : null,
+      opening_time: document.getElementById("ebOpen").value || null,
+      closing_time: document.getElementById("ebClose").value || null,
+      break_start_time: document.getElementById("ebBStart").value || null,
+      break_end_time: document.getElementById("ebBEnd").value || null,
+      daily_token_limit: parseInt(document.getElementById("ebCap").value || "100", 10),
+      available_days: document.getElementById("ebDays").value.trim(),
+      departments: splitCsv("ebDepts"),
+      specialties: splitCsv("ebSpecs"),
+      facilities: splitCsv("ebFacs"),
+      opd_rooms: splitCsv("ebRooms"),
+      description: document.getElementById("ebDesc").value.trim(),
+      is_active: document.getElementById("ebActive").checked
     })
   });
-  hToast("Branch updated!");
+  hToast("Branch profile updated!");
   await loadCenterSummary();
   await openHMenu("branches");
+  await openBranchEditorModal(branchId);
+}
+
+async function uploadBranchMedia(branchId, isLogo) {
+  const input = document.getElementById(isLogo ? "ebLogoInput" : "ebPhotosInput");
+  const files = input && input.files ? Array.from(input.files) : [];
+  if (!files.length) return hToast(isLogo ? "Select a logo image first." : "Select one or more photos first.", false);
+  const caption = document.getElementById("ebPhotoCaption")?.value?.trim() || "";
+  for (let i = 0; i < files.length; i++) {
+    const fd = new FormData();
+    fd.append("photo", files[i]);
+    fd.append("is_logo", isLogo ? "true" : "false");
+    fd.append("is_cover", (!isLogo && i === 0) ? "true" : "false");
+    if (caption) fd.append("caption", caption);
+    await hFetch(`/hospital/branches/${branchId}/photos`, { method: "POST", body: fd });
+  }
+  hToast(isLogo ? "Branch logo uploaded!" : `${files.length} branch photo(s) uploaded!`);
+  await loadCenterSummary();
+  await openHMenu("branches");
+  await openBranchEditorModal(branchId);
+}
+
+async function setBranchCoverPhoto(branchId, photoId) {
+  await hFetch(`/hospital/branches/${branchId}/photos/${photoId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ is_cover: true })
+  });
+  hToast("Cover photo updated!");
+  await loadCenterSummary();
+  await openHMenu("branches");
+  await openBranchEditorModal(branchId);
+}
+
+async function deleteBranchPhoto(branchId, photoId) {
+  await hFetch(`/hospital/branches/${branchId}/photos/${photoId}`, { method: "DELETE" });
+  hToast("Photo removed.");
+  await loadCenterSummary();
+  await openHMenu("branches");
+  await openBranchEditorModal(branchId);
 }
 
 async function addBranchSubmit(e) {
   e.preventDefault();
+  const splitCsv = (id) => (document.getElementById(id)?.value || "").split(",").map(s => s.trim()).filter(Boolean);
+  const feeRaw = document.getElementById("brFee")?.value?.trim();
+  const latRaw = document.getElementById("brLat")?.value?.trim();
+  const lngRaw = document.getElementById("brLng")?.value?.trim();
   await hFetch("/hospital/branches", {
     method: "POST",
     body: JSON.stringify({
       branch_name: document.getElementById("brName").value.trim(),
       city: document.getElementById("brCity").value.trim(),
       phone: document.getElementById("brPhone").value.trim(),
-      address: document.getElementById("brAddr").value.trim()
+      ambulance_phone: document.getElementById("brAmbPhone")?.value?.trim() || null,
+      address: document.getElementById("brAddr").value.trim(),
+      token_fee: feeRaw ? parseFloat(feeRaw) : null,
+      latitude: latRaw ? parseFloat(latRaw) : null,
+      longitude: lngRaw ? parseFloat(lngRaw) : null,
+      opening_time: document.getElementById("brOpen")?.value || "09:00",
+      closing_time: document.getElementById("brClose")?.value || "21:00",
+      departments: splitCsv("brDepts"),
+      specialties: splitCsv("brSpecs"),
+      facilities: splitCsv("brFacs"),
+      opd_rooms: splitCsv("brRooms"),
+      description: document.getElementById("brDesc")?.value?.trim() || null
     })
   });
-  hToast("Branch added!");
+  hToast("Independent branch created!");
   await loadCenterSummary();
   await openHMenu("branches");
 }
@@ -1340,8 +1538,9 @@ async function delStaff(id) {
 
 function renderSettingsListView(mode) {
   const s = centerData.settings || {};
+  const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
   document.getElementById("hWsBody").innerHTML = `
-    <div class="ws-head"><h2>${mode==="rooms"?"🚪 OPD Rooms &amp; Departments":mode==="photos"?"🖼️ Hospital Photos &amp; Facilities":"🎫 Token &amp; Queue Settings"}</h2></div>
+    <div class="ws-head"><h2>${mode==="rooms"?"🚪 OPD Rooms &amp; Departments":mode==="photos"?"🖼️ Hospital &amp; Branch Photos":"🎫 Token &amp; Queue Settings"}</h2>${mode==="photos" ? `<button type="button" class="btn btn-primary btn-sm" onclick="openHMenu('branches')">Manage Branch Logos &amp; Galleries →</button>` : ""}</div>
     <form onsubmit="saveHospSettingsForm(event)" class="item-card">
       <div class="form-grid">
         <div class="fg"><label>OPD Rooms (comma-separated)</label><input id="hsRooms" value="${esc((s.opd_rooms||[]).join(', '))}"></div>
@@ -1355,7 +1554,7 @@ function renderSettingsListView(mode) {
       </div>
       <button type="submit" class="btn btn-primary btn-sm" style="width:fit-content;">💾 Save Operational Settings</button>
     </form>
-    ${mode==="photos" ? `<div class="item-card" style="margin-top:14px;"><strong>Update Hospital Cover Photo</strong><div style="margin-top:8px;"><input type="file" id="hCoverPhotoInput" accept=".jpg,.jpeg,.png"><button class="btn btn-soft btn-sm" onclick="uploadHospCoverPhoto()">Upload Photo</button></div></div>` : ""}`;
+    ${mode==="photos" ? `<div class="item-card" style="margin-top:14px;"><strong>${activeBid ? "Upload Photo to Selected Branch" : "Update Hospital Cover Photo"}</strong><div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><input type="file" id="hCoverPhotoInput" accept=".jpg,.jpeg,.png,.webp"><button type="button" class="btn btn-soft btn-sm" onclick="uploadHospCoverPhoto(${activeBid ? activeBid : 'null'})">Upload Photo</button></div></div>` : ""}`;
 }
 
 async function saveHospSettingsForm(e) {
@@ -1375,56 +1574,95 @@ async function saveHospSettingsForm(e) {
   await loadCenterSummary();
 }
 
-async function uploadHospCoverPhoto() {
+async function uploadHospCoverPhoto(branchId = null) {
   const f = document.getElementById("hCoverPhotoInput").files[0];
   if (!f) return;
   const fd = new FormData();
   fd.append("photo", f);
-  await hFetch(`/hospitals/${centerData.hospital.id}/photo`, { method: "POST", body: fd });
-  hToast("Hospital cover photo updated!");
+  if (branchId) {
+    fd.append("is_cover", "true");
+    await hFetch(`/hospital/branches/${branchId}/photos`, { method: "POST", body: fd });
+    hToast("Branch cover photo updated!");
+  } else {
+    await hFetch(`/hospitals/${centerData.hospital.id}/photo`, { method: "POST", body: fd });
+    hToast("Hospital cover photo updated!");
+  }
   await loadCenterSummary();
 }
 
 async function renderHospPatients() {
-  const d = await hFetch("/hospital/tokens");
+  const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+  const qs = activeBid ? `?branch_id=${encodeURIComponent(activeBid)}` : "";
+  const d = await hFetch(`/hospital/tokens${qs}`);
   const arr = Array.isArray(d) ? d : (d.tokens || []);
   const uniq = [];
   const seen = new Set();
   for (const t of arr) { if (!seen.has(t.patient_name)) { seen.add(t.patient_name); uniq.push(t); } }
   document.getElementById("hWsBody").innerHTML = `
     <div class="ws-head"><h2>🧑‍🤝‍🧑 Patient Directory (${uniq.length})</h2><a href="patients.html" class="btn btn-primary btn-sm">Open Patient Desk →</a></div>
-    <div class="cards-grid">${uniq.slice(0,24).map(t=>`<div class="item-card"><b>${esc(t.patient_name)}</b><div style="font-size:12px;color:var(--muted);">Phone: ${esc(t.patient_phone||"—")} • Last Visit: ${esc(t.appointment_date)}</div></div>`).join("") || `<div class="item-card">No patients recorded yet.</div>`}</div>`;
+    <div class="cards-grid">${uniq.slice(0,24).map(t=>`<div class="item-card"><b>${esc(t.patient_name)}</b><div style="font-size:12px;color:var(--muted);">Phone: ${esc(t.patient_phone||"—")} • Last Visit: ${esc(t.appointment_date)}${t.branch_name ? " • " + esc(t.branch_name) : ""}</div></div>`).join("") || `<div class="item-card">No patients recorded yet.</div>`}</div>`;
 }
 
 async function renderInquiries() {
-  const d = await hFetch(`/hospitals/${centerData.hospital.id}/messages`);
+  const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+  const qs = activeBid ? `?branch_id=${encodeURIComponent(activeBid)}` : "";
+  const d = await hFetch(`/hospitals/${centerData.hospital.id}/messages${qs}`);
   const list = d.messages || [];
   document.getElementById("hWsBody").innerHTML = `
     <div class="ws-head"><h2>💬 Patient Inquiries &amp; Admin Desk Communication</h2></div>
-    <div class="cards-grid">${list.map(m=>`<div class="item-card"><span class="pill p-blue">${esc(m.sender_role)}</span><b>${esc(m.subject||m.sender_name)}</b><div style="font-size:13px;">${esc(m.message)}</div></div>`).join("") || `<div class="item-card">No messages or inquiries yet.</div>`}</div>`;
+    <div class="cards-grid">${list.map(m=>`<div class="item-card"><span class="pill p-blue">${esc(m.sender_role)}${m.branch_name ? " • " + esc(m.branch_name) : ""}</span><b>${esc(m.subject||m.sender_name)}</b><div style="font-size:13px;">${esc(m.message)}</div></div>`).join("") || `<div class="item-card">No messages or inquiries yet.</div>`}</div>`;
 }
 
 async function renderHospTokens() {
-  const d = await hFetch("/hospital/tokens");
+  const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+  const qs = activeBid ? `?branch_id=${encodeURIComponent(activeBid)}` : "";
+  const d = await hFetch(`/hospital/tokens${qs}`);
   const arr = Array.isArray(d) ? d : (d.tokens || []);
   document.getElementById("hWsBody").innerHTML = `
     <div class="ws-head"><h2>🎟️ Token History (${arr.length})</h2><a href="token-queue.html" class="btn btn-primary btn-sm">Open Live Queue →</a></div>
-    <div class="cards-grid">${arr.slice(0,30).map(t=>`<div class="item-card"><b>Token #${t.token_number} — ${esc(t.patient_name)}</b><div style="font-size:12px;color:var(--muted);">Dr. ${esc(t.doctor)} • ${esc(t.appointment_date)} • ${esc(t.status)}</div></div>`).join("") || `<div class="item-card">No tokens found.</div>`}</div>`;
+    <div class="cards-grid">${arr.slice(0,30).map(t=>`<div class="item-card"><b>Token #${t.token_number} — ${esc(t.patient_name)}</b><div style="font-size:12px;color:var(--muted);">Dr. ${esc(t.doctor)} • ${esc(t.appointment_date)} • ${esc(t.status)}${t.branch_name ? " • " + esc(t.branch_name) : ""}</div></div>`).join("") || `<div class="item-card">No tokens found.</div>`}</div>`;
 }
 
 async function renderCollectionSummary() {
-  const d = await hFetch(`/hospitals/${centerData.hospital.id}/collection-summary`);
+  const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+  const qs = activeBid ? `?branch_id=${encodeURIComponent(activeBid)}` : "";
+  const isOwner = typeof isHospitalOwner === "function" ? isHospitalOwner() : (!centerData?.actor?.is_staff);
+  const [d, orgRep] = await Promise.all([
+    hFetch(`/hospitals/${centerData.hospital.id}/collection-summary${qs}`),
+    isOwner ? hFetch("/hospital/organization/reports").catch(() => null) : Promise.resolve(null)
+  ]);
+  const branchRows = orgRep && Array.isArray(orgRep.branches_breakdown) ? orgRep.branches_breakdown : [];
   document.getElementById("hWsBody").innerHTML = `
     <div class="ws-head"><h2>📊 OPD Collection Reports</h2></div>
     <div class="cards-grid">
       <div class="item-card"><span>Today Collection</span><strong style="font-size:22px;color:var(--success);">${inr(d.today_total||0)}</strong></div>
       <div class="item-card"><span>This Month Collection</span><strong style="font-size:22px;color:var(--primary);">${inr(d.month_total||0)}</strong></div>
       <div class="item-card"><span>All-Time Completed OPD</span><strong style="font-size:22px;">${inr(d.all_time_total||0)}</strong></div>
-    </div>`;
+    </div>
+    ${isOwner && orgRep ? `
+    <h3 style="margin-top:18px;">🏢 Consolidated Organization Report (${esc(orgRep.totals?.branches_count ?? branchRows.length)} Branches)</h3>
+    <div class="cards-grid" style="margin-bottom:12px;">
+      <div class="item-card"><span>Total Org Tokens</span><strong>${esc(orgRep.totals?.total_tokens || 0)}</strong></div>
+      <div class="item-card"><span>Unique Doctor Profiles / Assignments</span><strong>${esc(orgRep.totals?.unique_doctor_profiles || 0)} / ${esc(orgRep.totals?.total_branch_doctor_assignments || 0)}</strong></div>
+      <div class="item-card"><span>Completed Tokens</span><strong>${esc(orgRep.totals?.completed_tokens || 0)}</strong></div>
+      <div class="item-card"><span>Net Hospital Revenue</span><strong style="color:var(--success);">${inr(orgRep.totals?.net_revenue || 0)}</strong></div>
+    </div>
+    <div class="cards-grid">${branchRows.map(br => `
+      <div class="item-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <b>${esc(br.branch_name)}</b>
+          ${br.is_primary ? `<span class="pill p-green">Primary</span>` : `<span class="pill p-blue">${esc(br.city || "Branch")}</span>`}
+        </div>
+        <div style="font-size:12px;color:var(--muted);">Doctors: ${esc(br.doctors_count || 0)} • Staff: ${esc(br.staff_count || 0)} • Active Offers: ${esc(br.active_offers_count || 0)}</div>
+        <div style="font-size:12.5px;">Tokens: <b>${esc(br.total_tokens || 0)}</b> (Completed: ${esc(br.completed_tokens || 0)}, Today: ${esc(br.todays_tokens || 0)})</div>
+        <div style="font-size:12.5px;">Net Revenue: <b style="color:var(--success);">${inr(br.net_revenue || 0)}</b></div>
+      </div>`).join("")}</div>` : ""}`;
 }
 
 async function renderAnnouncements() {
-  const d = await hFetch("/hospital/announcements");
+  const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+  const qs = activeBid ? `?branch_id=${encodeURIComponent(activeBid)}` : "";
+  const d = await hFetch(`/hospital/announcements${qs}`);
   document.getElementById("hWsBody").innerHTML = `
     <div class="ws-head"><h2>📢 Hospital Announcements</h2></div>
     <form onsubmit="addAnnSubmit(event)" class="item-card" style="margin-bottom:14px;">
@@ -1440,12 +1678,14 @@ async function renderAnnouncements() {
 
 async function addAnnSubmit(e) {
   e.preventDefault();
+  const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
   await hFetch("/hospital/announcements", {
     method: "POST",
     body: JSON.stringify({
       title: document.getElementById("anTitle").value.trim(),
       message: document.getElementById("anMsg").value.trim(),
-      audience: document.getElementById("anAud").value
+      audience: document.getElementById("anAud").value,
+      branch_id: activeBid ? Number(activeBid) : null
     })
   });
   hToast("Announcement published!");
@@ -1453,7 +1693,9 @@ async function addAnnSubmit(e) {
 }
 
 async function renderGrowthOffers() {
-  const ov = await hFetch("/hospital/offers/overview");
+  const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+  const qs = activeBid ? `?branch_id=${encodeURIComponent(activeBid)}` : "";
+  const ov = await hFetch(`/hospital/offers/overview${qs}`);
   const f = ov.financials || {};
   document.getElementById("hWsBody").innerHTML = `
     <div class="ws-head"><h2>🎁 Offers, Joint Campaigns &amp; Analytics</h2><a href="offers.html" class="btn btn-primary btn-sm">Open Offers Console →</a></div>
@@ -1472,10 +1714,13 @@ function renderAdsView() {
 }
 
 async function renderFinanceView(tab) {
+  const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+  const qs = activeBid ? `?branch_id=${encodeURIComponent(activeBid)}` : "";
+  const txQs = `?status=${tab==="refunds"?"refunded":"all"}${activeBid ? `&branch_id=${encodeURIComponent(activeBid)}` : ""}`;
   const [fin, setts, txs] = await Promise.all([
-    hFetch("/hospital/finance/overview"),
+    hFetch(`/hospital/finance/overview${qs}`),
     hFetch("/hospital/finance/settlements"),
-    hFetch(`/hospital/finance/transactions?status=${tab==="refunds"?"refunded":"all"}`)
+    hFetch(`/hospital/finance/transactions${txQs}`)
   ]);
   const s = fin.summary || {};
   const h = centerData.hospital || {};

@@ -25,6 +25,7 @@ from models import (
     OfferNotification,
     Token,
     Hospital,
+    HospitalBranch,
     Doctor,
     Patient,
 )
@@ -303,6 +304,7 @@ def validate_offer_eligibility(
     doctor_id: Optional[int],
     original_consultation: Decimal,
     now_ist: Optional[datetime] = None,
+    branch_id: Optional[int] = None,
 ) -> Tuple[bool, str]:
     """Validates all business, security, budget, time, and anti-abuse rules for an Offer."""
     now = now_ist or ist_now_dt()
@@ -345,6 +347,18 @@ def validate_offer_eligibility(
             return False, f"Coupon {offer.code} is valid only at its designated partner hospital."
     elif offer.target_hospital_id is not None and hospital_id is None:
         return False, f"Coupon {offer.code} requires selecting its participating hospital."
+
+    target_bid = getattr(offer, "target_branch_id", None)
+    if target_bid is not None:
+        eff_branch_id = branch_id
+        if eff_branch_id is None and doctor_id is not None:
+            doc_obj = db.query(Doctor.branch_id).filter(Doctor.id == int(doctor_id)).first()
+            if doc_obj:
+                eff_branch_id = doc_obj[0]
+        if eff_branch_id is None:
+            return False, f"Coupon {offer.code} requires selecting its participating branch."
+        if int(target_bid) != int(eff_branch_id):
+            return False, f"Coupon {offer.code} is valid only at its designated hospital branch."
 
     if offer.target_doctor_id is not None and doctor_id is not None:
         if int(offer.target_doctor_id) != int(doctor_id):
@@ -428,6 +442,7 @@ def reserve_offer_redemption(
     commission_percentage: Decimal,
     cashfree_order_id: str,
     idempotency_key: Optional[str] = None,
+    branch_id: Optional[int] = None,
 ) -> Tuple[Optional[OfferRedemption], Dict[str, Any]]:
     """
     Transaction-safe coupon reservation with PostgreSQL row locking (FOR UPDATE).
@@ -494,6 +509,12 @@ def reserve_offer_redemption(
                 .first()
             )
 
+    resolved_branch_id = branch_id
+    if resolved_branch_id is None and doctor_id is not None:
+        doc_row = db.query(Doctor.branch_id).filter(Doctor.id == int(doctor_id)).first()
+        if doc_row:
+            resolved_branch_id = doc_row[0]
+
     ok, reason = validate_offer_eligibility(
         db=db,
         offer=offer,
@@ -501,6 +522,7 @@ def reserve_offer_redemption(
         hospital_id=hospital_id,
         doctor_id=doctor_id,
         original_consultation=original_consultation,
+        branch_id=resolved_branch_id,
     )
     if not ok:
         raise ValueError(reason)
@@ -520,6 +542,7 @@ def reserve_offer_redemption(
         coupon_code=offer.code,
         patient_id=patient_id,
         hospital_id=hospital_id,
+        branch_id=resolved_branch_id,
         doctor_id=doctor_id,
         cashfree_order_id=cashfree_order_id,
         idempotency_key=idempotency_key or f"ord_{cashfree_order_id}_{offer.code}",
@@ -560,11 +583,12 @@ def reserve_offer_redemption(
             funding_source=fin["funding_model"] if fin["funding_model"] in ("platform", "hospital", "bank") else "platform",
             debit_amount=fin["total_discount"],
             credit_amount=ZERO,
-            offer_id=offer.id,
-            campaign_id=offer.campaign_id,
-            redemption_id=red.id,
-            hospital_id=hospital_id,
-            patient_id=patient_id,
+                offer_id=offer.id,
+                campaign_id=offer.campaign_id,
+                redemption_id=red.id,
+                hospital_id=hospital_id,
+                branch_id=resolved_branch_id,
+                patient_id=patient_id,
             cashfree_order_id=cashfree_order_id,
             description=f"Reserved coupon {offer.code} (₹{fin['total_discount']}) for order {cashfree_order_id}",
             created_by=f"patient:{patient_id}",
@@ -875,7 +899,13 @@ def refund_offer_redemption(
     return red
 
 
-def offer_to_dict(offer: Offer, campaign: Optional[OfferCampaign] = None, hospital_name: Optional[str] = None, doctor_name: Optional[str] = None) -> Dict[str, Any]:
+def offer_to_dict(
+    offer: Offer,
+    campaign: Optional[OfferCampaign] = None,
+    hospital_name: Optional[str] = None,
+    doctor_name: Optional[str] = None,
+    branch_name: Optional[str] = None,
+) -> Dict[str, Any]:
     return {
         "id": offer.id,
         "campaign_id": offer.campaign_id,
@@ -894,6 +924,8 @@ def offer_to_dict(offer: Offer, campaign: Optional[OfferCampaign] = None, hospit
         "bank_share_pct": float(offer.bank_share_pct or 0),
         "target_hospital_id": offer.target_hospital_id,
         "target_hospital_name": hospital_name,
+        "target_branch_id": getattr(offer, "target_branch_id", None),
+        "target_branch_name": branch_name,
         "target_doctor_id": offer.target_doctor_id,
         "target_doctor_name": doctor_name,
         "new_patient_only": bool(offer.new_patient_only),

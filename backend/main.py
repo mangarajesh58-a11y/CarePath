@@ -149,7 +149,9 @@ from models import (
     NotificationPreference,
     PatientNotification,
     HospitalBranch,
+    HospitalBranchPhoto,
     HospitalOrganization,
+    OrganizationDoctorProfile,
     HospitalStaff,
     HospitalSetting,
     HospitalAnnouncement,
@@ -4547,6 +4549,7 @@ class HospitalLogin(BaseModel):
 class HospitalClosureRequest(BaseModel):
     closure_date: str
     reason: Optional[str] = "Scheduled Hospital Holiday / Maintenance"
+    branch_id: Optional[int] = None
 
 class DoctorLeaveRequest(BaseModel):
     leave_date: str
@@ -4607,6 +4610,8 @@ class DoctorCreate(BaseModel):
     token_fee: Optional[int] = 50
     is_available: bool = True
     branch_id: Optional[int] = None
+    branch_ids: Optional[List[int]] = None
+    doctor_profile_id: Optional[int] = None
 
 class HospitalDoctorCreate(BaseModel):
     name: str
@@ -4623,6 +4628,55 @@ class HospitalDoctorCreate(BaseModel):
     is_available: bool = True
     image_url: Optional[str] = None
     branch_id: Optional[int] = None
+    branch_ids: Optional[List[int]] = None
+    doctor_profile_id: Optional[int] = None
+
+class DoctorBranchAssignmentEntry(BaseModel):
+    branch_id: int
+    room_number: Optional[str] = None
+    token_fee: Optional[int] = None
+    daily_token_limit: Optional[int] = 50
+    available_days: Optional[str] = None
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    is_available: bool = True
+
+class OrganizationDoctorProfileCreate(BaseModel):
+    name: str
+    department: str
+    specialization: Optional[str] = None
+    experience: Optional[str] = None
+    qualification: Optional[str] = None
+    bio: Optional[str] = None
+    default_token_fee: Optional[int] = 50
+    branch_assignments: Optional[List[DoctorBranchAssignmentEntry]] = None
+    branch_ids: Optional[List[int]] = None
+    room_number: Optional[str] = None
+    available_days: Optional[str] = None
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    is_available: bool = True
+
+class OrganizationDoctorProfileUpdate(BaseModel):
+    name: Optional[str] = None
+    department: Optional[str] = None
+    specialization: Optional[str] = None
+    experience: Optional[str] = None
+    qualification: Optional[str] = None
+    bio: Optional[str] = None
+    default_token_fee: Optional[int] = None
+    is_active: Optional[bool] = None
+
+class AssignDoctorBranchesRequest(BaseModel):
+    branch_assignments: Optional[List[DoctorBranchAssignmentEntry]] = None
+    branch_ids: Optional[List[int]] = None
+    room_number: Optional[str] = None
+    token_fee: Optional[Union[int, float]] = None
+    daily_token_limit: Optional[int] = 50
+    available_days: Optional[str] = None
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    is_available: bool = True
 
 class DoctorUpdateRequest(BaseModel):
     name: Optional[str] = None
@@ -4949,33 +5003,167 @@ def resolve_hospital_coordinates(hospital):
             return c_lat, c_lng
     return (str(lat).strip() if lat else None), (str(lng).strip() if lng else None)
 
-def _branch_to_dict(branch) -> dict:
+def _parse_branch_json_list(val) -> list:
+    if not val:
+        return []
+    if isinstance(val, list):
+        return [str(x).strip() for x in val if str(x).strip()]
+    try:
+        arr = json.loads(val)
+        return [str(x).strip() for x in arr if str(x).strip()] if isinstance(arr, list) else []
+    except Exception:
+        return [x.strip() for x in str(val).split(",") if x.strip()]
+
+
+def resolve_branch_coordinates(branch, hospital=None):
+    if branch:
+        lat = getattr(branch, "latitude", None)
+        lng = getattr(branch, "longitude", None)
+        if lat and lng and str(lat).strip() and str(lng).strip() and str(lat).strip().upper() != "NULL":
+            return str(lat).strip(), str(lng).strip()
+        city_str = str(getattr(branch, "city", "") or getattr(branch, "address", "") or "").lower()
+        for c_name, (c_lat, c_lng) in DEFAULT_CITY_COORDINATES.items():
+            if c_name in city_str:
+                return c_lat, c_lng
+    if hospital:
+        return resolve_hospital_coordinates(hospital)
+    return None, None
+
+
+def _get_or_create_org_doctor_profile(
+    db: Session,
+    hospital: Hospital,
+    org: HospitalOrganization,
+    name: str,
+    department: str,
+    specialization: Optional[str] = None,
+    experience: Optional[str] = None,
+    image_url: Optional[str] = None,
+    default_token_fee: Optional[int] = None,
+    profile_id: Optional[int] = None,
+) -> OrganizationDoctorProfile:
+    if profile_id is not None:
+        prof = db.query(OrganizationDoctorProfile).filter(
+            OrganizationDoctorProfile.id == int(profile_id),
+            OrganizationDoctorProfile.hospital_id == hospital.id,
+        ).first()
+        if not prof:
+            raise HTTPException(status_code=404, detail="Organization doctor profile not found.")
+        return prof
+
+    prof = db.query(OrganizationDoctorProfile).filter(
+        OrganizationDoctorProfile.hospital_id == hospital.id,
+        func.lower(OrganizationDoctorProfile.name) == func.lower(name.strip()),
+        func.lower(OrganizationDoctorProfile.department) == func.lower(department.strip()),
+    ).first()
+    if prof:
+        if specialization and not prof.specialization:
+            prof.specialization = specialization
+        if experience and not prof.experience:
+            prof.experience = experience
+        if image_url and not prof.image_url:
+            prof.image_url = image_url
+        return prof
+
+    prof = OrganizationDoctorProfile(
+        organization_id=org.id,
+        hospital_id=hospital.id,
+        name=name.strip(),
+        department=department.strip(),
+        specialization=specialization,
+        experience=experience,
+        image_url=image_url,
+        default_token_fee=default_token_fee if default_token_fee is not None else int(getattr(hospital, "token_fee", None) or 50),
+        is_active=True,
+    )
+    db.add(prof)
+    db.flush()
+    return prof
+
+
+def _branch_to_dict(branch, photos: Optional[list] = None, hospital=None, doctors_count: Optional[int] = None, active_offers_count: Optional[int] = None) -> dict:
     if not branch:
         return None
-    return {
+    photo_list = []
+    cover_url = getattr(branch, "cover_image_url", None)
+    if photos is not None:
+        gallery_photos = [p for p in photos if (getattr(p, "photo_type", "gallery") or "gallery") != "logo"]
+        gallery_photos.sort(key=lambda p: (0 if getattr(p, "is_cover", False) else 1, int(getattr(p, "sort_order", 0) or 0), int(p.id)))
+        for p in gallery_photos:
+            photo_list.append({
+                "id": p.id,
+                "branch_id": p.branch_id,
+                "photo_type": p.photo_type or "gallery",
+                "is_logo": (getattr(p, "photo_type", "gallery") or "gallery") == "logo",
+                "image_url": p.image_url,
+                "photo_url": p.image_url,
+                "caption": p.caption,
+                "is_cover": bool(p.is_cover),
+                "sort_order": int(p.sort_order or 0),
+                "created_at": p.created_at.isoformat() if getattr(p, "created_at", None) else None,
+            })
+        if gallery_photos:
+            cover_obj = next((p for p in gallery_photos if getattr(p, "is_cover", False)), gallery_photos[0])
+            cover_url = cover_obj.image_url
+    elif cover_url:
+        photo_list = [{
+            "id": None,
+            "branch_id": branch.id,
+            "photo_type": "cover",
+            "is_logo": False,
+            "image_url": cover_url,
+            "photo_url": cover_url,
+            "caption": branch.branch_name,
+            "is_cover": True,
+            "sort_order": 0,
+        }]
+
+    lat, lng = resolve_branch_coordinates(branch, hospital if getattr(branch, "is_primary", False) else None)
+    open_t = branch.opening_time or "09:00"
+    close_t = branch.closing_time or "21:00"
+    brk_s = getattr(branch, "break_start_time", None) or "13:00"
+    brk_e = getattr(branch, "break_end_time", None) or "14:00"
+
+    out = {
         "id": branch.id,
+        "branch_id": branch.id,
         "hospital_id": branch.hospital_id,
         "organization_id": getattr(branch, "organization_id", None),
         "branch_code": getattr(branch, "branch_code", None) or f"BR-{branch.hospital_id}-{branch.id:02d}",
         "branch_name": branch.branch_name,
+        "description": getattr(branch, "description", None),
         "city": branch.city,
         "address": branch.address,
         "phone": branch.phone,
         "email": branch.email,
-        "opening_time": branch.opening_time or "09:00",
-        "closing_time": branch.closing_time or "21:00",
-        "operating_hours_12h": f"{format_time_12h(branch.opening_time or '09:00')} - {format_time_12h(branch.closing_time or '21:00')}",
-        "break_start_time": getattr(branch, "break_start_time", None) or "13:00",
-        "break_end_time": getattr(branch, "break_end_time", None) or "14:00",
+        "logo_url": getattr(branch, "logo_url", None),
+        "cover_image_url": cover_url,
+        "image_url": cover_url,
+        "photos": photo_list,
+        "opening_time": open_t,
+        "closing_time": close_t,
+        "operating_hours_12h": f"{format_time_12h(open_t)} - {format_time_12h(close_t)}",
+        "break_start_time": brk_s,
+        "break_end_time": brk_e,
+        "break_hours_12h": f"{format_time_12h(brk_s)} - {format_time_12h(brk_e)}",
+        "available_days": getattr(branch, "available_days", None) or "Mon-Sat",
         "daily_token_limit": getattr(branch, "daily_token_limit", None) or 100,
+        "token_fee": getattr(branch, "token_fee", None),
         "ambulance_phone": getattr(branch, "ambulance_phone", None),
-        "latitude": branch.latitude,
-        "longitude": branch.longitude,
-        "opd_rooms": json.loads(branch.opd_rooms_json or "[]") if getattr(branch, "opd_rooms_json", None) else [],
-        "facilities": json.loads(branch.facilities_json or "[]") if getattr(branch, "facilities_json", None) else [],
+        "latitude": lat,
+        "longitude": lng,
+        "opd_rooms": _parse_branch_json_list(getattr(branch, "opd_rooms_json", None)),
+        "facilities": _parse_branch_json_list(getattr(branch, "facilities_json", None)),
+        "departments": _parse_branch_json_list(getattr(branch, "departments_json", None)),
+        "specialties": _parse_branch_json_list(getattr(branch, "specialties_json", None)),
         "is_primary": bool(getattr(branch, "is_primary", False)),
         "is_active": bool(getattr(branch, "is_active", True)),
     }
+    if doctors_count is not None:
+        out["doctors_count"] = int(doctors_count)
+    if active_offers_count is not None:
+        out["active_offers_count"] = int(active_offers_count)
+    return out
 
 
 def hospital_to_dict(hospital, include_finance: bool = True):
@@ -5114,8 +5302,8 @@ def doctor_to_dict(doctor, hospital=None, branch=None):
     hosp_name = getattr(hospital, "name", None)
     hosp_city = getattr(branch, "city", None) or getattr(hospital, "city", None)
     hosp_address = getattr(branch, "address", None) or getattr(hospital, "address", None)
-    hosp_lat, hosp_lng = resolve_hospital_coordinates(hospital) if hospital else (None, None)
-    hosp_fee = getattr(hospital, "token_fee", 0)
+    hosp_lat, hosp_lng = resolve_branch_coordinates(branch, hospital) if branch else (resolve_hospital_coordinates(hospital) if hospital else (None, None))
+    hosp_fee = getattr(branch, "token_fee", None) if (branch and getattr(branch, "token_fee", None) is not None) else getattr(hospital, "token_fee", 0)
     doc_fee = getattr(doctor, "token_fee", None)
     effective_fee = doc_fee if doc_fee is not None else hosp_fee
 
@@ -5130,10 +5318,13 @@ def doctor_to_dict(doctor, hospital=None, branch=None):
         "hospital_id": doctor.hospital_id,
         "organization_id": getattr(doctor, "organization_id", None) or (getattr(hospital, "organization_id", None) if hospital else None),
         "branch_id": getattr(doctor, "branch_id", None),
+        "doctor_profile_id": getattr(doctor, "doctor_profile_id", None),
         "branch_name": getattr(branch, "branch_name", None),
         "branch_city": getattr(branch, "city", None) or getattr(hospital, "city", None),
         "branch_address": getattr(branch, "address", None) or getattr(hospital, "address", None),
         "branch_phone": getattr(branch, "phone", None) or getattr(hospital, "phone", None),
+        "branch_cover_image_url": getattr(branch, "cover_image_url", None) if branch else None,
+        "branch_logo_url": getattr(branch, "logo_url", None) if branch else None,
         "name": doctor.name,
         "department": doctor.department,
         "specialization": doctor.specialization,
@@ -7790,8 +7981,51 @@ def get_hospital_photo(filename: str, db: Session = Depends(get_db)):
     return Response(content=svg, media_type="image/svg+xml")
 
 
+@app.get("/branch-photos/{filename}")
+def get_branch_photo(filename: str, db: Session = Depends(get_db)):
+    """Serve branch photographs and logos from durable storage, disk cache, or branch DB record (strict branch isolation)."""
+    safe_name = os.path.basename(filename)
+    fetched = fetch_object(BUCKET_HOSPITAL_MEDIA, f"branch_photos/{safe_name}", db=db)
+    if fetched:
+        raw_bytes, stored_ct, _ = fetched
+        media_type = mimetypes.guess_type(safe_name)[0] or stored_ct or "image/jpeg"
+        return Response(content=raw_bytes, media_type=media_type)
+
+    file_path = os.path.join(HOSPITAL_PHOTO_DIR, safe_name)
+    if os.path.isfile(file_path):
+        media_type = mimetypes.guess_type(file_path)[0] or "image/jpeg"
+        try:
+            with open(file_path, "rb") as rf:
+                disk_bytes = rf.read()
+            if disk_bytes:
+                store_object(BUCKET_HOSPITAL_MEDIA, f"branch_photos/{safe_name}", disk_bytes, media_type, db=db)
+        except Exception:
+            pass
+        return FileResponse(file_path, media_type=media_type)
+
+    ph = db.query(HospitalBranchPhoto).filter(HospitalBranchPhoto.image_url.like(f"%{safe_name}")).first()
+    if ph and ph.photo_base64:
+        try:
+            raw_b = base64.b64decode(ph.photo_base64)
+            media_type = getattr(ph, "content_type", None) or mimetypes.guess_type(safe_name)[0] or "image/jpeg"
+            return Response(content=raw_b, media_type=media_type)
+        except Exception:
+            pass
+
+    br_logo = db.query(HospitalBranch).filter(HospitalBranch.logo_url.like(f"%{safe_name}")).first()
+    if br_logo and getattr(br_logo, "logo_base64", None):
+        try:
+            raw_b = base64.b64decode(br_logo.logo_base64)
+            media_type = mimetypes.guess_type(safe_name)[0] or "image/jpeg"
+            return Response(content=raw_b, media_type=media_type)
+        except Exception:
+            pass
+
+    raise HTTPException(status_code=404, detail="Branch photo not found")
+
+
 # ============================================================
-# PUBLIC HOSPITALS DIRECTORY (CROSS-WORKER POSTGRESQL CACHE)
+# PUBLIC HOSPITALS & INDEPENDENT BRANCH DIRECTORY
 # ============================================================
 _PUBLIC_HOSPITALS_CACHE_TTL = 60.0
 
@@ -7838,22 +8072,135 @@ def get_hospitals(
     ]
     if hospitals:
         hosp_ids = [h.id for h in hospitals]
+        hosp_by_id = {h.id: h for h in hospitals}
         br_rows = db.query(HospitalBranch).filter(
             HospitalBranch.hospital_id.in_(hosp_ids),
             HospitalBranch.is_active == True,
         ).order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).all()
+        br_ids = [b.id for b in br_rows]
+        photos_by_br = {}
+        if br_ids:
+            for ph in (
+                db.query(HospitalBranchPhoto)
+                .options(defer(HospitalBranchPhoto.photo_base64))
+                .filter(HospitalBranchPhoto.branch_id.in_(br_ids))
+                .all()
+            ):
+                photos_by_br.setdefault(ph.branch_id, []).append(ph)
+        doc_counts_by_br = dict(
+            db.query(Doctor.branch_id, func.count(Doctor.id))
+            .filter(Doctor.hospital_id.in_(hosp_ids), Doctor.branch_id != None)
+            .group_by(Doctor.branch_id)
+            .all()
+        )
         br_map = {}
         for b in br_rows:
             br_map.setdefault(b.hospital_id, []).append(b)
         for item in data:
             blist = br_map.get(item["id"], [])
+            h_obj = hosp_by_id.get(item["id"])
             item["branches_count"] = len(blist) if blist else 1
             item["primary_branch_id"] = blist[0].id if blist else None
+            item["branches"] = [
+                _branch_to_dict(
+                    b,
+                    photos=photos_by_br.get(b.id, []),
+                    hospital=h_obj,
+                    doctors_count=doc_counts_by_br.get(b.id, 0),
+                )
+                for b in blist
+            ]
     set_cached_public_hospitals(data, db=db)
     if response:
         response.headers["Cache-Control"] = "public, max-age=60"
         response.headers["X-Cache"] = "MISS"
     return data
+
+
+@app.get("/patient/branches")
+@app.get("/branches")
+def get_public_branches_directory(
+    hospital_id: Optional[int] = None,
+    city: Optional[str] = None,
+    specialty: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    """Returns every active branch of approved & published hospitals independently for Patient discovery."""
+    hq = (
+        db.query(Hospital)
+        .options(defer(Hospital.certificate_base64), defer(Hospital.photo_base64))
+        .filter(
+            Hospital.approval_status == "APPROVED",
+            Hospital.is_published == True,
+            Hospital.is_deleted == False,
+        )
+    )
+    if hospital_id is not None:
+        hq = hq.filter(Hospital.id == int(hospital_id))
+    hospitals = hq.order_by(Hospital.name.asc()).all()
+    if not hospitals:
+        return {"success": True, "branches": []}
+
+    hosp_map = {h.id: h for h in hospitals}
+    hosp_ids = list(hosp_map.keys())
+    branches = (
+        db.query(HospitalBranch)
+        .filter(HospitalBranch.hospital_id.in_(hosp_ids), HospitalBranch.is_active == True)
+        .order_by(HospitalBranch.hospital_id.asc(), HospitalBranch.is_primary.desc(), HospitalBranch.id.asc())
+        .all()
+    )
+    br_ids = [b.id for b in branches]
+    photos_by_br = {}
+    if br_ids:
+        for ph in (
+            db.query(HospitalBranchPhoto)
+            .options(defer(HospitalBranchPhoto.photo_base64))
+            .filter(HospitalBranchPhoto.branch_id.in_(br_ids))
+            .all()
+        ):
+            photos_by_br.setdefault(ph.branch_id, []).append(ph)
+
+    docs = db.query(Doctor.id, Doctor.branch_id, Doctor.department, Doctor.specialization).filter(
+        Doctor.hospital_id.in_(hosp_ids),
+        Doctor.branch_id != None,
+    ).all()
+    doc_cnt_map = {}
+    doc_depts_map = {}
+    for _, bid, dept, spec in docs:
+        doc_cnt_map[bid] = doc_cnt_map.get(bid, 0) + 1
+        if dept:
+            doc_depts_map.setdefault(bid, set()).add(dept.strip())
+        if spec:
+            doc_depts_map.setdefault(bid, set()).add(spec.strip())
+
+    out = []
+    city_l = (city or "").strip().lower()
+    spec_l = (specialty or "").strip().lower()
+    for b in branches:
+        h_obj = hosp_map.get(b.hospital_id)
+        bd = _branch_to_dict(b, photos=photos_by_br.get(b.id, []), hospital=h_obj, doctors_count=doc_cnt_map.get(b.id, 0))
+        combined_depts = sorted(set(bd.get("departments") or []) | doc_depts_map.get(b.id, set()))
+        bd["departments"] = combined_depts
+        if not bd.get("specialties") and combined_depts:
+            bd["specialties"] = combined_depts
+        bd["hospital_name"] = h_obj.name if h_obj else b.branch_name
+        bd["display_name"] = (
+            b.branch_name
+            if (h_obj and b.branch_name and h_obj.name.lower() in b.branch_name.lower())
+            else f"{h_obj.name} — {b.branch_name}" if h_obj else b.branch_name
+        )
+        bd["token_fee"] = bd.get("token_fee") if bd.get("token_fee") is not None else getattr(h_obj, "token_fee", 0)
+        bd["approval_status"] = getattr(h_obj, "approval_status", "APPROVED")
+        bd["is_published"] = bool(getattr(h_obj, "is_published", True))
+        if city_l and city_l not in (bd.get("city") or "").lower() and city_l not in (bd.get("address") or "").lower():
+            continue
+        if spec_l:
+            hay = " ".join((bd.get("specialties") or []) + (bd.get("departments") or []) + (bd.get("facilities") or [])).lower()
+            if spec_l not in hay:
+                continue
+        out.append(bd)
+
+    return {"success": True, "branches": out}
 
 # ============================================================
 # GET HOSPITAL BY ID
@@ -7996,7 +8343,26 @@ def get_hospital(
         HospitalBranch.hospital_id == hospital_id,
         HospitalBranch.is_active == True,
     ).order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).all()
-    result["branches"] = [_branch_to_dict(b) for b in branches]
+    br_ids = [b.id for b in branches]
+    photos_by_br = {}
+    if br_ids:
+        for ph in (
+            db.query(HospitalBranchPhoto)
+            .options(defer(HospitalBranchPhoto.photo_base64))
+            .filter(HospitalBranchPhoto.branch_id.in_(br_ids))
+            .all()
+        ):
+            photos_by_br.setdefault(ph.branch_id, []).append(ph)
+    doc_counts = dict(
+        db.query(Doctor.branch_id, func.count(Doctor.id))
+        .filter(Doctor.hospital_id == hospital_id, Doctor.branch_id != None)
+        .group_by(Doctor.branch_id)
+        .all()
+    )
+    result["branches"] = [
+        _branch_to_dict(b, photos=photos_by_br.get(b.id, []), hospital=hospital, doctors_count=doc_counts.get(b.id, 0))
+        for b in branches
+    ]
     result["branches_count"] = len(branches)
     result["primary_branch_id"] = branches[0].id if branches else None
     set_cached_hospital(hospital_id, result, db=db)
@@ -8041,23 +8407,83 @@ def get_public_hospital_branches(
         HospitalBranch.is_active == True,
     ).order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).all()
 
+    br_ids = [b.id for b in branches]
+    photos_by_br = {}
+    if br_ids:
+        for ph in (
+            db.query(HospitalBranchPhoto)
+            .options(defer(HospitalBranchPhoto.photo_base64))
+            .filter(HospitalBranchPhoto.branch_id.in_(br_ids))
+            .all()
+        ):
+            photos_by_br.setdefault(ph.branch_id, []).append(ph)
     doc_counts = dict(
         db.query(Doctor.branch_id, func.count(Doctor.id))
         .filter(Doctor.hospital_id == hospital_id, Doctor.branch_id != None)
         .group_by(Doctor.branch_id)
         .all()
     )
-    out = []
-    for b in branches:
-        bd = _branch_to_dict(b)
-        bd["doctors_count"] = int(doc_counts.get(b.id, 0))
-        out.append(bd)
+    out = [
+        _branch_to_dict(b, photos=photos_by_br.get(b.id, []), hospital=hospital, doctors_count=doc_counts.get(b.id, 0))
+        for b in branches
+    ]
     return {
         "success": True,
         "hospital_id": hospital.id,
         "hospital_name": hospital.name,
         "organization_id": org.id,
         "branches": out,
+    }
+
+
+@app.get("/hospitals/{hospital_id}/branches/{branch_id}/photos")
+def get_public_branch_photos(
+    hospital_id: int,
+    branch_id: int,
+    db: Session = Depends(get_db),
+):
+    """Returns photographs strictly belonging to the requested branch_id (never leaks other branches' photos)."""
+    hosp = db.query(Hospital).filter(
+        Hospital.id == hospital_id,
+        Hospital.approval_status == "APPROVED",
+        Hospital.is_published == True,
+        or_(Hospital.is_deleted == False, Hospital.is_deleted.is_(None)),
+    ).first()
+    if not hosp:
+        raise HTTPException(status_code=404, detail="Hospital not found or not published.")
+    br = db.query(HospitalBranch).filter(
+        HospitalBranch.id == branch_id,
+        HospitalBranch.hospital_id == hospital_id,
+        HospitalBranch.is_active == True,
+    ).first()
+    if not br:
+        raise HTTPException(status_code=404, detail="Hospital branch not found.")
+    rows = (
+        db.query(HospitalBranchPhoto)
+        .options(defer(HospitalBranchPhoto.photo_base64))
+        .filter(HospitalBranchPhoto.branch_id == br.id)
+        .order_by(HospitalBranchPhoto.is_cover.desc(), HospitalBranchPhoto.sort_order.asc(), HospitalBranchPhoto.id.asc())
+        .all()
+    )
+    return {
+        "success": True,
+        "hospital_id": hosp.id,
+        "branch_id": br.id,
+        "branch_name": br.branch_name,
+        "logo_url": getattr(br, "logo_url", None),
+        "cover_image_url": getattr(br, "cover_image_url", None),
+        "photos": [
+            {
+                "id": p.id,
+                "branch_id": p.branch_id,
+                "photo_type": p.photo_type,
+                "image_url": p.image_url,
+                "caption": p.caption,
+                "is_cover": bool(p.is_cover),
+            }
+            for p in rows
+            if (p.photo_type or "gallery") != "logo"
+        ],
     }
 # ============================================================
 # DELETE DOCTOR
@@ -8517,8 +8943,15 @@ def get_departments(
         )
 
     dq = db.query(Doctor).filter(Doctor.hospital_id == hospital_id)
+    explicit_depts = set()
     if branch_id is not None:
         dq = dq.filter(_branch_filter_clause(db, Doctor, branch_id))
+        br_row = db.query(HospitalBranch).filter(
+            HospitalBranch.id == int(branch_id),
+            HospitalBranch.hospital_id == hospital_id,
+        ).first()
+        if br_row:
+            explicit_depts.update(_parse_branch_json_list(getattr(br_row, "departments_json", None)))
     doctors = dq.all()
 
     departments = sorted(
@@ -8528,6 +8961,7 @@ def get_departments(
                 for doctor in doctors
                 if doctor.department
             }
+            | explicit_depts
         )
     )
 
@@ -8790,98 +9224,529 @@ def add_doctor(
         )
 
     org, primary_branch = ensure_hospital_org_and_primary_branch(db, hospital)
-    scoped_bid = resolve_hospital_branch_scope(db, current_user, getattr(data, "branch_id", None))
-    target_branch_id = scoped_bid if scoped_bid is not None else primary_branch.id
-    target_branch = db.query(HospitalBranch).filter(HospitalBranch.id == target_branch_id).first()
-
     name = data.name.strip()
-
     department = data.department.strip()
 
     if not name:
-
-        raise HTTPException(
-            status_code=400,
-            detail="Doctor name is required",
-        )
-
+        raise HTTPException(status_code=400, detail="Doctor name is required")
     if not department:
+        raise HTTPException(status_code=400, detail="Department is required")
 
-        raise HTTPException(
-            status_code=400,
-            detail="Department is required",
-        )
+    spec_clean = data.specialization.strip() if data.specialization else None
+    exp_clean = data.experience.strip() if data.experience else None
+    fee_val = max(0, int(data.token_fee)) if getattr(data, "token_fee", None) is not None else int(hospital.token_fee or 50)
 
-    # Prevent duplicate doctor records within the same hospital branch and department
-    existing_doc = db.query(Doctor).filter(
-        Doctor.hospital_id == data.hospital_id,
-        Doctor.branch_id == target_branch_id,
-        func.lower(Doctor.name) == func.lower(name),
-        func.lower(Doctor.department) == func.lower(department),
-    ).first()
-    if existing_doc:
-        existing_doc.is_available = bool(getattr(data, "is_available", True))
-        if getattr(data, "specialization", None):
-            existing_doc.specialization = data.specialization.strip()
-        if getattr(data, "experience", None):
-            existing_doc.experience = data.experience.strip()
-        if getattr(data, "room_number", None):
-            existing_doc.room_number = data.room_number.strip()
-        if getattr(data, "token_fee", None) is not None:
-            existing_doc.token_fee = max(0, int(data.token_fee))
-        db.commit()
-        db.refresh(existing_doc)
-        invalidate_doctor_cache()
-        return {
-            "success": True,
-            "message": "Doctor already registered and updated successfully",
-            "doctor": doctor_to_dict(existing_doc, hospital, target_branch),
-        }
-
-    doctor = Doctor(
-
-        hospital_id=
-            data.hospital_id,
-        organization_id=org.id,
-        branch_id=target_branch_id,
-
+    prof = _get_or_create_org_doctor_profile(
+        db=db,
+        hospital=hospital,
+        org=org,
         name=name,
-
         department=department,
-
-        specialization=(
-            data.specialization.strip()
-            if data.specialization
-            else None
-        ),
-
-        experience=(
-            data.experience.strip()
-            if data.experience
-            else None
-        ),
-        room_number=data.room_number.strip() if getattr(data, "room_number", None) else None,
-        token_fee=max(0, int(data.token_fee)) if getattr(data, "token_fee", None) is not None else int(hospital.token_fee or 50),
-        is_available=bool(getattr(data, "is_available", True)),
+        specialization=spec_clean,
+        experience=exp_clean,
+        default_token_fee=fee_val,
+        profile_id=getattr(data, "doctor_profile_id", None),
     )
 
-    db.add(doctor)
+    requested_branch_ids = getattr(data, "branch_ids", None)
+    if requested_branch_ids:
+        target_bids = []
+        for raw_bid in requested_branch_ids:
+            sb = resolve_hospital_branch_scope(db, current_user, int(raw_bid))
+            if sb is not None and sb not in target_bids:
+                target_bids.append(sb)
+    else:
+        scoped_bid = resolve_hospital_branch_scope(db, current_user, getattr(data, "branch_id", None))
+        target_bids = [scoped_bid if scoped_bid is not None else primary_branch.id]
+
+    created_or_updated = []
+    for t_bid in target_bids:
+        target_branch = db.query(HospitalBranch).filter(HospitalBranch.id == t_bid).first()
+        existing_doc = db.query(Doctor).filter(
+            Doctor.hospital_id == data.hospital_id,
+            Doctor.branch_id == t_bid,
+            or_(
+                Doctor.doctor_profile_id == prof.id,
+                and_(
+                    func.lower(Doctor.name) == func.lower(prof.name),
+                    func.lower(Doctor.department) == func.lower(prof.department),
+                ),
+            ),
+        ).first()
+        if existing_doc:
+            existing_doc.doctor_profile_id = prof.id
+            existing_doc.is_available = bool(getattr(data, "is_available", True))
+            if spec_clean:
+                existing_doc.specialization = spec_clean
+            if exp_clean:
+                existing_doc.experience = exp_clean
+            if getattr(data, "room_number", None):
+                existing_doc.room_number = data.room_number.strip()
+            if getattr(data, "token_fee", None) is not None:
+                existing_doc.token_fee = fee_val
+            if prof.image_url and not existing_doc.image_url:
+                existing_doc.image_url = prof.image_url
+            db.flush()
+            created_or_updated.append(doctor_to_dict(existing_doc, hospital, target_branch))
+        else:
+            doc = Doctor(
+                hospital_id=data.hospital_id,
+                organization_id=org.id,
+                branch_id=t_bid,
+                doctor_profile_id=prof.id,
+                name=prof.name,
+                department=prof.department,
+                specialization=spec_clean or prof.specialization,
+                experience=exp_clean or prof.experience,
+                image_url=prof.image_url,
+                room_number=data.room_number.strip() if getattr(data, "room_number", None) else None,
+                token_fee=fee_val,
+                is_available=bool(getattr(data, "is_available", True)),
+            )
+            db.add(doc)
+            db.flush()
+            created_or_updated.append(doctor_to_dict(doc, hospital, target_branch))
 
     db.commit()
-
-    db.refresh(doctor)
-    invalidate_doctor_cache()
+    invalidate_doctor_cache(db=db)
+    invalidate_hospital_cache(hospital.id, db=db)
 
     return {
-
         "success": True,
-
-        "message":
-            "Doctor added successfully",
-
-        "doctor":
-            doctor_to_dict(doctor, hospital, target_branch),
+        "message": "Doctor added successfully",
+        "doctor_profile_id": prof.id,
+        "doctor": created_or_updated[0],
+        "doctors": created_or_updated,
     }
+
+
+# ============================================================
+# ORGANIZATION DOCTOR PROFILES & MULTI-BRANCH ASSIGNMENTS
+# ============================================================
+
+def _serialize_org_doctor_profiles(db: Session, hospital: Hospital, scoped_branch_id: Optional[int] = None) -> list:
+    profiles = (
+        db.query(OrganizationDoctorProfile)
+        .options(defer(OrganizationDoctorProfile.photo_base64))
+        .filter(
+            OrganizationDoctorProfile.hospital_id == hospital.id,
+            OrganizationDoctorProfile.is_active == True,
+        )
+        .order_by(OrganizationDoctorProfile.name.asc(), OrganizationDoctorProfile.id.asc())
+        .all()
+    )
+    if not profiles:
+        return []
+    prof_ids = [p.id for p in profiles]
+    aq = db.query(Doctor).options(defer(Doctor.photo_base64)).filter(
+        Doctor.hospital_id == hospital.id,
+        Doctor.doctor_profile_id.in_(prof_ids),
+    )
+    if scoped_branch_id is not None:
+        aq = aq.filter(Doctor.branch_id == scoped_branch_id)
+    assignments = aq.all()
+    br_ids = {a.branch_id for a in assignments if a.branch_id}
+    br_map = {
+        b.id: b
+        for b in db.query(HospitalBranch).filter(HospitalBranch.id.in_(br_ids)).all()
+    } if br_ids else {}
+
+    assign_by_prof = {}
+    for a in assignments:
+        assign_by_prof.setdefault(a.doctor_profile_id, []).append(a)
+
+    out = []
+    for p in profiles:
+        plist = assign_by_prof.get(p.id, [])
+        if scoped_branch_id is not None and not plist:
+            continue
+        out.append({
+            "id": p.id,
+            "organization_id": p.organization_id,
+            "hospital_id": p.hospital_id,
+            "name": p.name,
+            "department": p.department,
+            "specialization": p.specialization,
+            "experience": p.experience,
+            "qualification": p.qualification,
+            "bio": p.bio,
+            "image_url": p.image_url,
+            "default_token_fee": p.default_token_fee,
+            "assigned_branch_ids": [a.branch_id for a in plist if a.branch_id],
+            "assignments": [
+                {
+                    "doctor_id": a.id,
+                    "branch_id": a.branch_id,
+                    "branch_name": br_map[a.branch_id].branch_name if a.branch_id in br_map else None,
+                    "branch_city": br_map[a.branch_id].city if a.branch_id in br_map else None,
+                    "room_number": a.room_number,
+                    "token_fee": a.token_fee,
+                    "daily_token_limit": a.daily_token_limit,
+                    "available_days": a.available_days,
+                    "start_time": a.start_time,
+                    "end_time": a.end_time,
+                    "is_available": bool(a.is_available),
+                }
+                for a in plist
+            ],
+        })
+    return out
+
+
+@app.get("/hospital/doctor-profiles")
+def list_organization_doctor_profiles(
+    branch_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_role("hospital")),
+):
+    hid = int(current_user["user_id"])
+    hosp = db.query(Hospital).filter(Hospital.id == hid).first()
+    if not hosp:
+        raise HTTPException(status_code=404, detail="Hospital not found.")
+    org, _ = ensure_hospital_org_and_primary_branch(db, hosp)
+    scoped_bid = resolve_hospital_branch_scope(db, current_user, branch_id, require_branch_for_non_owner=False)
+    return {
+        "success": True,
+        "organization_id": org.id,
+        "branch_id": scoped_bid,
+        "profiles": _serialize_org_doctor_profiles(db, hosp, scoped_branch_id=scoped_bid),
+    }
+
+
+@app.post("/hospital/doctor-profiles")
+def create_organization_doctor_profile(
+    data: OrganizationDoctorProfileCreate,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_hospital_owner),
+):
+    hid = int(current_user["user_id"])
+    hosp = db.query(Hospital).filter(Hospital.id == hid).first()
+    if not hosp:
+        raise HTTPException(status_code=404, detail="Hospital not found.")
+    org, primary_branch = ensure_hospital_org_and_primary_branch(db, hosp)
+    name = (data.name or "").strip()
+    dept = (data.department or "").strip()
+    if not name or not dept:
+        raise HTTPException(status_code=400, detail="Doctor name and department are required.")
+
+    prof = _get_or_create_org_doctor_profile(
+        db=db,
+        hospital=hosp,
+        org=org,
+        name=name,
+        department=dept,
+        specialization=data.specialization.strip() if data.specialization else None,
+        experience=data.experience.strip() if data.experience else None,
+        default_token_fee=data.default_token_fee,
+    )
+    if data.qualification is not None:
+        prof.qualification = data.qualification.strip() or None
+    if data.bio is not None:
+        prof.bio = data.bio.strip() or None
+
+    entries = list(data.branch_assignments or [])
+    if not entries and data.branch_ids:
+        for raw_bid in data.branch_ids:
+            entries.append(
+                DoctorBranchAssignmentEntry(
+                    branch_id=int(raw_bid),
+                    room_number=data.room_number,
+                    token_fee=data.default_token_fee,
+                    available_days=data.available_days,
+                    start_time=data.start_time,
+                    end_time=data.end_time,
+                    is_available=data.is_available,
+                )
+            )
+    if not entries:
+        own_bid = resolve_hospital_branch_scope(db, current_user, None)
+        entries.append(
+            DoctorBranchAssignmentEntry(
+                branch_id=own_bid if own_bid is not None else primary_branch.id,
+                room_number=data.room_number,
+                token_fee=data.default_token_fee,
+                available_days=data.available_days,
+                start_time=data.start_time,
+                end_time=data.end_time,
+                is_available=data.is_available,
+            )
+        )
+
+    for entry in entries:
+        sb = resolve_hospital_branch_scope(db, current_user, int(entry.branch_id))
+        doc = db.query(Doctor).filter(
+            Doctor.hospital_id == hid,
+            Doctor.branch_id == sb,
+            or_(
+                Doctor.doctor_profile_id == prof.id,
+                and_(func.lower(Doctor.name) == func.lower(prof.name), func.lower(Doctor.department) == func.lower(prof.department)),
+            ),
+        ).first()
+        if not doc:
+            doc = Doctor(
+                hospital_id=hid,
+                organization_id=org.id,
+                branch_id=sb,
+                doctor_profile_id=prof.id,
+                name=prof.name,
+                department=prof.department,
+                specialization=prof.specialization,
+                experience=prof.experience,
+                image_url=prof.image_url,
+            )
+            db.add(doc)
+        doc.doctor_profile_id = prof.id
+        doc.room_number = entry.room_number.strip() if entry.room_number else doc.room_number
+        doc.token_fee = max(0, int(entry.token_fee)) if entry.token_fee is not None else (prof.default_token_fee if prof.default_token_fee is not None else int(hosp.token_fee or 50))
+        doc.daily_token_limit = max(1, int(entry.daily_token_limit or 50))
+        doc.available_days = entry.available_days.strip() if entry.available_days else doc.available_days
+        doc.start_time = entry.start_time.strip() if entry.start_time else doc.start_time
+        doc.end_time = entry.end_time.strip() if entry.end_time else doc.end_time
+        doc.is_available = bool(entry.is_available)
+
+    db.commit()
+    invalidate_doctor_cache(db=db)
+    invalidate_hospital_cache(hid, db=db)
+    profiles = _serialize_org_doctor_profiles(db, hosp)
+    created_prof = next((x for x in profiles if x["id"] == prof.id), None)
+    return {"success": True, "profile": created_prof}
+
+
+@app.post("/hospital/doctor-profiles/{profile_id}/assign-branches")
+def assign_org_doctor_to_branches(
+    profile_id: int,
+    data: AssignDoctorBranchesRequest,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_hospital_owner),
+):
+    hid = int(current_user["user_id"])
+    hosp = db.query(Hospital).filter(Hospital.id == hid).first()
+    if not hosp:
+        raise HTTPException(status_code=404, detail="Hospital not found.")
+    prof = db.query(OrganizationDoctorProfile).filter(
+        OrganizationDoctorProfile.id == profile_id,
+        OrganizationDoctorProfile.hospital_id == hid,
+    ).first()
+    if not prof:
+        raise HTTPException(status_code=404, detail="Organization doctor profile not found.")
+
+    org, _ = ensure_hospital_org_and_primary_branch(db, hosp)
+    entries: List[DoctorBranchAssignmentEntry] = list(data.branch_assignments or [])
+    if not entries and data.branch_ids:
+        entries = [
+            DoctorBranchAssignmentEntry(
+                branch_id=int(bid),
+                room_number=data.room_number,
+                token_fee=int(round(float(data.token_fee))) if data.token_fee is not None else None,
+                daily_token_limit=data.daily_token_limit,
+                available_days=data.available_days,
+                start_time=data.start_time,
+                end_time=data.end_time,
+                is_available=data.is_available,
+            )
+            for bid in data.branch_ids
+        ]
+    if not entries:
+        raise HTTPException(status_code=400, detail="Select at least one branch assignment.")
+
+    touched_docs = []
+    for entry in entries:
+        sb = resolve_hospital_branch_scope(db, current_user, int(entry.branch_id))
+        doc = db.query(Doctor).filter(
+            Doctor.hospital_id == hid,
+            Doctor.branch_id == sb,
+            Doctor.doctor_profile_id == prof.id,
+        ).first()
+        if not doc:
+            doc = Doctor(
+                hospital_id=hid,
+                organization_id=org.id,
+                branch_id=sb,
+                doctor_profile_id=prof.id,
+                name=prof.name,
+                department=prof.department,
+                specialization=prof.specialization,
+                experience=prof.experience,
+                image_url=prof.image_url,
+            )
+            db.add(doc)
+        if entry.room_number is not None:
+            doc.room_number = entry.room_number.strip() or None
+        if entry.token_fee is not None:
+            doc.token_fee = max(0, int(entry.token_fee))
+        elif doc.token_fee is None:
+            doc.token_fee = prof.default_token_fee if prof.default_token_fee is not None else int(hosp.token_fee or 50)
+        if entry.daily_token_limit is not None:
+            doc.daily_token_limit = max(1, int(entry.daily_token_limit))
+        if entry.available_days is not None:
+            doc.available_days = entry.available_days.strip() or None
+        if entry.start_time is not None:
+            doc.start_time = entry.start_time.strip() or None
+        if entry.end_time is not None:
+            doc.end_time = entry.end_time.strip() or None
+        doc.is_available = bool(entry.is_available)
+        touched_docs.append(doc)
+
+    db.commit()
+    for d in touched_docs:
+        db.refresh(d)
+    invalidate_doctor_cache(db=db)
+    invalidate_hospital_cache(hid, db=db)
+    profiles = _serialize_org_doctor_profiles(db, hosp)
+    updated_prof = next((x for x in profiles if x["id"] == prof.id), None)
+    touched_bids = {int(d.branch_id) for d in touched_docs if d.branch_id is not None}
+    assigned_out = [
+        a for a in (updated_prof.get("assignments", []) if updated_prof else [])
+        if int(a.get("branch_id") or 0) in touched_bids
+    ]
+    return {"success": True, "profile": updated_prof, "assignments": assigned_out}
+
+
+@app.put("/hospital/doctor-profiles/{profile_id}")
+def update_org_doctor_profile(
+    profile_id: int,
+    data: OrganizationDoctorProfileUpdate,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_hospital_owner),
+):
+    hid = int(current_user["user_id"])
+    prof = db.query(OrganizationDoctorProfile).filter(
+        OrganizationDoctorProfile.id == profile_id,
+        OrganizationDoctorProfile.hospital_id == hid,
+    ).first()
+    if not prof:
+        raise HTTPException(status_code=404, detail="Doctor profile not found.")
+    if data.name is not None and data.name.strip():
+        prof.name = data.name.strip()
+    if data.department is not None and data.department.strip():
+        prof.department = data.department.strip()
+    if data.specialization is not None:
+        prof.specialization = data.specialization.strip() or None
+    if data.experience is not None:
+        prof.experience = data.experience.strip() or None
+    if data.qualification is not None:
+        prof.qualification = data.qualification.strip() or None
+    if data.bio is not None:
+        prof.bio = data.bio.strip() or None
+    if data.default_token_fee is not None:
+        prof.default_token_fee = max(0, int(data.default_token_fee))
+    if data.is_active is not None:
+        prof.is_active = bool(data.is_active)
+
+    # Sync shared doctor identity fields across all assigned branches without touching branch timings/fees
+    linked_docs = db.query(Doctor).filter(Doctor.doctor_profile_id == prof.id, Doctor.hospital_id == hid).all()
+    for d in linked_docs:
+        d.name = prof.name
+        d.department = prof.department
+        d.specialization = prof.specialization
+        d.experience = prof.experience
+    db.commit()
+    invalidate_doctor_cache(db=db)
+    hosp = db.query(Hospital).filter(Hospital.id == hid).first()
+    profiles = _serialize_org_doctor_profiles(db, hosp)
+    return {"success": True, "profile": next((x for x in profiles if x["id"] == prof.id), None)}
+
+
+@app.delete("/hospital/doctor-profiles/{profile_id}/branches/{branch_id}")
+def unassign_org_doctor_from_branch(
+    profile_id: int,
+    branch_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_hospital_owner_or_branch_manager),
+):
+    hid = int(current_user["user_id"])
+    sb = resolve_hospital_branch_scope(db, current_user, branch_id)
+    doc = db.query(Doctor).filter(
+        Doctor.doctor_profile_id == profile_id,
+        Doctor.hospital_id == hid,
+        Doctor.branch_id == sb,
+    ).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Doctor assignment not found on this branch.")
+    db.delete(doc)
+    db.commit()
+    invalidate_doctor_cache(db=db)
+    invalidate_hospital_cache(hid, db=db)
+    return {"success": True, "message": "Doctor unassigned from branch cleanly."}
+
+
+@app.post("/hospital/doctor-profiles/{profile_id}/photo")
+async def upload_org_doctor_profile_photo(
+    profile_id: int,
+    photo: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_hospital_owner_or_branch_manager),
+):
+    """Upload portrait once for an organization doctor profile and sync across assigned branches."""
+    hid = int(current_user["user_id"])
+    prof = db.query(OrganizationDoctorProfile).filter(
+        OrganizationDoctorProfile.id == profile_id,
+        OrganizationDoctorProfile.hospital_id == hid,
+    ).first()
+    if not prof:
+        raise HTTPException(status_code=404, detail="Organization doctor profile not found.")
+    if get_hospital_account_role(current_user) != "hospital_owner":
+        own_bid = resolve_hospital_branch_scope(db, current_user, None)
+        assigned_here = db.query(Doctor.id).filter(
+            Doctor.doctor_profile_id == prof.id,
+            Doctor.hospital_id == hid,
+            Doctor.branch_id == own_bid,
+        ).first()
+        if not assigned_here:
+            raise HTTPException(status_code=403, detail="Unauthorized: doctor is not assigned to your branch.")
+
+    content_type = (photo.content_type or "").lower()
+    if content_type not in ALLOWED_DOCTOR_PHOTO_TYPES:
+        raise HTTPException(status_code=400, detail="Please upload a JPG, PNG, or WEBP image.")
+    content = await photo.read(MAX_DOCTOR_PHOTO_SIZE + 1)
+    if not content:
+        raise HTTPException(status_code=400, detail="The photo is empty.")
+    if len(content) > MAX_DOCTOR_PHOTO_SIZE:
+        raise HTTPException(status_code=413, detail="Photo must be 5 MB or smaller.")
+
+    extension = ALLOWED_DOCTOR_PHOTO_TYPES[content_type]
+    filename = f"docprofile_{profile_id}_{uuid.uuid4().hex}{extension}"
+    store_object(BUCKET_DOCTOR_PHOTOS, filename, content, content_type or "image/jpeg", db=db)
+    try:
+        with open(os.path.join(DOCTOR_PHOTO_DIR, filename), "wb") as out_f:
+            out_f.write(content)
+    except Exception:
+        pass
+
+    served_url = f"/doctor-photos/{filename}"
+    prof.image_url = served_url
+    db.query(Doctor).filter(
+        Doctor.doctor_profile_id == prof.id,
+        Doctor.hospital_id == hid,
+    ).update({"image_url": served_url}, synchronize_session=False)
+    db.commit()
+    invalidate_doctor_cache(db=db)
+    return {"success": True, "image_url": served_url, "profile_id": prof.id}
+
+
+@app.delete("/hospital/doctor-profiles/{profile_id}")
+def delete_org_doctor_profile(
+    profile_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_hospital_owner),
+):
+    """Owner-only deletion of an organization doctor profile and all its branch assignments."""
+    hid = int(current_user["user_id"])
+    prof = db.query(OrganizationDoctorProfile).filter(
+        OrganizationDoctorProfile.id == profile_id,
+        OrganizationDoctorProfile.hospital_id == hid,
+    ).first()
+    if not prof:
+        raise HTTPException(status_code=404, detail="Organization doctor profile not found.")
+    db.query(Doctor).filter(
+        Doctor.doctor_profile_id == prof.id,
+        Doctor.hospital_id == hid,
+    ).delete(synchronize_session=False)
+    db.delete(prof)
+    db.commit()
+    invalidate_doctor_cache(db=db)
+    invalidate_hospital_cache(hid, db=db)
+    return {"success": True, "message": "Doctor profile and branch assignments removed."}
 
 # ============================================================
 # HOSPITAL PAYMENT ACCOUNT
@@ -9083,10 +9948,14 @@ def create_cashfree_order(
             detail=f"Doctor appointments can only be booked from today up to 3 days in advance (until {max_advance_date.strftime('%d %b %Y')})."
         )
 
-    # Block booking if hospital has scheduled a closure on this appointment date
+    # Block booking if hospital (or specifically this branch) has scheduled a closure on this appointment date
     closure = db.query(HospitalClosure).filter(
         HospitalClosure.hospital_id == hospital.id,
-        HospitalClosure.closure_date == target_appt_date
+        HospitalClosure.closure_date == target_appt_date,
+        or_(
+            HospitalClosure.branch_id == target_branch.id if target_branch else False,
+            HospitalClosure.branch_id.is_(None),
+        ),
     ).first()
     if closure:
         raise HTTPException(
@@ -9171,6 +10040,7 @@ def create_cashfree_order(
                 commission_percentage=comm_pct,
                 cashfree_order_id=order_id,
                 idempotency_key=getattr(data, "idempotency_key", None),
+                branch_id=target_branch.id if target_branch else None,
             )
             db.commit()
             total_amount_dec = offer_fin["final_payable_amount"]
@@ -12455,12 +13325,22 @@ def get_hospital_live_queue(
         reverse=True,
     )
 
+    branch_obj = None
+    if branch_id is not None:
+        branch_obj = db.query(HospitalBranch).filter(
+            HospitalBranch.id == int(branch_id),
+            HospitalBranch.hospital_id == hospital_id,
+        ).first()
+
     return {
         "success": True,
         "hospital_id": hospital.id,
-        "branch_id": scoped_branch_id,
+        "branch_id": branch_id,
+        "branch_name": branch_obj.branch_name if branch_obj else None,
+        "branch_city": branch_obj.city if branch_obj else None,
+        "branch_address": branch_obj.address if branch_obj else None,
         "hospital_name": hospital.name,
-        "hospital_city": hospital.city,
+        "hospital_city": branch_obj.city if branch_obj else hospital.city,
         "appointment_date": str(today),
         "stats": {
             "total_today": len(today_tokens),
@@ -13440,13 +14320,32 @@ def admin_get_hospitals(
         .all()
     )
 
+    br_rows = db.query(HospitalBranch).filter(
+        HospitalBranch.hospital_id.in_(hospital_ids),
+        HospitalBranch.is_active == True,
+    ).order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).all()
+    br_by_hosp = {}
+    for b in br_rows:
+        br_by_hosp.setdefault(b.hospital_id, []).append({
+            "id": b.id,
+            "branch_name": b.branch_name,
+            "branch_code": b.branch_code,
+            "city": b.city,
+            "address": b.address,
+            "phone": b.phone,
+            "is_primary": bool(b.is_primary),
+        })
+
     result = []
     for hospital in hospitals:
         hospital_data = hospital_to_dict(hospital)
+        blist = br_by_hosp.get(hospital.id, [])
         hospital_data.update({
             "doctor_count": doctor_counts.get(hospital.id, 0),
             "token_count": token_counts.get(hospital.id, 0),
             "paid_token_count": paid_counts.get(hospital.id, 0),
+            "branches_count": len(blist) if blist else 1,
+            "branches": blist,
             "payment_account_name": hospital.payment_account_name,
             "payment_account_number": hospital.payment_account_number,
             "payment_ifsc": hospital.payment_ifsc,
@@ -14442,9 +15341,6 @@ def add_hospital_doctor(
         )
 
     org, primary_branch = ensure_hospital_org_and_primary_branch(db, hospital)
-    scoped_bid = resolve_hospital_branch_scope(db, current_user, getattr(data, "branch_id", None))
-    target_branch_id = scoped_bid if scoped_bid is not None else primary_branch.id
-    target_branch = db.query(HospitalBranch).filter(HospitalBranch.id == target_branch_id).first()
     # Clean data
     name = data.name.strip()
     department = data.department.strip()
@@ -14540,63 +15436,96 @@ def add_hospital_doctor(
                 detail="End time must be later than start time.",
             )
 
-    # Prevent duplicate doctor records within the same branch and department
-    existing_doc = db.query(Doctor).filter(
-        Doctor.hospital_id == hospital_id,
-        Doctor.branch_id == target_branch_id,
-        func.lower(Doctor.name) == func.lower(name),
-        func.lower(Doctor.department) == func.lower(department),
-    ).first()
-    if existing_doc:
-        existing_doc.is_available = bool(data.is_available)
-        if specialization:
-            existing_doc.specialization = specialization
-        if experience:
-            existing_doc.experience = experience
-        if getattr(data, "room_number", None):
-            existing_doc.room_number = data.room_number.strip()
-        if getattr(data, "token_fee", None) is not None:
-            existing_doc.token_fee = max(0, int(data.token_fee))
-        if available_days:
-            existing_doc.available_days = ",".join(available_days)
-        if start_time and end_time:
-            existing_doc.start_time = start_time
-            existing_doc.end_time = end_time
-        db.commit()
-        db.refresh(existing_doc)
-        invalidate_doctor_cache()
-        return {
-            "success": True,
-            "message": "Doctor already registered and updated successfully",
-            "doctor": doctor_to_dict(existing_doc, hospital, target_branch),
-        }
-
-    # Create doctor
-    doctor = Doctor(
-        hospital_id=hospital_id,
-        organization_id=org.id,
-        branch_id=target_branch_id,
+    fee_val = max(0, int(data.token_fee)) if getattr(data, "token_fee", None) is not None else int(hospital.token_fee or 50)
+    prof = _get_or_create_org_doctor_profile(
+        db=db,
+        hospital=hospital,
+        org=org,
         name=name,
         department=department,
         specialization=specialization,
         experience=experience,
-        available_days=",".join(available_days) or None,
-        start_time=start_time,
-        end_time=end_time,
-        is_available=data.is_available,
-        room_number=data.room_number.strip() if getattr(data, "room_number", None) else None,
-        token_fee=max(0, int(data.token_fee)) if getattr(data, "token_fee", None) is not None else int(hospital.token_fee or 50),
+        default_token_fee=fee_val,
+        profile_id=getattr(data, "doctor_profile_id", None),
     )
 
-    db.add(doctor)
+    requested_branch_ids = getattr(data, "branch_ids", None)
+    if requested_branch_ids:
+        target_bids = []
+        for raw_bid in requested_branch_ids:
+            sb = resolve_hospital_branch_scope(db, current_user, int(raw_bid))
+            if sb is not None and sb not in target_bids:
+                target_bids.append(sb)
+    else:
+        scoped_bid = resolve_hospital_branch_scope(db, current_user, getattr(data, "branch_id", None))
+        target_bids = [scoped_bid if scoped_bid is not None else primary_branch.id]
+
+    assigned_dicts = []
+    for t_bid in target_bids:
+        target_branch = db.query(HospitalBranch).filter(HospitalBranch.id == t_bid).first()
+        existing_doc = db.query(Doctor).filter(
+            Doctor.hospital_id == hospital_id,
+            Doctor.branch_id == t_bid,
+            or_(
+                Doctor.doctor_profile_id == prof.id,
+                and_(
+                    func.lower(Doctor.name) == func.lower(prof.name),
+                    func.lower(Doctor.department) == func.lower(prof.department),
+                ),
+            ),
+        ).first()
+        if existing_doc:
+            existing_doc.doctor_profile_id = prof.id
+            existing_doc.is_available = bool(data.is_available)
+            if specialization:
+                existing_doc.specialization = specialization
+            if experience:
+                existing_doc.experience = experience
+            if getattr(data, "room_number", None):
+                existing_doc.room_number = data.room_number.strip()
+            if getattr(data, "token_fee", None) is not None:
+                existing_doc.token_fee = fee_val
+            if available_days:
+                existing_doc.available_days = ",".join(available_days)
+            if start_time and end_time:
+                existing_doc.start_time = start_time
+                existing_doc.end_time = end_time
+            if prof.image_url and not existing_doc.image_url:
+                existing_doc.image_url = prof.image_url
+            db.flush()
+            assigned_dicts.append(doctor_to_dict(existing_doc, hospital, target_branch))
+        else:
+            doc = Doctor(
+                hospital_id=hospital_id,
+                organization_id=org.id,
+                branch_id=t_bid,
+                doctor_profile_id=prof.id,
+                name=prof.name,
+                department=prof.department,
+                specialization=specialization or prof.specialization,
+                experience=experience or prof.experience,
+                image_url=prof.image_url,
+                available_days=",".join(available_days) or None,
+                start_time=start_time,
+                end_time=end_time,
+                is_available=data.is_available,
+                room_number=data.room_number.strip() if getattr(data, "room_number", None) else None,
+                token_fee=fee_val,
+            )
+            db.add(doc)
+            db.flush()
+            assigned_dicts.append(doctor_to_dict(doc, hospital, target_branch))
+
     db.commit()
-    db.refresh(doctor)
-    invalidate_doctor_cache()
+    invalidate_doctor_cache(db=db)
+    invalidate_hospital_cache(hospital_id, db=db)
 
     return {
         "success": True,
         "message": "Doctor added successfully",
-        "doctor": doctor_to_dict(doctor, hospital, target_branch),
+        "doctor_profile_id": prof.id,
+        "doctor": assigned_dicts[0],
+        "doctors": assigned_dicts,
     }
 # ============================================================
 # ADMIN - APPROVE PAYMENT ACCOUNT
@@ -15608,8 +16537,19 @@ async def upload_doctor_photo(
         pass
 
     old_url = doctor.image_url
-    doctor.image_url = f"/doctor-photos/{filename}"
+    new_doc_img_url = f"/doctor-photos/{filename}"
+    doctor.image_url = new_doc_img_url
     doctor.photo_base64 = None  # Avoid duplicating binary images into Doctor table rows on new uploads
+    if getattr(doctor, "doctor_profile_id", None):
+        prof = db.query(OrganizationDoctorProfile).filter(
+            OrganizationDoctorProfile.id == doctor.doctor_profile_id
+        ).first()
+        if prof:
+            prof.image_url = new_doc_img_url
+        db.query(Doctor).filter(
+            Doctor.doctor_profile_id == doctor.doctor_profile_id,
+            Doctor.hospital_id == doctor.hospital_id,
+        ).update({"image_url": new_doc_img_url}, synchronize_session=False)
     db.commit()
     db.refresh(doctor)
     invalidate_doctor_cache()
@@ -15717,16 +16657,19 @@ def schedule_hospital_closure(
     hospital_id: int,
     data: HospitalClosureRequest,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_hospital_owner),
+    current_user: dict = Depends(require_hospital_owner_or_branch_manager),
 ):
-    """Schedules a hospital closure. Must be updated minimum 3 days and maximum 10 days before.
-    Automatically cancels and refunds 100% of all active patient tokens on that date."""
+    """Schedules a hospital/branch closure. Must be updated minimum 3 days and maximum 10 days before.
+    Automatically cancels and refunds 100% of all active patient tokens for that hospital/branch on that date."""
     if current_user["user_id"] != hospital_id:
         raise HTTPException(status_code=403, detail="Unauthorized to schedule closures for another hospital.")
 
     hospital = db.query(Hospital).filter(Hospital.id == hospital_id).first()
     if not hospital:
         raise HTTPException(status_code=404, detail="Hospital not found.")
+
+    org, _ = ensure_hospital_org_and_primary_branch(db, hospital)
+    scoped_bid = resolve_hospital_branch_scope(db, current_user, getattr(data, "branch_id", None))
 
     try:
         closure_dt = date.fromisoformat(data.closure_date.strip())
@@ -15749,11 +16692,16 @@ def schedule_hospital_closure(
 
     reason = (data.reason or "Scheduled Hospital Holiday / Maintenance").strip()
 
-    # Create or update existing closure record
-    existing = db.query(HospitalClosure).filter(
+    # Create or update existing closure record scoped to branch_id (or org-wide if None by Owner)
+    existing_q = db.query(HospitalClosure).filter(
         HospitalClosure.hospital_id == hospital_id,
         HospitalClosure.closure_date == closure_dt,
-    ).first()
+    )
+    if scoped_bid is not None:
+        existing_q = existing_q.filter(HospitalClosure.branch_id == scoped_bid)
+    else:
+        existing_q = existing_q.filter(HospitalClosure.branch_id.is_(None))
+    existing = existing_q.first()
 
     if existing:
         existing.reason = reason
@@ -15761,17 +16709,22 @@ def schedule_hospital_closure(
     else:
         closure_record = HospitalClosure(
             hospital_id=hospital_id,
+            organization_id=org.id,
+            branch_id=scoped_bid,
             closure_date=closure_dt,
             reason=reason,
         )
         db.add(closure_record)
 
-    # Cancel all active tokens on that date & refund 100%
-    affected_tokens = db.query(Token).filter(
+    # Cancel all active tokens on that date & branch (never touch other branches!) & refund 100%
+    tok_q = db.query(Token).filter(
         Token.hospital_id == hospital_id,
         Token.appointment_date == closure_dt,
         Token.status.in_(["waiting", "serving"]),
-    ).all()
+    )
+    if scoped_bid is not None:
+        tok_q = tok_q.filter(Token.branch_id == scoped_bid)
+    affected_tokens = tok_q.all()
 
     refund_count = 0
     for t in affected_tokens:
@@ -15818,23 +16771,23 @@ def schedule_hospital_closure(
 @app.get("/hospitals/{hospital_id}/closures")
 def get_hospital_closures(
     hospital_id: int,
+    branch_id: Optional[int] = None,
     db: Session = Depends(get_db),
 ):
-    """Returns upcoming closures for a hospital."""
+    """Returns upcoming closures for a hospital (optionally filtered by branch_id)."""
     today_ist = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
-    closures = (
-        db.query(HospitalClosure)
-        .filter(
-            HospitalClosure.hospital_id == hospital_id,
-            HospitalClosure.closure_date >= today_ist,
-        )
-        .order_by(HospitalClosure.closure_date.asc())
-        .all()
+    cq = db.query(HospitalClosure).filter(
+        HospitalClosure.hospital_id == hospital_id,
+        HospitalClosure.closure_date >= today_ist,
     )
+    if branch_id is not None:
+        cq = cq.filter(or_(HospitalClosure.branch_id == int(branch_id), HospitalClosure.branch_id.is_(None)))
+    closures = cq.order_by(HospitalClosure.closure_date.asc()).all()
     return [
         {
             "id": c.id,
             "hospital_id": c.hospital_id,
+            "branch_id": getattr(c, "branch_id", None),
             "closure_date": str(c.closure_date),
             "reason": c.reason,
             "created_at": c.created_at.isoformat() if c.created_at else None,
@@ -15848,9 +16801,9 @@ def delete_hospital_closure(
     hospital_id: int,
     closure_id: int,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_hospital_owner),
+    current_user: dict = Depends(require_hospital_owner_or_branch_manager),
 ):
-    """Deletes/cancels a scheduled hospital closure."""
+    """Deletes/cancels a scheduled hospital or branch closure."""
     if current_user["user_id"] != hospital_id:
         raise HTTPException(status_code=403, detail="Unauthorized.")
 
@@ -15864,6 +16817,7 @@ def delete_hospital_closure(
     )
     if not closure:
         raise HTTPException(status_code=404, detail="Closure not found.")
+    resolve_hospital_branch_scope(db, current_user, getattr(closure, "branch_id", None))
 
     db.delete(closure)
     db.commit()
@@ -18387,6 +19341,7 @@ def purge_expired_patient_inquiries(db: Session, hospital_id: Optional[int] = No
 def hospital_get_direct_messages(
     hospital_id: int,
     mark_read: bool = False,
+    branch_id: Optional[int] = None,
     db: Session = Depends(get_db),
     current_user: dict = Depends(require_role("hospital")),
 ):
@@ -18394,11 +19349,13 @@ def hospital_get_direct_messages(
     if hospital_id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="Access denied")
 
+    scoped_bid = resolve_hospital_branch_scope(db, current_user, branch_id)
+
     # Automatically purge patient inquiries older than 24 hours
     purge_expired_patient_inquiries(db, hospital_id=hospital_id)
 
     cutoff_24h = datetime.utcnow() - timedelta(hours=24)
-    messages = (
+    q = (
         db.query(HospitalDirectMessage)
         .filter(
             HospitalDirectMessage.hospital_id == hospital_id,
@@ -18407,9 +19364,24 @@ def hospital_get_direct_messages(
                 HospitalDirectMessage.created_at >= cutoff_24h,
             ),
         )
-        .order_by(HospitalDirectMessage.created_at.asc())
-        .all()
     )
+    if scoped_bid is not None:
+        q = q.filter(
+            or_(
+                HospitalDirectMessage.branch_id == scoped_bid,
+                and_(
+                    HospitalDirectMessage.sender_role == "admin",
+                    HospitalDirectMessage.branch_id.is_(None),
+                ),
+            )
+        )
+    messages = q.order_by(HospitalDirectMessage.created_at.asc()).all()
+
+    br_ids = {m.branch_id for m in messages if getattr(m, "branch_id", None) is not None}
+    br_map = {
+        b.id: b.branch_name
+        for b in db.query(HospitalBranch).filter(HospitalBranch.id.in_(br_ids)).all()
+    } if br_ids else {}
 
     # Mark incoming admin and patient messages as read when requested
     if mark_read:
@@ -18428,6 +19400,8 @@ def hospital_get_direct_messages(
 
         result_messages.append({
             "id": m.id,
+            "branch_id": getattr(m, "branch_id", None),
+            "branch_name": br_map.get(getattr(m, "branch_id", None)),
             "sender_role": m.sender_role,
             "sender_name": m.sender_name,
             "sender_phone": sender_phone,
@@ -18535,6 +19509,7 @@ class PatientInquiryRequest(BaseModel):
     patient_phone: Optional[str] = None
     patient_id: Optional[int] = None
     patient_email: Optional[str] = None
+    branch_id: Optional[int] = None
     subject: Optional[str] = "Patient Inquiry"
     message: str
 
@@ -18589,8 +19564,22 @@ def submit_patient_inquiry(
 
     subj = (data.subject or f"Patient Inquiry from {patient_name}").strip()
 
+    inq_branch_id = getattr(data, "branch_id", None)
+    if inq_branch_id is not None:
+        br_chk = db.query(HospitalBranch.id).filter(
+            HospitalBranch.id == int(inq_branch_id),
+            HospitalBranch.hospital_id == hospital_id,
+            HospitalBranch.is_active == True,
+        ).first()
+        inq_branch_id = br_chk[0] if br_chk else None
+    if inq_branch_id is None:
+        _, pbr = ensure_hospital_org_and_primary_branch(db, hospital)
+        inq_branch_id = pbr.id if pbr else None
+
     msg = HospitalDirectMessage(
         hospital_id=hospital_id,
+        organization_id=getattr(hospital, "organization_id", None),
+        branch_id=inq_branch_id,
         sender_role="patient",
         sender_name=sender_info,
         patient_phone=clean_phone if clean_phone else None,
@@ -19544,6 +20533,12 @@ app.include_router(
         log_admin_action=log_admin_action,
         hospital_to_dict=hospital_to_dict,
         token_to_dict=token_to_dict,
+        store_object=store_object,
+        delete_object=delete_object,
+        invalidate_hospital_cache=invalidate_hospital_cache,
+        invalidate_doctor_cache=invalidate_doctor_cache,
+        HOSPITAL_PHOTO_DIR=HOSPITAL_PHOTO_DIR,
+        BUCKET_HOSPITAL_MEDIA=BUCKET_HOSPITAL_MEDIA,
     )
 )
 

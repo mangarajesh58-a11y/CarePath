@@ -10,7 +10,7 @@
     <link rel="icon" type="image/png" href="qarovia-ai-small.png">
     <script src="./qarovia-hospital-roles.js"></script>
     <script src="./hospital-bottom-nav.js"></script>
-    <script>guardOwnerOnlyPage("dashboard.html");</script>
+    <script>guardOwnerOnlyPage("dashboard.html", true);</script>
     <style>
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -161,6 +161,16 @@
 <div class="h-container">
     <div id="hospToast" style="display:none; padding:12px 15px; border-radius:10px; margin-bottom:14px; font-weight:700; font-size:13px;"></div>
 
+    <div class="card" style="padding:12px 16px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+        <div>
+            <div style="font-size:12px; font-weight:800; color:#475569; text-transform:uppercase; letter-spacing:0.4px;">Branch Scope for Campaigns &amp; Reports</div>
+            <div style="font-size:12px; color:#64748b;" id="hBranchScopeHint">Filter offers, doctors, and redemptions by hospital branch</div>
+        </div>
+        <select id="hBranchFilter" onchange="onHospOfferBranchFilterChange()" style="min-width:220px; padding:9px 12px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:13px; font-weight:700; color:#0f172a; background:#f8fafc;">
+            <option value="">All Branches (Organization)</option>
+        </select>
+    </div>
+
     <div class="kpi-row" id="hospKpiRow"></div>
 
     <div class="tabs">
@@ -184,8 +194,8 @@
         </p>
         <form onsubmit="submitHospOffer(event)">
             <div class="form-grid">
-                <div class="f-field"><label for="hCode">Coupon Code *</label><input id="hCode" type="text" required placeholder="e.g. CARE100" style="text-transform:uppercase;"></div>
-                <div class="f-field"><label for="hTitle">Offer Title *</label><input id="hTitle" type="text" required placeholder="Flat ₹100 Off Cardiology OPD"></div>
+                <div class="f-field"><label for="hCode">Coupon Code *</label><input id="hCode" type="text" required placeholder="Enter coupon code" style="text-transform:uppercase;"></div>
+                <div class="f-field"><label for="hTitle">Offer Title *</label><input id="hTitle" type="text" required placeholder="Enter offer title"></div>
                 <div class="f-field">
                     <label for="hFundModel">Funding Type</label>
                     <select id="hFundModel" onchange="toggleHospJointFields()">
@@ -208,16 +218,17 @@
                         <option value="percentage">Percentage %</option>
                     </select>
                 </div>
-                <div class="f-field"><label for="hDiscVal">Discount Value *</label><input id="hDiscVal" type="number" step="0.01" min="0" required placeholder="100"></div>
+                <div class="f-field"><label for="hDiscVal">Discount Value *</label><input id="hDiscVal" type="number" step="0.01" min="0" required placeholder="Enter discount value"></div>
                 <div class="f-field"><label for="hMaxCap">Max Cap (₹)</label><input id="hMaxCap" type="number" step="0.01" min="0" placeholder="Optional"></div>
                 <div class="f-field"><label for="hMinAmt">Min Consultation Fee (₹)</label><input id="hMinAmt" type="number" step="0.01" min="0" value="0"></div>
-                <div class="f-field"><label for="hDoctor">Participating Doctor</label><select id="hDoctor"><option value="">All Hospital Doctors</option></select></div>
+                <div class="f-field"><label for="hBranch">Target Branch</label><select id="hBranch"><option value="">All Branches (Organization-Wide)</option></select></div>
+                <div class="f-field"><label for="hDoctor">Participating Doctor</label><select id="hDoctor"><option value="">All Branch Doctors</option></select></div>
                 <div class="f-field"><label for="hBudget">Max Campaign Budget (₹)</label><input id="hBudget" type="number" step="0.01" min="0" value="5000"></div>
                 <div class="f-field"><label for="hPerPatient">Per-Patient Limit</label><input id="hPerPatient" type="number" min="1" max="50" value="1"></div>
                 <div class="f-field"><label for="hStart">Start Date (IST)</label><input id="hStart" type="datetime-local"></div>
                 <div class="f-field"><label for="hEnd">End Date (IST)</label><input id="hEnd" type="datetime-local"></div>
             </div>
-            <div class="f-field" style="margin-top:12px;"><label for="hDesc">Offer Description</label><textarea id="hDesc" rows="2" placeholder="Applicable on OPD visits..."></textarea></div>
+            <div class="f-field" style="margin-top:12px;"><label for="hDesc">Offer Description</label><textarea id="hDesc" rows="2" placeholder="Enter offer description and terms"></textarea></div>
             <div style="display:flex; gap:16px; margin:12px 0; font-size:13px; font-weight:600;">
                 <label><input type="checkbox" id="hNewPat"> New Patients Only</label>
                 <label><input type="checkbox" id="hFirstBook"> First Booking Only</label>
@@ -283,20 +294,86 @@ function switchHospTab(tab) {
     if (tab === 'campaigns') loadHospOffers();
 }
 
+let hospOfferBranches = [];
+let hospOfferActor = null;
+
+function getSelectedOfferBranchId() {
+    const el = document.getElementById('hBranchFilter');
+    if (el && el.value) return Number(el.value);
+    if (hospOfferActor && hospOfferActor.role === 'branch_manager' && hospOfferActor.branch_id) {
+        return Number(hospOfferActor.branch_id);
+    }
+    return null;
+}
+
+function buildBranchQuery(prefix = '?') {
+    const bid = getSelectedOfferBranchId();
+    return bid ? `${prefix}branch_id=${encodeURIComponent(bid)}` : '';
+}
+
+async function loadHospBranches() {
+    try {
+        const data = await hOfferFetch('/hospital/branches');
+        hospOfferBranches = Array.isArray(data) ? data : (data.branches || []);
+    } catch (_) {
+        hospOfferBranches = (typeof getHospitalBranches === 'function' ? getHospitalBranches() : []) || [];
+    }
+    const filterEl = document.getElementById('hBranchFilter');
+    const targetEl = document.getElementById('hBranch');
+    const hintEl = document.getElementById('hBranchScopeHint');
+    const isManager = hospOfferActor && (hospOfferActor.account_role === 'branch_manager' || hospOfferActor.role === 'branch_manager');
+    const managerBid = hospOfferActor && hospOfferActor.branch_id ? Number(hospOfferActor.branch_id) : null;
+    const savedBid = typeof getActiveBranchId === 'function' ? getActiveBranchId() : null;
+
+    if (isManager && managerBid) {
+        const assigned = hospOfferBranches.filter(b => Number(b.id) === managerBid);
+        const label = assigned[0] ? `${assigned[0].branch_name || assigned[0].name} (${assigned[0].city || ''})` : `Assigned Branch #${managerBid}`;
+        const opt = `<option value="${managerBid}">${escH(label)}</option>`;
+        if (filterEl) { filterEl.innerHTML = opt; filterEl.value = String(managerBid); filterEl.disabled = true; }
+        if (targetEl) { targetEl.innerHTML = opt; targetEl.value = String(managerBid); targetEl.disabled = true; }
+        if (hintEl) hintEl.textContent = `Branch Manager mode: scoped strictly to ${label}`;
+    } else {
+        const opts = hospOfferBranches.map(b => `<option value="${b.id}">${escH(b.branch_name || b.name)}${b.city ? ' (' + escH(b.city) + ')' : ''}${b.is_primary ? ' • Primary' : ''}</option>`).join('');
+        if (filterEl) {
+            filterEl.innerHTML = '<option value="">All Branches (Organization)</option>' + opts;
+            filterEl.disabled = false;
+            if (savedBid && hospOfferBranches.some(b => String(b.id) === String(savedBid))) {
+                filterEl.value = String(savedBid);
+            }
+        }
+        if (targetEl) {
+            targetEl.innerHTML = '<option value="">All Branches (Organization-Wide)</option>' + opts;
+            targetEl.disabled = false;
+            if (filterEl && filterEl.value) targetEl.value = filterEl.value;
+        }
+    }
+}
+
+async function onHospOfferBranchFilterChange() {
+    const filterEl = document.getElementById('hBranchFilter');
+    const targetEl = document.getElementById('hBranch');
+    if (filterEl && targetEl && !targetEl.disabled) {
+        targetEl.value = filterEl.value || '';
+    }
+    await Promise.all([loadHospDoctors(), loadHospOverview(), loadHospOffers(), loadHospRedemptions()]);
+}
+
 async function loadHospDoctors() {
     const hid = typeof getHospitalId === 'function' ? getHospitalId() : localStorage.getItem('hospital_id');
     if (!hid) return;
     try {
-        const docs = await hOfferFetch(`/hospitals/${hid}/doctors`);
+        const targetBid = document.getElementById('hBranch')?.value || getSelectedOfferBranchId();
+        const qs = targetBid ? `?branch_id=${encodeURIComponent(targetBid)}` : '';
+        const docs = await hOfferFetch(`/hospitals/${hid}/doctors${qs}`);
         const arr = Array.isArray(docs) ? docs : (docs.doctors || []);
-        document.getElementById('hDoctor').innerHTML = '<option value="">All Hospital Doctors</option>' +
+        document.getElementById('hDoctor').innerHTML = '<option value="">All Branch Doctors</option>' +
             arr.map(d => `<option value="${d.id}">Dr. ${escH(d.name)} (${escH(d.department)} - ₹${d.token_fee})</option>`).join('');
     } catch (_) {}
 }
 
 async function loadHospOverview() {
     try {
-        const data = await hOfferFetch('/hospital/offers/overview');
+        const data = await hOfferFetch('/hospital/offers/overview' + buildBranchQuery('?'));
         const c = data.counts || {};
         const f = data.financials || {};
         document.getElementById('hospKpiRow').innerHTML = `
@@ -315,12 +392,13 @@ async function loadHospOverview() {
 
 async function loadHospOffers() {
     try {
-        const data = await hOfferFetch('/hospital/offers');
+        const data = await hOfferFetch('/hospital/offers' + buildBranchQuery('?'));
         const list = data.offers || [];
         document.getElementById('hospCampaignsList').innerHTML = list.length ? `<table class="h-table">
-            <thead><tr><th>Code &amp; Title</th><th>Discount</th><th>Funding Split</th><th>Doctor</th><th>Usage / Budget</th><th>Approval / Status</th><th>Control</th></tr></thead>
+            <thead><tr><th>Code &amp; Title</th><th>Branch Scope</th><th>Discount</th><th>Funding Split</th><th>Doctor</th><th>Usage / Budget</th><th>Approval / Status</th><th>Control</th></tr></thead>
             <tbody>${list.map(o => `<tr>
                 <td><b>${escH(o.code)}</b><div style="font-size:11.5px;color:#64748b;">${escH(o.title)}</div></td>
+                <td><span class="badge ${o.target_branch_id ? 'b-blue' : 'b-green'}">${o.target_branch_name ? escH(o.target_branch_name) : 'All Branches'}</span></td>
                 <td>${o.discount_type === 'percentage' ? `${o.discount_value}%` : inr(o.discount_value)}</td>
                 <td>H:${o.hospital_share_pct}% | P:${o.platform_share_pct}%</td>
                 <td>${o.target_doctor_name ? 'Dr. ' + escH(o.target_doctor_name) : 'All Doctors'}</td>
@@ -337,6 +415,7 @@ async function loadHospOffers() {
 async function submitHospOffer(e) {
     e.preventDefault();
     const model = document.getElementById('hFundModel').value;
+    const targetBidVal = document.getElementById('hBranch')?.value;
     const payload = {
         code: document.getElementById('hCode').value.trim().toUpperCase(),
         title: document.getElementById('hTitle').value.trim(),
@@ -349,6 +428,7 @@ async function submitHospOffer(e) {
         discount_value: parseFloat(document.getElementById('hDiscVal').value || '0'),
         max_discount_amount: document.getElementById('hMaxCap').value ? parseFloat(document.getElementById('hMaxCap').value) : null,
         min_consultation_amount: parseFloat(document.getElementById('hMinAmt').value || '0'),
+        target_branch_id: targetBidVal ? parseInt(targetBidVal, 10) : null,
         target_doctor_id: document.getElementById('hDoctor').value ? parseInt(document.getElementById('hDoctor').value, 10) : null,
         budget_limit: parseFloat(document.getElementById('hBudget').value || '0'),
         per_patient_limit: parseInt(document.getElementById('hPerPatient').value || '1', 10),
@@ -361,6 +441,7 @@ async function submitHospOffer(e) {
         const res = await hOfferFetch('/hospital/offers', { method: 'POST', body: JSON.stringify(payload) });
         toastHosp(res.message || 'Submitted for Admin approval!');
         e.target.reset();
+        await loadHospBranches();
         toggleHospJointFields();
         loadHospOverview();
         switchHospTab('campaigns');
@@ -382,7 +463,7 @@ async function toggleHospOffer(id) {
 
 async function loadHospRedemptions() {
     try {
-        const data = await hOfferFetch('/hospital/offers/redemptions');
+        const data = await hOfferFetch('/hospital/offers/redemptions' + buildBranchQuery('?'));
         const rows = data.redemptions || [];
         document.getElementById('hospRedemptionsList').innerHTML = rows.length ? `<table class="h-table">
             <thead><tr><th>Coupon</th><th>Orig Fee</th><th>Hospital Discount</th><th>Q-Arovia Co-Fund</th><th>Final Paid</th><th>Net Settlement</th><th>Status</th></tr></thead>
@@ -403,9 +484,12 @@ async function loadHospRedemptions() {
 
 document.addEventListener('DOMContentLoaded', async () => {
     if (typeof verifyHospitalSessionRole === "function") {
-        const me = await verifyHospitalSessionRole({ ownerOnly: true, redirectUrl: "dashboard.html" });
-        if (!me || me.is_staff) return;
+        hospOfferActor = await verifyHospitalSessionRole({ ownerOnly: true, allowBranchManager: true, redirectUrl: "dashboard.html" });
+        const role = hospOfferActor ? (hospOfferActor.account_role || (hospOfferActor.is_staff ? "hospital_staff" : "hospital_owner")) : "";
+        if (!hospOfferActor || role === "hospital_staff") return;
     }
+    await loadHospBranches();
+    document.getElementById('hBranch')?.addEventListener('change', loadHospDoctors);
     loadHospDoctors();
     loadHospOverview();
     loadHospOffers();

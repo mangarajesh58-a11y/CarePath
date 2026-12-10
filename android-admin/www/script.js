@@ -994,7 +994,14 @@ function renderHospitalsTable(hospitals) {
                         style="width: 44px; height: 44px; border-radius: 8px; object-fit: cover; border: 1px solid #e2e8f0; background: #f8fafc; flex-shrink: 0;"
                         onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1586773860418-d37222d8fce3?auto=format&fit=crop&w=120&q=80';"
                     >
-                    <div><strong>${escapeHtml(hospital.name || "-")}</strong></div>
+                    <div>
+                        <strong>${escapeHtml(hospital.name || "-")}</strong>
+                        ${(Number(hospital.branches_count || 0) > 0 || (Array.isArray(hospital.branches) && hospital.branches.length > 0)) ? `
+                            <div style="font-size:11px; color:#1d4ed8; font-weight:700; margin-top:2px;">
+                                📍 ${Number(hospital.branches_count || hospital.branches.length)} Branch${Number(hospital.branches_count || hospital.branches.length) === 1 ? "" : "es"}${(Array.isArray(hospital.branches) && hospital.branches.length > 1) ? ": " + hospital.branches.slice(0, 3).map(b => escapeHtml(b.branch_name || b.city || ("#" + b.id))).join(", ") : ""}
+                            </div>
+                        ` : ""}
+                    </div>
                 </div>
             </td>
             <td>${escapeHtml(hospital.city || "-")}</td>
@@ -1478,7 +1485,8 @@ async function viewHospital(id) {
                                 <strong>${esc(b.branch_name || b.name)}</strong> ${b.is_primary ? '<span style="background:#dcfce7;color:#166534;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:700;">Main</span>' : ''}
                                 <span style="color:#64748b;">(${esc(b.branch_code || ("BR-" + b.id))})</span>
                                 <div style="color:#475569;margin-top:2px;">${esc([b.address, b.city].filter(Boolean).join(", ") || "—")} • 📞 ${esc(b.phone || "—")}</div>
-                                <div style="color:#0369a1;font-weight:600;margin-top:2px;">Doctors: ${b.doctors_count ?? 0} • Tokens: ${b.tokens_count ?? 0}</div>
+                                <div style="color:#0369a1;font-weight:600;margin-top:2px;">Doctors: ${b.doctors_count ?? 0} • Tokens: ${b.tokens_count ?? 0} • 📸 ${(b.photos || []).length || b.photo_count || 0} photos</div>
+                                ${Array.isArray(b.specialties) && b.specialties.length ? `<div style="color:#64748b;margin-top:2px;">Specialties: ${esc(b.specialties.join(", "))}</div>` : ""}
                             </div>
                         `).join("") || '<div style="font-size:12px;color:#64748b;">No branches recorded.</div>'}
                     </div>

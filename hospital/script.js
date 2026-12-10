@@ -2950,6 +2950,10 @@ async function addDoctor() {
     const chosenBranchId = branchSelectEl && branchSelectEl.value
         ? Number(branchSelectEl.value)
         : (typeof getActiveBranchId === "function" ? getActiveBranchId() : null);
+    const extraBranchIds = Array.from(document.querySelectorAll('input[name="doctorBranchIds"]:checked'))
+        .map(el => Number(el.value))
+        .filter(Boolean);
+    const mergedBranchIds = Array.from(new Set([...(chosenBranchId ? [Number(chosenBranchId)] : []), ...extraBranchIds]));
 
 
     if (!name) {
@@ -3074,6 +3078,8 @@ async function addDoctor() {
                             is_available:
                                 isAvailable,
 
+                            ...(mergedBranchIds.length > 1 ? { branch_ids: mergedBranchIds } : {}),
+
                             ...(chosenBranchId ? { branch_id: chosenBranchId } : {})
 
                         })
@@ -3110,16 +3116,24 @@ async function addDoctor() {
 
         }
 
-        const newDoctor = data.doctor;
+        const newDoctor = data.doctor || (Array.isArray(data.doctors) ? data.doctors[0] : null);
+        const createdDoctors = Array.isArray(data.doctors) ? data.doctors : (newDoctor ? [newDoctor] : []);
 
         // Instant UI update without blocking on photo upload or full list refetch
-        if (newDoctor) {
+        if (createdDoctors.length) {
+            const activeFilterBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+            const toInsert = activeFilterBid
+                ? createdDoctors.filter(cd => Number(cd.branch_id) === Number(activeFilterBid))
+                : createdDoctors;
             const existing = Array.isArray(window.allHospitalDoctors) ? window.allHospitalDoctors.slice() : [];
-            const filtered = existing.filter(d => Number(d.id) !== Number(newDoctor.id));
-            filtered.unshift(newDoctor);
+            const insertedIds = new Set(toInsert.map(x => Number(x.id)));
+            const filtered = [...toInsert, ...existing.filter(d => !insertedIds.has(Number(d.id)))];
             window.allHospitalDoctors = filtered;
             const listEl = document.getElementById("doctorsList");
             if (listEl) renderHospitalDoctorCards(filtered, listEl);
+        }
+        if (typeof loadOrganizationDoctorProfiles === "function") {
+            loadOrganizationDoctorProfiles();
         }
 
         if (photoInput) photoInput.value = "";
@@ -3675,12 +3689,15 @@ function sendHospitalHeartbeat() {
 function populateDoctorBranchSelector() {
     const group = document.getElementById("doctorBranchGroup");
     const sel = document.getElementById("doctorBranchId");
+    const multiWrap = document.getElementById("doctorBranchMultiWrap");
+    const multiChecks = document.getElementById("doctorBranchCheckboxes");
     if (!group || !sel) return;
     const branches = typeof getHospitalBranches === "function" ? getHospitalBranches() : [];
     const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
     const isOwner = typeof isHospitalOwner === "function" ? isHospitalOwner() : true;
     if (!isOwner || branches.length <= 1) {
         group.style.display = "none";
+        if (multiWrap) multiWrap.style.display = "none";
         sel.innerHTML = activeBid ? `<option value="${escapeHtml(activeBid)}" selected>Assigned Branch</option>` : "";
         return;
     }
@@ -3690,10 +3707,144 @@ function populateDoctorBranchSelector() {
         const selected = activeBid ? (Number(activeBid) === Number(b.id)) : Boolean(b.is_primary);
         return `<option value="${escapeHtml(b.id)}"${selected ? " selected" : ""}>${escapeHtml(bLabel)}</option>`;
     }).join("");
+    if (multiWrap && multiChecks) {
+        multiWrap.style.display = "block";
+        multiChecks.innerHTML = branches.map(b => {
+            const bLabel = b.branch_name || b.name || `Branch #${b.id}`;
+            return `<label style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;background:#f8fafc;border:1px solid #cbd5e1;padding:5px 10px;border-radius:8px;cursor:pointer;"><input type="checkbox" name="doctorBranchIds" value="${escapeHtml(b.id)}"> ${escapeHtml(bLabel)}</label>`;
+        }).join("");
+    }
 }
 
+window.allOrgDoctorProfiles = [];
+
+async function loadOrganizationDoctorProfiles() {
+    const card = document.getElementById("orgDoctorDirectoryCard");
+    const host = document.getElementById("orgDoctorProfilesList");
+    if (!card || !host) return;
+    const isOwner = typeof isHospitalOwner === "function" ? isHospitalOwner() : true;
+    if (!isOwner) {
+        card.style.display = "none";
+        return;
+    }
+    card.style.display = "block";
+    try {
+        const res = await fetch(`${API}/hospital/doctor-profiles`, { headers: getHospitalAuthHeaders() });
+        if (!res.ok) throw new Error("Unable to load organization doctor profiles");
+        const data = await res.json();
+        const profiles = Array.isArray(data.profiles) ? data.profiles : [];
+        window.allOrgDoctorProfiles = profiles;
+        if (!profiles.length) {
+            host.innerHTML = `<div class="empty-message">No organization doctor profiles found yet. Add a doctor above to create one.</div>`;
+            return;
+        }
+        host.innerHTML = profiles.map(p => {
+            const assignments = Array.isArray(p.assignments) ? p.assignments : (Array.isArray(p.branch_assignments) ? p.branch_assignments : []);
+            return `
+            <div class="doctor-card" style="margin-bottom:12px;">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+                    <div>
+                        <h3 style="margin:0;font-size:16px;color:#0f172a;">${escapeHtml(p.name)}</h3>
+                        <div style="font-size:12.5px;color:#64748b;">${escapeHtml(p.department || "")}${p.specialization ? " • " + escapeHtml(p.specialization) : ""} • Profile #${p.id}</div>
+                    </div>
+                    <button type="button" onclick="openAssignDoctorModal(${p.id})" style="background:#2563eb;color:#fff;border:none;padding:7px 12px;border-radius:8px;font-weight:700;font-size:12px;cursor:pointer;">+ Assign to Branch</button>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
+                    ${assignments.map(a => `
+                        <span style="display:inline-flex;align-items:center;gap:6px;background:#f1f5f9;border:1px solid #cbd5e1;padding:5px 10px;border-radius:999px;font-size:12px;">
+                            <b>${escapeHtml(a.branch_name || ("Branch #" + a.branch_id))}</b>
+                            <span style="color:#475569;">(${escapeHtml(a.start_time || "09:00")}-${escapeHtml(a.end_time || "17:00")} • ₹${a.token_fee ?? 50}${a.room_number ? " • Rm " + escapeHtml(a.room_number) : ""})</span>
+                            ${assignments.length > 1 ? `<button type="button" onclick="unassignDoctorFromBranch(${p.id}, ${a.branch_id})" title="Unassign from branch" style="background:none;border:none;color:#dc2626;font-weight:800;cursor:pointer;padding:0 2px;">&times;</button>` : ""}
+                        </span>
+                    `).join("") || `<span style="font-size:12px;color:#64748b;">Not assigned to any branch yet.</span>`}
+                </div>
+            </div>`;
+        }).join("");
+    } catch (err) {
+        host.innerHTML = `<p style="color:#dc2626;">${escapeHtml(err.message || "Failed to load organization profiles.")}</p>`;
+    }
+}
+
+function openAssignDoctorModal(profileId) {
+    const profile = (window.allOrgDoctorProfiles || []).find(p => Number(p.id) === Number(profileId));
+    const modal = document.getElementById("assignDoctorBranchModal");
+    const boxHost = document.getElementById("assignBranchCheckboxes");
+    if (!modal || !boxHost || !profile) return;
+    document.getElementById("assignProfileId").value = String(profile.id);
+    document.getElementById("assignModalTitle").textContent = `Assign ${profile.name} to Branch(es)`;
+    document.getElementById("assignTokenFee").value = profile.default_token_fee != null ? String(profile.default_token_fee) : "";
+    const existingBids = new Set(((profile.assignments || profile.branch_assignments) || []).map(a => Number(a.branch_id)));
+    const branches = typeof getHospitalBranches === "function" ? getHospitalBranches() : [];
+    boxHost.innerHTML = branches.map(b => `
+        <label style="display:inline-flex;align-items:center;gap:6px;background:${existingBids.has(Number(b.id)) ? "#dcfce7" : "#f8fafc"};border:1px solid #cbd5e1;padding:6px 10px;border-radius:8px;font-size:12.5px;cursor:pointer;">
+            <input type="checkbox" name="assignTargetBranchIds" value="${escapeHtml(b.id)}" ${existingBids.has(Number(b.id)) ? "checked" : ""}>
+            ${escapeHtml(b.branch_name || b.name || ("Branch #" + b.id))}
+        </label>`).join("");
+    modal.style.display = "flex";
+}
+
+function closeAssignDoctorModal() {
+    const modal = document.getElementById("assignDoctorBranchModal");
+    if (modal) modal.style.display = "none";
+}
+
+async function submitAssignDoctorBranches(e) {
+    e.preventDefault();
+    const profileId = document.getElementById("assignProfileId").value;
+    const branchIds = Array.from(document.querySelectorAll('input[name="assignTargetBranchIds"]:checked'))
+        .map(el => Number(el.value))
+        .filter(Boolean);
+    if (!branchIds.length) {
+        alert("Please select at least one branch.");
+        return;
+    }
+    const feeRaw = document.getElementById("assignTokenFee").value.trim();
+    const res = await fetch(`${API}/hospital/doctor-profiles/${profileId}/assign-branches`, {
+        method: "POST",
+        headers: getHospitalAuthHeaders(true),
+        body: JSON.stringify({
+            branch_ids: branchIds,
+            room_number: document.getElementById("assignRoomNumber").value.trim() || null,
+            token_fee: feeRaw ? parseFloat(feeRaw) : null,
+            start_time: document.getElementById("assignStartTime").value || "09:00",
+            end_time: document.getElementById("assignEndTime").value || "17:00",
+            available_days: document.getElementById("assignAvailDays").value.trim() || "Mon,Tue,Wed,Thu,Fri,Sat"
+        })
+    });
+    const data = await readJsonResponse(res);
+    if (!res.ok) {
+        alert(getErrorMessage(data, "Unable to assign branches."));
+        return;
+    }
+    closeAssignDoctorModal();
+    await Promise.all([loadDoctors(), loadOrganizationDoctorProfiles()]);
+}
+
+async function unassignDoctorFromBranch(profileId, branchId) {
+    if (!confirm("Remove this doctor's assignment from the selected branch?")) return;
+    const res = await fetch(`${API}/hospital/doctor-profiles/${profileId}/branches/${branchId}`, {
+        method: "DELETE",
+        headers: getHospitalAuthHeaders()
+    });
+    const data = await readJsonResponse(res);
+    if (!res.ok) {
+        alert(getErrorMessage(data, "Unable to unassign doctor from branch."));
+        return;
+    }
+    await Promise.all([loadDoctors(), loadOrganizationDoctorProfiles()]);
+}
+
+window.loadOrganizationDoctorProfiles = loadOrganizationDoctorProfiles;
+window.openAssignDoctorModal = openAssignDoctorModal;
+window.closeAssignDoctorModal = closeAssignDoctorModal;
+window.submitAssignDoctorBranches = submitAssignDoctorBranches;
+window.unassignDoctorFromBranch = unassignDoctorFromBranch;
+
 if (typeof window !== "undefined") {
-    document.addEventListener("DOMContentLoaded", populateDoctorBranchSelector);
+    document.addEventListener("DOMContentLoaded", function () {
+        populateDoctorBranchSelector();
+        loadOrganizationDoctorProfiles();
+    });
     window.addEventListener("qarovia:branch-changed", function () {
         populateDoctorBranchSelector();
         if (document.getElementById("doctorsList")) {

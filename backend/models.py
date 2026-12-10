@@ -155,6 +155,7 @@ class Doctor(Base):
     hospital_id = Column(Integer, nullable=False, index=True)
     organization_id = Column(Integer, nullable=True, index=True)
     branch_id = Column(Integer, nullable=True, index=True)
+    doctor_profile_id = Column(Integer, ForeignKey("organization_doctor_profiles.id", ondelete="SET NULL"), nullable=True, index=True)
 
     name = Column(String(255), nullable=False)
     department = Column(String(255), nullable=False)
@@ -437,6 +438,7 @@ class HospitalClosure(Base):
     hospital_id = Column(Integer, nullable=False, index=True)
     organization_id = Column(Integer, nullable=True, index=True)
     branch_id = Column(Integer, nullable=True, index=True)
+    doctor_profile_id = Column(Integer, ForeignKey("organization_doctor_profiles.id", ondelete="SET NULL"), nullable=True, index=True)
     closure_date = Column(Date, nullable=False, index=True)
     reason = Column(String(500), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -446,6 +448,7 @@ class HospitalAdvertisement(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     hospital_id = Column(Integer, nullable=False, index=True)
+    branch_id = Column(Integer, nullable=True, index=True)
     title = Column(String(255), nullable=False)
     description = Column(String(1000), nullable=True)
     image_url = Column(String(500), nullable=True)
@@ -491,6 +494,7 @@ class HospitalDirectMessage(Base):
     hospital_id = Column(Integer, nullable=False, index=True)
     organization_id = Column(Integer, nullable=True, index=True)
     branch_id = Column(Integer, nullable=True, index=True)
+    doctor_profile_id = Column(Integer, ForeignKey("organization_doctor_profiles.id", ondelete="SET NULL"), nullable=True, index=True)
     sender_role = Column(String(50), nullable=False)  # 'admin', 'hospital', or 'patient'
     sender_name = Column(String(255), nullable=True)
     patient_phone = Column(String(50), nullable=True, index=True)
@@ -671,6 +675,7 @@ class OfferCampaign(Base):
     funding_model = Column(String(30), default="platform", nullable=False, index=True)  # platform, hospital, joint, bank
     owner_role = Column(String(20), default="admin", nullable=False)  # admin, hospital
     owner_hospital_id = Column(Integer, nullable=True, index=True)
+    owner_branch_id = Column(Integer, nullable=True, index=True)
     status = Column(String(30), default="active", nullable=False, index=True)  # draft, pending_approval, approved, active, paused, rejected, expired
     budget_limit = Column(Numeric(12, 2), default=0.00, nullable=False)
     budget_spent = Column(Numeric(12, 2), default=0.00, nullable=False)
@@ -709,6 +714,7 @@ class Offer(Base):
     bank_share_pct = Column(Numeric(5, 2), default=0.00, nullable=False)
 
     target_hospital_id = Column(Integer, nullable=True, index=True)
+    target_branch_id = Column(Integer, nullable=True, index=True)
     target_doctor_id = Column(Integer, nullable=True, index=True)
     new_patient_only = Column(Boolean, default=False, nullable=False)
     first_booking_only = Column(Boolean, default=False, nullable=False)
@@ -809,6 +815,7 @@ class OfferRedemption(Base):
     coupon_code = Column(String(64), nullable=False, index=True)
     patient_id = Column(Integer, nullable=False, index=True)
     hospital_id = Column(Integer, nullable=False, index=True)
+    branch_id = Column(Integer, nullable=True, index=True)
     doctor_id = Column(Integer, nullable=True, index=True)
     token_id = Column(Integer, nullable=True, index=True)
     cashfree_order_id = Column(String(255), nullable=True, unique=True, index=True)
@@ -858,6 +865,7 @@ class DiscountLedger(Base):
     redemption_id = Column(Integer, nullable=True, index=True)
     token_id = Column(Integer, nullable=True, index=True)
     hospital_id = Column(Integer, nullable=True, index=True)
+    branch_id = Column(Integer, nullable=True, index=True)
     patient_id = Column(Integer, nullable=True, index=True)
     cashfree_order_id = Column(String(255), nullable=True, index=True)
     is_reversal = Column(Boolean, default=False, nullable=False)
@@ -1126,21 +1134,78 @@ class HospitalBranch(Base):
     organization_id = Column(Integer, ForeignKey("hospital_organizations.id", ondelete="CASCADE"), nullable=True, index=True)
     branch_code = Column(String(40), nullable=True, index=True)
     branch_name = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
     city = Column(String(120), nullable=True)
     address = Column(Text, nullable=True)
     phone = Column(String(50), nullable=True)
     email = Column(String(255), nullable=True)
+    logo_url = Column(String(500), nullable=True)
+    logo_base64 = deferred(Column(Text, nullable=True))
+    cover_image_url = Column(String(500), nullable=True)
     opening_time = Column(String(10), default="09:00", nullable=True)
     closing_time = Column(String(10), default="21:00", nullable=True)
     break_start_time = Column(String(10), default="13:00", nullable=True)
     break_end_time = Column(String(10), default="14:00", nullable=True)
+    available_days = Column(String(120), nullable=True)
     daily_token_limit = Column(Integer, default=100, nullable=True)
+    token_fee = Column(Integer, nullable=True)
     ambulance_phone = Column(String(50), nullable=True)
     latitude = Column(String(50), nullable=True)
     longitude = Column(String(50), nullable=True)
     opd_rooms_json = Column(Text, nullable=True)
     facilities_json = Column(Text, nullable=True)
+    departments_json = Column(Text, nullable=True)
+    specialties_json = Column(Text, nullable=True)
     is_primary = Column(Boolean, default=False, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=True)
+
+
+class HospitalBranchPhoto(Base):
+    """Stores independent logo and multiple gallery photographs isolated strictly by branch_id."""
+    __tablename__ = "hospital_branch_photos"
+
+    __table_args__ = (
+        Index("idx_branch_photos_branch_cover", "branch_id", "is_cover", "sort_order"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("hospital_organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    hospital_id = Column(Integer, ForeignKey("hospitals.id", ondelete="CASCADE"), nullable=False, index=True)
+    branch_id = Column(Integer, ForeignKey("hospital_branches.id", ondelete="CASCADE"), nullable=False, index=True)
+    photo_type = Column(String(30), default="gallery", nullable=False, index=True)  # gallery | cover | logo
+    image_url = Column(String(500), nullable=False)
+    storage_object_key = Column(String(500), nullable=True, index=True)
+    content_type = Column(String(100), nullable=True)
+    photo_base64 = deferred(Column(Text, nullable=True))
+    caption = Column(String(255), nullable=True)
+    is_cover = Column(Boolean, default=False, nullable=False)
+    sort_order = Column(Integer, default=0, nullable=False)
+    uploaded_by_user_id = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class OrganizationDoctorProfile(Base):
+    """Canonical organization-level doctor identity assignable across multiple branches without duplicating doctor identity."""
+    __tablename__ = "organization_doctor_profiles"
+
+    __table_args__ = (
+        Index("idx_org_doc_profile_org_dept", "organization_id", "department"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("hospital_organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    hospital_id = Column(Integer, ForeignKey("hospitals.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(255), nullable=False)
+    department = Column(String(255), nullable=False)
+    specialization = Column(String(255), nullable=True)
+    experience = Column(String(100), nullable=True)
+    qualification = Column(String(255), nullable=True)
+    bio = Column(Text, nullable=True)
+    image_url = Column(String(500), nullable=True)
+    photo_base64 = deferred(Column(Text, nullable=True))
+    default_token_fee = Column(Integer, default=50, nullable=True)
     is_active = Column(Boolean, default=True, nullable=False, index=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=True)

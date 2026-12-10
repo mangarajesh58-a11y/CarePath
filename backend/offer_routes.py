@@ -28,6 +28,7 @@ from models import (
     OfferNotification,
     Token,
     Hospital,
+    HospitalBranch,
     Doctor,
     Patient,
 )
@@ -93,6 +94,7 @@ class OfferCreateRequest(BaseModel):
     bank_fixed_cap: Optional[float] = Field(default=None, ge=0)
 
     target_hospital_id: Optional[int] = None
+    target_branch_id: Optional[int] = None
     target_doctor_id: Optional[int] = None
     new_patient_only: bool = False
     first_booking_only: bool = False
@@ -121,6 +123,7 @@ class OfferUpdateRequest(BaseModel):
     max_discount_amount: Optional[float] = Field(default=None, ge=0)
     min_consultation_amount: Optional[float] = Field(default=None, ge=0)
     target_hospital_id: Optional[int] = None
+    target_branch_id: Optional[int] = None
     target_doctor_id: Optional[int] = None
     new_patient_only: Optional[bool] = None
     first_booking_only: Optional[bool] = None
@@ -185,6 +188,7 @@ class BankSponsorshipVerifyRequest(BaseModel):
 class CouponValidateRequest(BaseModel):
     coupon_code: str = Field(..., min_length=1, max_length=64)
     hospital_id: Optional[int] = None
+    branch_id: Optional[int] = None
     doctor_id: Optional[int] = None
     consultation_amount: Optional[float] = Field(default=None, ge=0)
 
@@ -211,10 +215,12 @@ def build_offer_router(
             return []
         camp_ids = {o.campaign_id for o in offers if o.campaign_id}
         hosp_ids = {o.target_hospital_id for o in offers if o.target_hospital_id}
+        branch_ids = {getattr(o, "target_branch_id", None) for o in offers if getattr(o, "target_branch_id", None)}
         doc_ids = {o.target_doctor_id for o in offers if o.target_doctor_id}
 
         camps = {c.id: c for c in db.query(OfferCampaign).filter(OfferCampaign.id.in_(camp_ids)).all()} if camp_ids else {}
         hosps = {h.id: h.name for h in db.query(Hospital).filter(Hospital.id.in_(hosp_ids)).all()} if hosp_ids else {}
+        brs = {b.id: b.branch_name for b in db.query(HospitalBranch).filter(HospitalBranch.id.in_(branch_ids)).all()} if branch_ids else {}
         docs = {d.id: d.name for d in db.query(Doctor).filter(Doctor.id.in_(doc_ids)).all()} if doc_ids else {}
 
         return [
@@ -223,6 +229,7 @@ def build_offer_router(
                 campaign=camps.get(o.campaign_id),
                 hospital_name=hosps.get(o.target_hospital_id),
                 doctor_name=docs.get(o.target_doctor_id),
+                branch_name=brs.get(getattr(o, "target_branch_id", None)),
             )
             for o in offers
         ]
@@ -1184,27 +1191,79 @@ def build_offer_router(
         )
 
     # ============================================================
-    # 2. HOSPITAL ENDPOINTS (SCOPED STRICTLY TO OWN HOSPITAL)
+    # 2. HOSPITAL ENDPOINTS (OWNER + BRANCH MANAGER ISOLATION)
     # ============================================================
+
+    def _resolve_offer_actor(db: Session, current_user: dict, requested_branch_id: Optional[int] = None) -> Tuple[str, int, Optional[int]]:
+        """
+        Resolves (account_role, hospital_id, scoped_branch_id) for Hospital Offers.
+        - hospital_owner: scoped_branch_id = requested_branch_id (validated to own hospital) or None (all branches).
+        - branch_manager: strictly locked to assigned branch_id; passing any other branch_id raises HTTP 403.
+        - hospital_staff: blocked with HTTP 403.
+        """
+        hosp_id = int(current_user["user_id"])
+        staff_id = current_user.get("staff_id")
+        if staff_id is None:
+            acc_role = "hospital_owner"
+        else:
+            explicit = str(current_user.get("account_role") or "").strip().lower()
+            staff_role = str(current_user.get("staff_role") or "").strip().lower()
+            if explicit == "branch_manager" or staff_role == "branch_manager":
+                acc_role = "branch_manager"
+            else:
+                raise HTTPException(status_code=403, detail="Only Hospital Owner or Branch Manager can manage promotional offers.")
+
+        if acc_role == "hospital_owner":
+            if requested_branch_id is None:
+                return acc_role, hosp_id, None
+            br = db.query(HospitalBranch).filter(
+                HospitalBranch.id == int(requested_branch_id),
+                HospitalBranch.is_active == True,
+            ).first()
+            if not br or int(br.hospital_id) != hosp_id:
+                raise HTTPException(status_code=403, detail="Target branch does not belong to your hospital.")
+            return acc_role, hosp_id, int(br.id)
+
+        own_bid = current_user.get("branch_id")
+        if own_bid is None:
+            prim = db.query(HospitalBranch).filter(
+                HospitalBranch.hospital_id == hosp_id,
+                HospitalBranch.is_active == True,
+            ).order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).first()
+            own_bid = prim.id if prim else None
+        if requested_branch_id is not None and own_bid is not None and int(requested_branch_id) != int(own_bid):
+            raise HTTPException(status_code=403, detail="Branch Managers can only manage offers for their assigned branch.")
+        if own_bid is None:
+            raise HTTPException(status_code=403, detail="No branch assigned to this manager account.")
+        return acc_role, hosp_id, int(own_bid)
 
     @router.get("/hospital/offers/overview", tags=["Offers & Discounts - Hospital"])
     def hospital_offers_overview(
+        branch_id: Optional[int] = Query(default=None),
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        if current_user.get("staff_id") is not None:
-            raise HTTPException(status_code=403, detail="Only Hospital Owner can access offers overview.")
-        hosp_id = int(current_user["user_id"])
-        offers = db.query(Offer).filter(
+        acc_role, hosp_id, scoped_bid = _resolve_offer_actor(db, current_user, branch_id)
+        oq = db.query(Offer).filter(
             or_(Offer.target_hospital_id == hosp_id, and_(Offer.created_by_role == "hospital", Offer.created_by_id == hosp_id))
-        ).all()
-        agg = db.query(
+        )
+        if scoped_bid is not None:
+            if acc_role == "branch_manager":
+                oq = oq.filter(Offer.target_branch_id == scoped_bid)
+            else:
+                oq = oq.filter(or_(Offer.target_branch_id == scoped_bid, Offer.target_branch_id.is_(None)))
+        offers = oq.all()
+
+        agg_q = db.query(
             func.count(OfferRedemption.id),
             func.coalesce(func.sum(OfferRedemption.hospital_discount), 0),
             func.coalesce(func.sum(OfferRedemption.platform_discount), 0),
             func.coalesce(func.sum(OfferRedemption.total_discount), 0),
             func.coalesce(func.sum(OfferRedemption.hospital_settlement_amount), 0),
-        ).filter(OfferRedemption.hospital_id == hosp_id, OfferRedemption.status == "CONFIRMED").one()
+        ).filter(OfferRedemption.hospital_id == hosp_id, OfferRedemption.status == "CONFIRMED")
+        if scoped_bid is not None:
+            agg_q = agg_q.filter(OfferRedemption.branch_id == scoped_bid)
+        agg = agg_q.one()
 
         notifs = (
             db.query(OfferNotification)
@@ -1216,6 +1275,7 @@ def build_offer_router(
 
         return {
             "success": True,
+            "branch_id": scoped_bid,
             "counts": {
                 "total_campaigns": len(offers),
                 "approved": sum(1 for o in offers if o.approval_status == "APPROVED"),
@@ -1237,19 +1297,21 @@ def build_offer_router(
 
     @router.get("/hospital/offers", tags=["Offers & Discounts - Hospital"])
     def hospital_list_offers(
+        branch_id: Optional[int] = Query(default=None),
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        if current_user.get("staff_id") is not None:
-            raise HTTPException(status_code=403, detail="Only Hospital Owner can access hospital offers.")
-        hosp_id = int(current_user["user_id"])
-        offers = (
-            db.query(Offer)
-            .filter(or_(Offer.target_hospital_id == hosp_id, and_(Offer.created_by_role == "hospital", Offer.created_by_id == hosp_id)))
-            .order_by(Offer.id.desc())
-            .all()
+        acc_role, hosp_id, scoped_bid = _resolve_offer_actor(db, current_user, branch_id)
+        q = db.query(Offer).filter(
+            or_(Offer.target_hospital_id == hosp_id, and_(Offer.created_by_role == "hospital", Offer.created_by_id == hosp_id))
         )
-        return {"success": True, "offers": _serialize_offers_batch(db, offers)}
+        if scoped_bid is not None:
+            if acc_role == "branch_manager":
+                q = q.filter(Offer.target_branch_id == scoped_bid)
+            else:
+                q = q.filter(or_(Offer.target_branch_id == scoped_bid, Offer.target_branch_id.is_(None)))
+        offers = q.order_by(Offer.id.desc()).all()
+        return {"success": True, "branch_id": scoped_bid, "offers": _serialize_offers_batch(db, offers)}
 
     @router.post("/hospital/offers", tags=["Offers & Discounts - Hospital"])
     def hospital_create_offer(
@@ -1257,9 +1319,7 @@ def build_offer_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        if current_user.get("staff_id") is not None:
-            raise HTTPException(status_code=403, detail="Only Hospital Owner can create promotional offers.")
-        hosp_id = int(current_user["user_id"])
+        acc_role, hosp_id, scoped_bid = _resolve_offer_actor(db, current_user, getattr(data, "target_branch_id", None))
         code_clean = data.code.strip().upper().replace(" ", "")
         if db.query(Offer).filter(func.upper(Offer.code) == code_clean).first():
             raise HTTPException(status_code=400, detail=f"Coupon code '{code_clean}' is already taken.")
@@ -1268,9 +1328,6 @@ def build_offer_router(
         if f_model not in ("hospital", "joint"):
             raise HTTPException(status_code=403, detail="Hospitals can only create hospital-funded or joint-funded campaign requests.")
 
-        # Hospital users must NEVER grant unilateral Q-Arovia platform contributions:
-        # For 'hospital', platform share is forced 0% and hospital share 100%.
-        # For 'joint', hospital proposes shares, requiring mandatory Admin approval before activation!
         if f_model == "hospital":
             h_pct, p_pct, b_pct = HUNDRED, ZERO, ZERO
         else:
@@ -1283,6 +1340,8 @@ def build_offer_router(
             doc = db.query(Doctor).filter(Doctor.id == data.target_doctor_id, Doctor.hospital_id == hosp_id).first()
             if not doc:
                 raise HTTPException(status_code=403, detail="You can only target doctors registered at your own hospital.")
+            if scoped_bid is not None and getattr(doc, "branch_id", None) is not None and int(doc.branch_id) != int(scoped_bid):
+                raise HTTPException(status_code=403, detail="Selected doctor does not belong to the selected branch.")
 
         budget_dec = q_dec(data.budget_limit)
         camp = OfferCampaign(
@@ -1292,6 +1351,7 @@ def build_offer_router(
             funding_model=f_model,
             owner_role="hospital",
             owner_hospital_id=hosp_id,
+            owner_branch_id=scoped_bid,
             status="pending_approval",
             budget_limit=budget_dec,
             starts_at=data.starts_at,
@@ -1315,6 +1375,7 @@ def build_offer_router(
             platform_share_pct=p_pct,
             bank_share_pct=ZERO,
             target_hospital_id=hosp_id,
+            target_branch_id=scoped_bid,
             target_doctor_id=data.target_doctor_id,
             new_patient_only=data.new_patient_only,
             first_booking_only=data.first_booking_only,
@@ -1351,7 +1412,7 @@ def build_offer_router(
             db, "HOSPITAL_SUBMITTED_CAMPAIGN", "hospital",
             actor_id=hosp_id, actor_email=current_user.get("email"),
             offer_id=offer.id, campaign_id=camp.id, previous_status=None, new_status="PENDING",
-            remarks=f"Model={f_model} H={h_pct}% P={p_pct}% Budget=₹{budget_dec}",
+            remarks=f"Model={f_model} H={h_pct}% P={p_pct}% Branch={scoped_bid} Budget=₹{budget_dec}",
         )
         create_offer_notification(
             db, "admin", None, "pending_hospital_campaign",
@@ -1369,16 +1430,15 @@ def build_offer_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        if current_user.get("staff_id") is not None:
-            raise HTTPException(status_code=403, detail="Only Hospital Owner can modify promotional offers.")
-        hosp_id = int(current_user["user_id"])
+        acc_role, hosp_id, scoped_bid = _resolve_offer_actor(db, current_user, getattr(data, "target_branch_id", None))
         offer = db.query(Offer).filter(Offer.id == offer_id).first()
         if not offer:
             raise HTTPException(status_code=404, detail="Offer not found.")
         if offer.created_by_role != "hospital" or int(offer.created_by_id or 0) != hosp_id:
             raise HTTPException(status_code=403, detail="Unauthorized to modify this offer.")
+        if acc_role == "branch_manager" and int(getattr(offer, "target_branch_id", None) or 0) != int(scoped_bid):
+            raise HTTPException(status_code=403, detail="Branch Managers can only modify offers belonging to their own branch.")
 
-        # Hospital users must NEVER modify Q-Arovia platform contributions
         if data.platform_share_pct is not None and q_dec(data.platform_share_pct) != q_dec(offer.platform_share_pct):
             raise HTTPException(status_code=403, detail="Hospital users cannot modify Q-Arovia platform funding contribution.")
         if data.bank_share_pct is not None and q_dec(data.bank_share_pct) != q_dec(offer.bank_share_pct):
@@ -1390,10 +1450,14 @@ def build_offer_router(
             offer.description = data.description
         if data.min_consultation_amount is not None:
             offer.min_consultation_amount = q_dec(data.min_consultation_amount)
+        if getattr(data, "target_branch_id", None) is not None and acc_role == "hospital_owner":
+            offer.target_branch_id = scoped_bid
         if data.target_doctor_id is not None:
             doc = db.query(Doctor).filter(Doctor.id == data.target_doctor_id, Doctor.hospital_id == hosp_id).first()
             if not doc:
                 raise HTTPException(status_code=403, detail="Doctor does not belong to your hospital.")
+            if scoped_bid is not None and getattr(doc, "branch_id", None) is not None and int(doc.branch_id) != int(scoped_bid):
+                raise HTTPException(status_code=403, detail="Doctor does not belong to this branch.")
             offer.target_doctor_id = data.target_doctor_id
         if data.is_active is not None and offer.approval_status == "APPROVED":
             offer.is_active = data.is_active
@@ -1407,14 +1471,14 @@ def build_offer_router(
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        if current_user.get("staff_id") is not None:
-            raise HTTPException(status_code=403, detail="Only Hospital Owner can toggle promotional offers.")
-        hosp_id = int(current_user["user_id"])
+        acc_role, hosp_id, scoped_bid = _resolve_offer_actor(db, current_user, None)
         offer = db.query(Offer).filter(Offer.id == offer_id).first()
         if not offer:
             raise HTTPException(status_code=404, detail="Offer not found.")
         if int(offer.target_hospital_id or 0) != hosp_id and int(offer.created_by_id or 0) != hosp_id:
             raise HTTPException(status_code=403, detail="Unauthorized to toggle another hospital's offer.")
+        if acc_role == "branch_manager" and int(getattr(offer, "target_branch_id", None) or 0) != int(scoped_bid):
+            raise HTTPException(status_code=403, detail="Branch Managers can only toggle offers belonging to their own branch.")
         if offer.approval_status != "APPROVED":
             raise HTTPException(status_code=400, detail="Only approved offers can be activated/paused.")
         offer.is_active = not bool(offer.is_active)
@@ -1424,25 +1488,23 @@ def build_offer_router(
 
     @router.get("/hospital/offers/redemptions", tags=["Offers & Discounts - Hospital"])
     def hospital_offer_redemptions(
+        branch_id: Optional[int] = Query(default=None),
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        if current_user.get("staff_id") is not None:
-            raise HTTPException(status_code=403, detail="Only Hospital Owner can access offer redemptions.")
-        hosp_id = int(current_user["user_id"])
-        rows = (
-            db.query(OfferRedemption)
-            .filter(OfferRedemption.hospital_id == hosp_id)
-            .order_by(OfferRedemption.id.desc())
-            .limit(200)
-            .all()
-        )
+        acc_role, hosp_id, scoped_bid = _resolve_offer_actor(db, current_user, branch_id)
+        rq = db.query(OfferRedemption).filter(OfferRedemption.hospital_id == hosp_id)
+        if scoped_bid is not None:
+            rq = rq.filter(OfferRedemption.branch_id == scoped_bid)
+        rows = rq.order_by(OfferRedemption.id.desc()).limit(200).all()
         return {
             "success": True,
+            "branch_id": scoped_bid,
             "redemptions": [
                 {
                     "id": r.id,
                     "coupon_code": r.coupon_code,
+                    "branch_id": getattr(r, "branch_id", None),
                     "doctor_id": r.doctor_id,
                     "token_id": r.token_id,
                     "status": r.status,
@@ -1465,6 +1527,7 @@ def build_offer_router(
     @router.get("/offers/available", tags=["Offers & Discounts - Patient"])
     def list_available_offers(
         hospital_id: Optional[int] = None,
+        branch_id: Optional[int] = None,
         doctor_id: Optional[int] = None,
         consultation_amount: Optional[float] = None,
         request: Request = None,
@@ -1491,6 +1554,8 @@ def build_offer_router(
         )
         if hospital_id is not None:
             q = q.filter(or_(Offer.target_hospital_id == None, Offer.target_hospital_id == hospital_id))
+        if branch_id is not None:
+            q = q.filter(or_(Offer.target_branch_id == None, Offer.target_branch_id == branch_id))
         if doctor_id is not None:
             q = q.filter(or_(Offer.target_doctor_id == None, Offer.target_doctor_id == doctor_id))
 
@@ -1500,7 +1565,7 @@ def build_offer_router(
 
         for item, o_obj in zip(serialized, offers):
             if consultation_amount is not None:
-                ok, reason = validate_offer_eligibility(db, o_obj, patient_id, hospital_id, doctor_id, consult_dec, now)
+                ok, reason = validate_offer_eligibility(db, o_obj, patient_id, hospital_id, doctor_id, consult_dec, now, branch_id=branch_id)
                 item["is_eligible_for_me"] = ok
                 item["ineligible_reason"] = None if ok else reason
                 fin = compute_offer_financial_breakdown(db, consult_dec, o_obj, ZERO, ZERO)
@@ -1626,6 +1691,7 @@ def build_offer_router(
         # Resolve authoritative consultation amount on server when doctor_id provided
         consult_amt = q_dec(data.consultation_amount) if data.consultation_amount is not None else ZERO
         hosp_id = data.hospital_id
+        branch_id = getattr(data, "branch_id", None)
         doc_id = data.doctor_id
         if doc_id is not None:
             doc = db.query(Doctor).filter(Doctor.id == doc_id).first()
@@ -1633,8 +1699,10 @@ def build_offer_router(
                 consult_amt = q_dec(doc.token_fee if doc.token_fee is not None else 0)
                 if hosp_id is None:
                     hosp_id = doc.hospital_id
+                if branch_id is None:
+                    branch_id = getattr(doc, "branch_id", None)
 
-        ok, reason = validate_offer_eligibility(db, offer, patient_id, hosp_id, doc_id, consult_amt)
+        ok, reason = validate_offer_eligibility(db, offer, patient_id, hosp_id, doc_id, consult_amt, branch_id=branch_id)
         if not ok:
             raise HTTPException(status_code=400, detail=reason)
 

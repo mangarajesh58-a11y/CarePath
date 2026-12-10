@@ -1494,8 +1494,11 @@ async function loadCheckoutAvailableOffers() {
         const docId = getSelectedDoctorId();
         const tok = getPatientToken();
         const headers = tok ? { "Authorization": `Bearer ${tok}` } : {};
+        const qp = new URLSearchParams(window.location.search);
+        const branchIdVal = qp.get("branch_id") || localStorage.getItem("selectedBranchId") || (typeof selectedDoc !== "undefined" && selectedDoc?.branch_id ? String(selectedDoc.branch_id) : "");
         const qs = new URLSearchParams();
         if (hospitalId) qs.set("hospital_id", hospitalId);
+        if (branchIdVal) qs.set("branch_id", branchIdVal);
         if (docId) qs.set("doctor_id", docId);
         qs.set("consultation_amount", String(doctorTokenFee));
         const res = await fetch(`${API}/offers/available?${qs.toString()}`, { headers });
@@ -1510,7 +1513,6 @@ async function loadCheckoutAvailableOffers() {
             chipsEl.innerHTML = "";
         }
 
-        const qp = new URLSearchParams(window.location.search);
         const autoCode = (qp.get("coupon") || localStorage.getItem("pendingCouponCode") || "").trim().toUpperCase();
         if (autoCode && !appliedCouponCode && tok) {
             if (byId("couponCodeInput")) byId("couponCodeInput").value = autoCode;
@@ -1537,12 +1539,14 @@ async function applyCheckoutCoupon(codeOverride = null, silent = false) {
         return;
     }
     try {
+        const branchIdVal = new URLSearchParams(window.location.search).get("branch_id") || localStorage.getItem("selectedBranchId") || "";
         const res = await fetch(`${API}/patient/offers/apply`, {
             method: "POST",
             headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
             body: JSON.stringify({
                 coupon_code: code,
                 hospital_id: hospitalId ? Number(hospitalId) : null,
+                branch_id: branchIdVal ? Number(branchIdVal) : null,
                 doctor_id: getSelectedDoctorId() ? Number(getSelectedDoctorId()) : null,
                 consultation_amount: Number(doctorTokenFee || 0)
             })

@@ -9,16 +9,20 @@ Covers:
 - Admin Support Ticket Queue Management, Finance Reconciliation, API Activity Logs & Preferences
 """
 
+import base64
 import csv
 import io
 import json
+import mimetypes
+import os
 import re
 import secrets
+import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Union
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, and_
@@ -41,7 +45,9 @@ from models import (
     SupportTicket,
     SupportMessage,
     HospitalBranch,
+    HospitalBranchPhoto,
     HospitalOrganization,
+    OrganizationDoctorProfile,
     HospitalStaff,
     HospitalSetting,
     HospitalAnnouncement,
@@ -152,27 +158,70 @@ def _resolve_branch_scope_uc(
     return int(assigned_bid) if assigned_bid is not None else None
 
 
-def _uc_branch_to_dict(b: HospitalBranch) -> dict:
+def _parse_json_list(val: Any) -> list:
+    if not val:
+        return []
+    if isinstance(val, list):
+        return [str(x).strip() for x in val if str(x).strip()]
+    try:
+        arr = json.loads(val)
+        return [str(x).strip() for x in arr if str(x).strip()] if isinstance(arr, list) else []
+    except Exception:
+        return [x.strip() for x in str(val).split(",") if x.strip()]
+
+
+def _uc_branch_to_dict(b: HospitalBranch, photos: Optional[list] = None) -> dict:
+    photo_list = []
+    cover_url = getattr(b, "cover_image_url", None)
+    if photos is not None:
+        gallery_photos = [p for p in photos if (getattr(p, "photo_type", "gallery") or "gallery") != "logo"]
+        gallery_photos.sort(key=lambda p: (0 if getattr(p, "is_cover", False) else 1, int(getattr(p, "sort_order", 0) or 0), int(p.id)))
+        for p in gallery_photos:
+            photo_list.append({
+                "id": p.id,
+                "branch_id": p.branch_id,
+                "photo_type": p.photo_type or "gallery",
+                "is_logo": (getattr(p, "photo_type", "gallery") or "gallery") == "logo",
+                "image_url": p.image_url,
+                "photo_url": p.image_url,
+                "caption": p.caption,
+                "is_cover": bool(p.is_cover),
+                "sort_order": int(p.sort_order or 0),
+                "created_at": p.created_at.isoformat() if getattr(p, "created_at", None) else None,
+            })
+        if gallery_photos:
+            cover_obj = next((p for p in gallery_photos if getattr(p, "is_cover", False)), gallery_photos[0])
+            cover_url = cover_obj.image_url
+
     return {
         "id": b.id,
         "hospital_id": b.hospital_id,
         "organization_id": getattr(b, "organization_id", None),
         "branch_code": getattr(b, "branch_code", None) or f"BR-{b.hospital_id}-{b.id:02d}",
         "branch_name": b.branch_name,
+        "description": getattr(b, "description", None),
         "city": b.city,
         "address": b.address,
         "phone": b.phone,
         "email": b.email,
+        "logo_url": getattr(b, "logo_url", None),
+        "cover_image_url": cover_url,
+        "image_url": cover_url,
+        "photos": photo_list,
         "opening_time": b.opening_time or "09:00",
         "closing_time": b.closing_time or "21:00",
         "break_start_time": getattr(b, "break_start_time", None) or "13:00",
         "break_end_time": getattr(b, "break_end_time", None) or "14:00",
+        "available_days": getattr(b, "available_days", None) or "Mon-Sat",
         "daily_token_limit": getattr(b, "daily_token_limit", None) or 100,
+        "token_fee": getattr(b, "token_fee", None),
         "ambulance_phone": getattr(b, "ambulance_phone", None),
         "latitude": b.latitude,
         "longitude": b.longitude,
-        "opd_rooms": json.loads(b.opd_rooms_json or "[]") if getattr(b, "opd_rooms_json", None) else [],
-        "facilities": json.loads(b.facilities_json or "[]") if getattr(b, "facilities_json", None) else [],
+        "opd_rooms": _parse_json_list(getattr(b, "opd_rooms_json", None)),
+        "facilities": _parse_json_list(getattr(b, "facilities_json", None)),
+        "departments": _parse_json_list(getattr(b, "departments_json", None)),
+        "specialties": _parse_json_list(getattr(b, "specialties_json", None)),
         "is_primary": bool(b.is_primary),
         "is_active": bool(getattr(b, "is_active", True)),
     }
@@ -235,6 +284,7 @@ class StaffLoginRequest(BaseModel):
 
 class HospitalBranchRequest(BaseModel):
     branch_name: str = Field(..., min_length=2, max_length=200)
+    description: Optional[str] = None
     city: Optional[str] = None
     address: Optional[str] = None
     phone: Optional[str] = None
@@ -243,17 +293,22 @@ class HospitalBranchRequest(BaseModel):
     closing_time: Optional[str] = "21:00"
     break_start_time: Optional[str] = "13:00"
     break_end_time: Optional[str] = "14:00"
+    available_days: Optional[str] = "Mon-Sat"
     daily_token_limit: Optional[int] = 100
+    token_fee: Optional[Union[int, float]] = None
     ambulance_phone: Optional[str] = None
-    latitude: Optional[str] = None
-    longitude: Optional[str] = None
+    latitude: Optional[Union[str, float, int]] = None
+    longitude: Optional[Union[str, float, int]] = None
     opd_rooms: Optional[List[str]] = None
     facilities: Optional[List[str]] = None
+    departments: Optional[List[str]] = None
+    specialties: Optional[List[str]] = None
     is_primary: bool = False
 
 
 class HospitalBranchUpdateRequest(BaseModel):
     branch_name: Optional[str] = None
+    description: Optional[str] = None
     city: Optional[str] = None
     address: Optional[str] = None
     phone: Optional[str] = None
@@ -262,13 +317,24 @@ class HospitalBranchUpdateRequest(BaseModel):
     closing_time: Optional[str] = None
     break_start_time: Optional[str] = None
     break_end_time: Optional[str] = None
+    available_days: Optional[str] = None
     daily_token_limit: Optional[int] = None
+    token_fee: Optional[Union[int, float]] = None
     ambulance_phone: Optional[str] = None
-    latitude: Optional[str] = None
-    longitude: Optional[str] = None
+    latitude: Optional[Union[str, float, int]] = None
+    longitude: Optional[Union[str, float, int]] = None
     opd_rooms: Optional[List[str]] = None
     facilities: Optional[List[str]] = None
+    departments: Optional[List[str]] = None
+    specialties: Optional[List[str]] = None
     is_primary: Optional[bool] = None
+    is_active: Optional[bool] = None
+
+
+class BranchPhotoPatchRequest(BaseModel):
+    is_cover: Optional[bool] = None
+    caption: Optional[str] = None
+    sort_order: Optional[int] = None
 
 
 class HospitalStaffCreateRequest(BaseModel):
@@ -391,6 +457,12 @@ def build_unified_centers_router(
     log_admin_action,
     hospital_to_dict,
     token_to_dict,
+    store_object=None,
+    delete_object=None,
+    invalidate_hospital_cache=None,
+    invalidate_doctor_cache=None,
+    HOSPITAL_PHOTO_DIR: Optional[str] = None,
+    BUCKET_HOSPITAL_MEDIA: str = "hospital-media",
 ) -> APIRouter:
     router = APIRouter()
 
@@ -666,22 +738,20 @@ def build_unified_centers_router(
             if t.appointment_date and t.appointment_date > ist_today and (t.status or "").lower() in ("waiting", "serving")
         ]
 
-        # Inquiries & announcements
-        inquiries = (
-            db.query(HospitalDirectMessage)
-            .filter(HospitalDirectMessage.hospital_id == hid, HospitalDirectMessage.sender_role == "patient")
-            .order_by(HospitalDirectMessage.id.desc())
-            .limit(25)
-            .all()
+        # Inquiries & announcements strictly scoped by branch_id when selected or locked
+        inq_q = db.query(HospitalDirectMessage).filter(
+            HospitalDirectMessage.hospital_id == hid,
+            HospitalDirectMessage.sender_role == "patient",
         )
+        if scoped_bid is not None:
+            inq_q = inq_q.filter(HospitalDirectMessage.branch_id == scoped_bid)
+        inquiries = inq_q.order_by(HospitalDirectMessage.id.desc()).limit(25).all()
         pending_inquiries_cnt = sum(1 for m in inquiries if not bool(m.is_read))
-        announcements = (
-            db.query(HospitalAnnouncement)
-            .filter(HospitalAnnouncement.hospital_id == hid)
-            .order_by(HospitalAnnouncement.id.desc())
-            .limit(15)
-            .all()
-        )
+
+        ann_q = db.query(HospitalAnnouncement).filter(HospitalAnnouncement.hospital_id == hid)
+        if scoped_bid is not None:
+            ann_q = ann_q.filter(or_(HospitalAnnouncement.branch_id == scoped_bid, HospitalAnnouncement.branch_id.is_(None)))
+        announcements = ann_q.order_by(HospitalAnnouncement.id.desc()).limit(15).all()
         open_tickets = (
             db.query(func.count(SupportTicket.id))
             .filter(
@@ -699,18 +769,24 @@ def build_unified_centers_router(
         financial_overview = {"restricted": True}
         settlements_recent = []
         if can_finance:
-            paid_agg = db.query(
+            paid_q = db.query(
                 func.coalesce(func.sum(func.coalesce(Token.original_consultation_fee, Token.token_fee)), 0),
                 func.coalesce(func.sum(Token.commission_amount), 0),
                 func.coalesce(func.sum(Token.hospital_discount), 0),
                 func.coalesce(func.sum(Token.platform_discount), 0),
                 func.coalesce(func.sum(Token.hospital_amount), 0),
-            ).filter(Token.hospital_id == hid, Token.payment_status == "paid").one()
+            ).filter(Token.hospital_id == hid, Token.payment_status == "paid")
+            if scoped_bid is not None:
+                paid_q = paid_q.filter(Token.branch_id == scoped_bid)
+            paid_agg = paid_q.one()
 
-            refund_agg = db.query(
+            ref_q = db.query(
                 func.count(Token.id),
                 func.coalesce(func.sum(func.coalesce(Token.final_amount, Token.total_amount)), 0),
-            ).filter(Token.hospital_id == hid, Token.payment_status.in_(["refunded", "refund_pending", "refund_failed"])).one()
+            ).filter(Token.hospital_id == hid, Token.payment_status.in_(["refunded", "refund_pending", "refund_failed"]))
+            if scoped_bid is not None:
+                ref_q = ref_q.filter(Token.branch_id == scoped_bid)
+            refund_agg = ref_q.one()
 
             settled_total = db.query(func.coalesce(func.sum(HospitalSettlement.amount), 0)).filter(HospitalSettlement.hospital_id == hid).scalar() or 0
             settled_dec = _dec(settled_total)
@@ -749,37 +825,37 @@ def build_unified_centers_router(
                 ],
             }
 
-        # Growth metrics strictly scoped to hid
-        active_offers = (
-            db.query(Offer)
-            .filter(
-                Offer.is_active == True,
-                Offer.approval_status == "APPROVED",
-                Offer.status == "active",
-                or_(Offer.target_hospital_id == hid, Offer.target_hospital_id == None),
-            )
-            .order_by(Offer.id.desc())
-            .all()
+        # Growth metrics strictly scoped to hid (+ scoped_bid)
+        off_q = db.query(Offer).filter(
+            Offer.is_active == True,
+            Offer.approval_status == "APPROVED",
+            Offer.status == "active",
+            or_(Offer.target_hospital_id == hid, Offer.target_hospital_id == None),
         )
+        if scoped_bid is not None:
+            off_q = off_q.filter(or_(Offer.target_branch_id == scoped_bid, Offer.target_branch_id.is_(None)))
+        active_offers = off_q.order_by(Offer.id.desc()).all()
         hosp_specific_offers = [o for o in active_offers if o.target_hospital_id == hid]
-        active_ads = (
-            db.query(HospitalAdvertisement)
-            .filter(HospitalAdvertisement.hospital_id == hid, HospitalAdvertisement.is_active == True)
-            .order_by(HospitalAdvertisement.id.desc())
-            .all()
-        )
-        red_agg = db.query(
+        ads_q = db.query(HospitalAdvertisement).filter(HospitalAdvertisement.hospital_id == hid, HospitalAdvertisement.is_active == True)
+        if scoped_bid is not None:
+            ads_q = ads_q.filter(or_(HospitalAdvertisement.branch_id == scoped_bid, HospitalAdvertisement.branch_id.is_(None)))
+        active_ads = ads_q.order_by(HospitalAdvertisement.id.desc()).all()
+
+        red_q = db.query(
             func.count(OfferRedemption.id),
             func.coalesce(func.sum(OfferRedemption.total_discount), 0),
             func.coalesce(func.sum(OfferRedemption.final_payable_amount), 0),
-        ).filter(OfferRedemption.hospital_id == hid, OfferRedemption.status == "CONFIRMED").one()
+        ).filter(OfferRedemption.hospital_id == hid, OfferRedemption.status == "CONFIRMED")
+        if scoped_bid is not None:
+            red_q = red_q.filter(OfferRedemption.branch_id == scoped_bid)
+        red_agg = red_q.one()
 
-        patient_token_counts = (
-            db.query(Token.patient_id, func.count(Token.id), func.min(Token.created_at))
-            .filter(Token.hospital_id == hid, Token.patient_id != None)
-            .group_by(Token.patient_id)
-            .all()
+        pt_q = db.query(Token.patient_id, func.count(Token.id), func.min(Token.created_at)).filter(
+            Token.hospital_id == hid, Token.patient_id != None
         )
+        if scoped_bid is not None:
+            pt_q = pt_q.filter(Token.branch_id == scoped_bid)
+        patient_token_counts = pt_q.group_by(Token.patient_id).all()
         unique_patients = len(patient_token_counts)
         repeat_patients = sum(1 for row in patient_token_counts if (row[1] or 0) > 1)
         new_patients_30d = sum(1 for row in patient_token_counts if row[2] and row[2] >= month_ago)
@@ -891,11 +967,7 @@ def build_unified_centers_router(
                     "approval_status": hosp.approval_status,
                 },
                 "branches": [
-                    {
-                        "id": b.id, "branch_name": b.branch_name, "city": b.city, "address": b.address,
-                        "phone": b.phone, "opening_time": b.opening_time, "closing_time": b.closing_time,
-                        "is_primary": bool(b.is_primary),
-                    }
+                    _uc_branch_to_dict(b)
                     for b in branches
                 ],
                 "facilities": facilities_cfg,
@@ -1052,8 +1124,18 @@ def build_unified_centers_router(
                 mgr_names.setdefault(m.branch_id, []).append({"id": m.id, "full_name": m.full_name, "email": m.email})
 
         result_branches = []
+        branch_ids_list = [b.id for b in rows]
+        photos_by_branch = {}
+        if branch_ids_list:
+            for ph in (
+                db.query(HospitalBranchPhoto)
+                .options(defer(HospitalBranchPhoto.photo_base64))
+                .filter(HospitalBranchPhoto.branch_id.in_(branch_ids_list))
+                .all()
+            ):
+                photos_by_branch.setdefault(ph.branch_id, []).append(ph)
         for b in rows:
-            bd = _uc_branch_to_dict(b)
+            bd = _uc_branch_to_dict(b, photos=photos_by_branch.get(b.id, []))
             bd["doctors_count"] = int(doc_counts.get(b.id, 0))
             bd["staff_count"] = int(staff_counts.get(b.id, 0))
             bd["managers"] = mgr_names.get(b.id, [])
@@ -1085,6 +1167,7 @@ def build_unified_centers_router(
             organization_id=org.id,
             branch_code=f"BR-{hid}-{int(existing_cnt) + 1:02d}",
             branch_name=_clean(data.branch_name, 200),
+            description=_clean(getattr(data, "description", None), 2000) or None,
             city=_clean(data.city, 120) or None,
             address=_clean(data.address, 500) or None,
             phone=_clean(data.phone, 40) or None,
@@ -1093,18 +1176,24 @@ def build_unified_centers_router(
             closing_time=data.closing_time or "21:00",
             break_start_time=getattr(data, "break_start_time", None) or "13:00",
             break_end_time=getattr(data, "break_end_time", None) or "14:00",
+            available_days=_clean(getattr(data, "available_days", None), 120) or "Mon-Sat",
             daily_token_limit=getattr(data, "daily_token_limit", None) or 100,
+            token_fee=max(0, int(round(float(data.token_fee)))) if getattr(data, "token_fee", None) is not None else None,
             ambulance_phone=_clean(getattr(data, "ambulance_phone", None), 40) or None,
-            latitude=data.latitude,
-            longitude=data.longitude,
-            opd_rooms_json=json.dumps(data.opd_rooms or []),
-            facilities_json=json.dumps(data.facilities or []),
+            latitude=_clean(str(data.latitude), 60) or None if data.latitude is not None else None,
+            longitude=_clean(str(data.longitude), 60) or None if data.longitude is not None else None,
+            opd_rooms_json=json.dumps([_clean(x, 120) for x in (data.opd_rooms or []) if _clean(x, 120)]),
+            facilities_json=json.dumps([_clean(x, 120) for x in (data.facilities or []) if _clean(x, 120)]),
+            departments_json=json.dumps([_clean(x, 120) for x in (getattr(data, "departments", None) or []) if _clean(x, 120)]),
+            specialties_json=json.dumps([_clean(x, 120) for x in (getattr(data, "specialties", None) or []) if _clean(x, 120)]),
             is_primary=bool(data.is_primary),
         )
         db.add(b)
         db.commit()
         db.refresh(b)
-        return {"success": True, "branch": _uc_branch_to_dict(b)}
+        if invalidate_hospital_cache:
+            invalidate_hospital_cache(hid, db=db)
+        return {"success": True, "branch": _uc_branch_to_dict(b, photos=[])}
 
     @router.put("/hospital/branches/{branch_id}", tags=["Hospital Management Center"])
     def update_hospital_branch(
@@ -1128,6 +1217,8 @@ def build_unified_centers_router(
                 raise HTTPException(status_code=403, detail="Branch managers can only edit their assigned branch.")
         if data.branch_name is not None and _clean(data.branch_name, 200):
             b.branch_name = _clean(data.branch_name, 200)
+        if getattr(data, "description", None) is not None:
+            b.description = _clean(data.description, 2000) or None
         if data.city is not None:
             b.city = _clean(data.city, 120) or None
         if data.address is not None:
@@ -1144,24 +1235,309 @@ def build_unified_centers_router(
             b.break_start_time = data.break_start_time
         if data.break_end_time is not None:
             b.break_end_time = data.break_end_time
+        if getattr(data, "available_days", None) is not None:
+            b.available_days = _clean(data.available_days, 120) or None
         if data.daily_token_limit is not None:
             b.daily_token_limit = max(1, int(data.daily_token_limit))
+        if getattr(data, "token_fee", None) is not None:
+            b.token_fee = max(0, int(round(float(data.token_fee))))
         if data.ambulance_phone is not None:
             b.ambulance_phone = _clean(data.ambulance_phone, 40) or None
         if data.latitude is not None:
-            b.latitude = data.latitude
+            b.latitude = _clean(str(data.latitude), 60) or None
         if data.longitude is not None:
-            b.longitude = data.longitude
+            b.longitude = _clean(str(data.longitude), 60) or None
+        if getattr(data, "is_active", None) is not None and acc_role == "hospital_owner":
+            if not b.is_primary:
+                b.is_active = bool(data.is_active)
         if data.opd_rooms is not None:
-            b.opd_rooms_json = json.dumps(data.opd_rooms)
+            b.opd_rooms_json = json.dumps([_clean(x, 120) for x in data.opd_rooms if _clean(x, 120)])
         if data.facilities is not None:
-            b.facilities_json = json.dumps(data.facilities)
+            b.facilities_json = json.dumps([_clean(x, 120) for x in data.facilities if _clean(x, 120)])
+        if getattr(data, "departments", None) is not None:
+            b.departments_json = json.dumps([_clean(x, 120) for x in data.departments if _clean(x, 120)])
+        if getattr(data, "specialties", None) is not None:
+            b.specialties_json = json.dumps([_clean(x, 120) for x in data.specialties if _clean(x, 120)])
         if data.is_primary and acc_role == "hospital_owner":
             db.query(HospitalBranch).filter(HospitalBranch.hospital_id == hid).update({"is_primary": False})
             b.is_primary = True
         db.commit()
         db.refresh(b)
-        return {"success": True, "branch": _uc_branch_to_dict(b)}
+        if invalidate_hospital_cache:
+            invalidate_hospital_cache(hid, db=db)
+        if invalidate_doctor_cache:
+            invalidate_doctor_cache(db=db)
+        photos = db.query(HospitalBranchPhoto).options(defer(HospitalBranchPhoto.photo_base64)).filter(HospitalBranchPhoto.branch_id == b.id).all()
+        return {"success": True, "branch": _uc_branch_to_dict(b, photos=photos)}
+
+    # --- INDEPENDENT BRANCH PHOTO & LOGO MANAGEMENT (STRICT branch_id ISOLATION) ---
+    def _authorize_branch_media_actor(db: Session, current_user: dict, branch_id: int) -> HospitalBranch:
+        acc_role = get_hospital_account_role(current_user)
+        if acc_role not in ("hospital_owner", "branch_manager"):
+            raise HTTPException(status_code=403, detail="Staff accounts cannot manage branch photographs.")
+        hid = int(current_user["user_id"])
+        br = db.query(HospitalBranch).filter(HospitalBranch.id == branch_id, HospitalBranch.is_active == True).first()
+        if not br:
+            raise HTTPException(status_code=404, detail="Hospital branch not found.")
+        if int(br.hospital_id) != hid:
+            raise HTTPException(status_code=403, detail="Unauthorized to access another hospital's branch photos.")
+        if acc_role == "branch_manager":
+            own_bid = _resolve_branch_scope_uc(db, current_user, branch_id)
+            if int(br.id) != int(own_bid):
+                raise HTTPException(status_code=403, detail="Branch Managers can only manage photos for their assigned branch.")
+        return br
+
+    @router.get("/hospital/branches/{branch_id}/photos", tags=["Hospital Management Center"])
+    def list_branch_photos(
+        branch_id: int,
+        db: Session = Depends(get_db),
+        current_user: dict = Depends(require_role("hospital")),
+    ):
+        hid = int(current_user["user_id"])
+        br = db.query(HospitalBranch).filter(HospitalBranch.id == branch_id, HospitalBranch.is_active == True).first()
+        if not br or int(br.hospital_id) != hid:
+            raise HTTPException(status_code=403, detail="Unauthorized or branch not found.")
+        _resolve_branch_scope_uc(db, current_user, branch_id)
+        rows = (
+            db.query(HospitalBranchPhoto)
+            .options(defer(HospitalBranchPhoto.photo_base64))
+            .filter(HospitalBranchPhoto.branch_id == br.id)
+            .order_by(HospitalBranchPhoto.is_cover.desc(), HospitalBranchPhoto.sort_order.asc(), HospitalBranchPhoto.id.asc())
+            .all()
+        )
+        return {
+            "success": True,
+            "branch_id": br.id,
+            "branch_name": br.branch_name,
+            "logo_url": getattr(br, "logo_url", None),
+            "cover_image_url": getattr(br, "cover_image_url", None),
+            "photos": [
+                {
+                    "id": p.id,
+                    "branch_id": p.branch_id,
+                    "photo_type": p.photo_type,
+                    "is_logo": (getattr(p, "photo_type", "gallery") or "gallery") == "logo",
+                    "image_url": p.image_url,
+                    "photo_url": p.image_url,
+                    "caption": p.caption,
+                    "is_cover": bool(p.is_cover),
+                    "sort_order": int(p.sort_order or 0),
+                    "created_at": p.created_at.isoformat() if p.created_at else None,
+                }
+                for p in rows
+            ],
+        }
+
+    @router.post("/hospital/branches/{branch_id}/photos", tags=["Hospital Management Center"])
+    async def upload_branch_photo(
+        branch_id: int,
+        photo: UploadFile = File(...),
+        photo_type: str = Form("gallery"),
+        caption: Optional[str] = Form(None),
+        is_cover: bool = Form(False),
+        is_logo: bool = Form(False),
+        db: Session = Depends(get_db),
+        current_user: dict = Depends(require_role("hospital")),
+    ):
+        br = _authorize_branch_media_actor(db, current_user, branch_id)
+        ptype = "logo" if is_logo else (photo_type or "gallery").strip().lower()
+        if ptype not in ("gallery", "cover", "logo"):
+            ptype = "gallery"
+
+        allowed_mimes = {
+            "image/jpeg": ".jpg",
+            "image/jpg": ".jpg",
+            "image/pjpeg": ".jpg",
+            "image/png": ".png",
+            "image/webp": ".webp",
+        }
+        raw_ct = (photo.content_type or "").split(";")[0].strip().lower()
+        name_ext = os.path.splitext(photo.filename or "")[1].lower()
+        if raw_ct in {"", "application/octet-stream", "binary/octet-stream"}:
+            raw_ct = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}.get(name_ext, "")
+        if raw_ct not in allowed_mimes:
+            raise HTTPException(status_code=400, detail="Please upload a valid JPG, PNG, or WEBP image.")
+
+        content = await photo.read(5 * 1024 * 1024 + 1)
+        if not content:
+            raise HTTPException(status_code=400, detail="Uploaded image file is empty.")
+        if len(content) > 5 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Branch photo must be 5 MB or smaller.")
+
+        ext = allowed_mimes[raw_ct]
+        filename = f"branch_{br.id}_{ptype}_{uuid.uuid4().hex}{ext}"
+        obj_key = f"branch_photos/{filename}"
+        if store_object:
+            store_object(BUCKET_HOSPITAL_MEDIA, obj_key, content, raw_ct, db=db)
+        if HOSPITAL_PHOTO_DIR:
+            try:
+                os.makedirs(HOSPITAL_PHOTO_DIR, exist_ok=True)
+                with open(os.path.join(HOSPITAL_PHOTO_DIR, filename), "wb") as out_f:
+                    out_f.write(content)
+            except Exception:
+                pass
+
+        b64_str = base64.b64encode(content).decode("utf-8")
+        served_url = f"/branch-photos/{filename}"
+
+        if ptype == "logo":
+            br.logo_url = served_url
+            br.logo_base64 = b64_str
+            # Keep at most one active logo photo record per branch
+            db.query(HospitalBranchPhoto).filter(
+                HospitalBranchPhoto.branch_id == br.id,
+                HospitalBranchPhoto.photo_type == "logo",
+            ).delete(synchronize_session=False)
+            ph = HospitalBranchPhoto(
+                organization_id=br.organization_id,
+                hospital_id=br.hospital_id,
+                branch_id=br.id,
+                photo_type="logo",
+                image_url=served_url,
+                storage_object_key=obj_key,
+                content_type=raw_ct,
+                photo_base64=b64_str,
+                caption=_clean(caption, 200) or "Branch Logo",
+                is_cover=False,
+                sort_order=-1,
+                uploaded_by_user_id=current_user.get("actor_user_id") or current_user.get("user_id"),
+            )
+            db.add(ph)
+        else:
+            existing_gallery_cnt = db.query(func.count(HospitalBranchPhoto.id)).filter(
+                HospitalBranchPhoto.branch_id == br.id,
+                HospitalBranchPhoto.photo_type != "logo",
+            ).scalar() or 0
+            make_cover = bool(is_cover) or (ptype == "cover") or (int(existing_gallery_cnt) == 0)
+            if make_cover:
+                db.query(HospitalBranchPhoto).filter(
+                    HospitalBranchPhoto.branch_id == br.id,
+                    HospitalBranchPhoto.photo_type != "logo",
+                ).update({"is_cover": False}, synchronize_session=False)
+                br.cover_image_url = served_url
+            ph = HospitalBranchPhoto(
+                organization_id=br.organization_id,
+                hospital_id=br.hospital_id,
+                branch_id=br.id,
+                photo_type="cover" if make_cover else "gallery",
+                image_url=served_url,
+                storage_object_key=obj_key,
+                content_type=raw_ct,
+                photo_base64=b64_str,
+                caption=_clean(caption, 200) or None,
+                is_cover=make_cover,
+                sort_order=int(existing_gallery_cnt),
+                uploaded_by_user_id=current_user.get("actor_user_id") or current_user.get("user_id"),
+            )
+            db.add(ph)
+
+        db.commit()
+        db.refresh(ph)
+        if invalidate_hospital_cache:
+            invalidate_hospital_cache(br.hospital_id, db=db)
+        return {
+            "success": True,
+            "photo": {
+                "id": ph.id,
+                "branch_id": ph.branch_id,
+                "photo_type": ph.photo_type,
+                "is_logo": (ph.photo_type == "logo"),
+                "image_url": ph.image_url,
+                "photo_url": ph.image_url,
+                "caption": ph.caption,
+                "is_cover": bool(ph.is_cover),
+                "sort_order": int(ph.sort_order or 0),
+            },
+            "logo_url": br.logo_url,
+            "cover_image_url": br.cover_image_url,
+        }
+
+    @router.patch("/hospital/branches/{branch_id}/photos/{photo_id}", tags=["Hospital Management Center"])
+    def update_branch_photo(
+        branch_id: int,
+        photo_id: int,
+        data: BranchPhotoPatchRequest,
+        db: Session = Depends(get_db),
+        current_user: dict = Depends(require_role("hospital")),
+    ):
+        br = _authorize_branch_media_actor(db, current_user, branch_id)
+        ph = db.query(HospitalBranchPhoto).filter(
+            HospitalBranchPhoto.id == photo_id,
+            HospitalBranchPhoto.branch_id == br.id,
+        ).first()
+        if not ph:
+            raise HTTPException(status_code=404, detail="Branch photo not found.")
+        if data.caption is not None:
+            ph.caption = _clean(data.caption, 200) or None
+        if data.sort_order is not None:
+            ph.sort_order = max(0, int(data.sort_order))
+        if data.is_cover is True and ph.photo_type != "logo":
+            db.query(HospitalBranchPhoto).filter(
+                HospitalBranchPhoto.branch_id == br.id,
+                HospitalBranchPhoto.photo_type != "logo",
+            ).update({"is_cover": False}, synchronize_session=False)
+            ph.is_cover = True
+            ph.photo_type = "cover"
+            br.cover_image_url = ph.image_url
+        db.commit()
+        if invalidate_hospital_cache:
+            invalidate_hospital_cache(br.hospital_id, db=db)
+        return {"success": True, "cover_image_url": br.cover_image_url}
+
+    @router.delete("/hospital/branches/{branch_id}/photos/{photo_id}", tags=["Hospital Management Center"])
+    def delete_branch_photo(
+        branch_id: int,
+        photo_id: int,
+        db: Session = Depends(get_db),
+        current_user: dict = Depends(require_role("hospital")),
+    ):
+        br = _authorize_branch_media_actor(db, current_user, branch_id)
+        ph = db.query(HospitalBranchPhoto).filter(
+            HospitalBranchPhoto.id == photo_id,
+            HospitalBranchPhoto.branch_id == br.id,
+        ).first()
+        if not ph:
+            raise HTTPException(status_code=404, detail="Branch photo not found.")
+
+        was_logo = ph.photo_type == "logo"
+        was_cover = bool(ph.is_cover)
+        obj_key = ph.storage_object_key
+        fname = os.path.basename(ph.image_url or "")
+
+        db.delete(ph)
+        db.flush()
+
+        if obj_key and delete_object:
+            try:
+                delete_object(BUCKET_HOSPITAL_MEDIA, obj_key, db=db)
+            except Exception:
+                pass
+        if HOSPITAL_PHOTO_DIR and fname:
+            fpath = os.path.join(HOSPITAL_PHOTO_DIR, fname)
+            if os.path.isfile(fpath):
+                try:
+                    os.remove(fpath)
+                except OSError:
+                    pass
+
+        if was_logo:
+            br.logo_url = None
+            br.logo_base64 = None
+        elif was_cover:
+            next_ph = db.query(HospitalBranchPhoto).filter(
+                HospitalBranchPhoto.branch_id == br.id,
+                HospitalBranchPhoto.photo_type != "logo",
+            ).order_by(HospitalBranchPhoto.sort_order.asc(), HospitalBranchPhoto.id.asc()).first()
+            if next_ph:
+                next_ph.is_cover = True
+                br.cover_image_url = next_ph.image_url
+            else:
+                br.cover_image_url = None
+
+        db.commit()
+        if invalidate_hospital_cache:
+            invalidate_hospital_cache(br.hospital_id, db=db)
+        return {"success": True, "cover_image_url": br.cover_image_url, "logo_url": br.logo_url}
 
     @router.delete("/hospital/branches/{branch_id}", tags=["Hospital Management Center"])
     def delete_hospital_branch(
@@ -1581,6 +1957,87 @@ def build_unified_centers_router(
             },
         }
 
+    # --- CONSOLIDATED ORGANIZATION REPORTS (HOSPITAL OWNER ONLY) ---
+    @router.get("/hospital/organization/reports", tags=["Hospital Management Center"])
+    def hospital_consolidated_organization_reports(
+        db: Session = Depends(get_db),
+        current_user: dict = Depends(require_role("hospital")),
+    ):
+        check_hospital_owner(current_user, "Only Hospital Owner can view consolidated organization-wide reports.")
+        hid = int(current_user["user_id"])
+        hosp = db.query(Hospital).filter(Hospital.id == hid).first()
+        if not hosp:
+            raise HTTPException(status_code=404, detail="Hospital not found.")
+        org, _ = ensure_hospital_org_and_primary_branch(db, hosp)
+        ist_today = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
+
+        branches = (
+            db.query(HospitalBranch)
+            .filter(HospitalBranch.hospital_id == hid, HospitalBranch.is_active == True)
+            .order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc())
+            .all()
+        )
+        all_docs = db.query(Doctor).options(defer(Doctor.photo_base64)).filter(Doctor.hospital_id == hid).all()
+        unique_profiles_cnt = db.query(func.count(OrganizationDoctorProfile.id)).filter(
+            OrganizationDoctorProfile.hospital_id == hid,
+            OrganizationDoctorProfile.is_active == True,
+        ).scalar() or 0
+        all_staff = db.query(HospitalStaff).filter(HospitalStaff.hospital_id == hid, HospitalStaff.is_active == True).all()
+        all_tokens = db.query(Token).filter(Token.hospital_id == hid).all()
+        all_offers = db.query(Offer).filter(
+            Offer.target_hospital_id == hid,
+            Offer.is_active == True,
+            Offer.approval_status == "APPROVED",
+        ).all()
+
+        breakdown = []
+        total_revenue = ZERO
+        for b in branches:
+            b_docs = [d for d in all_docs if d.branch_id == b.id]
+            b_staff = [s for s in all_staff if s.branch_id == b.id]
+            b_toks = [t for t in all_tokens if t.branch_id == b.id]
+            b_today = [t for t in b_toks if t.appointment_date == ist_today]
+            b_paid = [t for t in b_toks if (t.payment_status or "").lower() == "paid"]
+            b_rev = sum((_dec(t.hospital_amount if t.hospital_amount is not None else t.token_fee) for t in b_paid), ZERO)
+            total_revenue += b_rev
+            b_offers = [o for o in all_offers if getattr(o, "target_branch_id", None) in (b.id, None)]
+            breakdown.append({
+                "branch_id": b.id,
+                "branch_name": b.branch_name,
+                "branch_code": b.branch_code,
+                "city": b.city,
+                "is_primary": bool(b.is_primary),
+                "doctors_count": len(b_docs),
+                "doctors_on_duty": sum(1 for d in b_docs if bool(d.is_available)),
+                "staff_count": len(b_staff),
+                "managers_count": sum(1 for s in b_staff if (s.role or "").lower() == "branch_manager"),
+                "total_tokens": len(b_toks),
+                "todays_tokens": len(b_today),
+                "online_tokens": sum(1 for t in b_toks if (t.booking_type or "ONLINE").upper() == "ONLINE"),
+                "walkin_tokens": sum(1 for t in b_toks if (t.booking_type or "").upper() == "WALK_IN"),
+                "completed_tokens": sum(1 for t in b_toks if (t.status or "").lower() == "completed"),
+                "waiting_tokens": sum(1 for t in b_toks if (t.status or "").lower() == "waiting"),
+                "net_revenue": float(b_rev),
+                "active_offers_count": len(b_offers),
+            })
+
+        return {
+            "success": True,
+            "organization_id": org.id,
+            "hospital_name": hosp.name,
+            "totals": {
+                "branches_count": len(branches),
+                "unique_doctor_profiles": int(unique_profiles_cnt),
+                "total_branch_doctor_assignments": len(all_docs),
+                "total_staff": len(all_staff),
+                "total_tokens": len(all_tokens),
+                "todays_tokens": sum(1 for t in all_tokens if t.appointment_date == ist_today),
+                "completed_tokens": sum(1 for t in all_tokens if (t.status or "").lower() == "completed"),
+                "net_revenue": float(total_revenue),
+            },
+            "branches_breakdown": breakdown,
+        }
+
     # --- SETTINGS & ANNOUNCEMENTS ---
     @router.put("/hospital/settings", tags=["Hospital Management Center"])
     def update_hospital_settings(
@@ -1611,15 +2068,20 @@ def build_unified_centers_router(
 
     @router.get("/hospital/announcements", tags=["Hospital Management Center"])
     def list_hospital_announcements(
+        branch_id: Optional[int] = Query(default=None),
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
         hid = int(current_user["user_id"])
-        rows = db.query(HospitalAnnouncement).filter(HospitalAnnouncement.hospital_id == hid).order_by(HospitalAnnouncement.id.desc()).all()
+        scoped_bid = _resolve_branch_scope_uc(db, current_user, branch_id)
+        q = db.query(HospitalAnnouncement).filter(HospitalAnnouncement.hospital_id == hid)
+        if scoped_bid is not None:
+            q = q.filter(or_(HospitalAnnouncement.branch_id == scoped_bid, HospitalAnnouncement.branch_id.is_(None)))
+        rows = q.order_by(HospitalAnnouncement.id.desc()).all()
         return {
             "success": True,
             "announcements": [
-                {"id": a.id, "title": a.title, "message": a.message, "audience": a.audience, "is_active": a.is_active, "created_at": a.created_at.isoformat()}
+                {"id": a.id, "branch_id": getattr(a, "branch_id", None), "title": a.title, "message": a.message, "audience": a.audience, "is_active": a.is_active, "created_at": a.created_at.isoformat()}
                 for a in rows
             ],
         }
@@ -1627,13 +2089,16 @@ def build_unified_centers_router(
     @router.post("/hospital/announcements", tags=["Hospital Management Center"])
     def create_hospital_announcement(
         data: HospitalAnnouncementCreateRequest,
+        branch_id: Optional[int] = Query(default=None),
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
         check_hospital_perm(current_user, "queue")
         hid = int(current_user["user_id"])
+        scoped_bid = _resolve_branch_scope_uc(db, current_user, branch_id)
         a = HospitalAnnouncement(
             hospital_id=hid,
+            branch_id=scoped_bid,
             title=_clean(data.title, 200),
             message=_clean(data.message, 2000),
             audience=data.audience if data.audience in ("patients", "staff", "all") else "patients",
@@ -1642,7 +2107,7 @@ def build_unified_centers_router(
         db.add(a)
         db.commit()
         db.refresh(a)
-        return {"success": True, "announcement": {"id": a.id, "title": a.title, "message": a.message}}
+        return {"success": True, "announcement": {"id": a.id, "branch_id": a.branch_id, "title": a.title, "message": a.message}}
 
     # --- HOSPITAL FINANCE CENTER (STRICTLY SCOPED TO OWN HOSPITAL + 'finance' PERM) ---
     @router.get("/hospital/finance/overview", tags=["Hospital Management Center"])

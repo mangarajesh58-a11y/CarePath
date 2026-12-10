@@ -619,14 +619,27 @@
 
       const payload = await response.json();
 
+      let rawHospitals = [];
       if (Array.isArray(payload)) {
-        hospitalRecords = payload;
+        rawHospitals = payload;
       } else if (payload && Array.isArray(payload.hospitals)) {
-        hospitalRecords = payload.hospitals;
+        rawHospitals = payload.hospitals;
       } else if (payload && Array.isArray(payload.data)) {
-        hospitalRecords = payload.data;
+        rawHospitals = payload.data;
       } else {
         throw new Error("Unexpected hospital API response format.");
+      }
+
+      hospitalRecords = expandHospitalBranchesForDiscovery(rawHospitals);
+      if (window.QAroviaLocation && typeof window.QAroviaLocation.getSavedCoords === "function") {
+        const coords = window.QAroviaLocation.getSavedCoords();
+        if (coords && coords.latitude != null && coords.longitude != null) {
+          hospitalRecords = window.QAroviaLocation.annotateAndSortByDistance(
+            hospitalRecords,
+            coords.latitude,
+            coords.longitude
+          );
+        }
       }
 
       try {
@@ -686,13 +699,74 @@
     }
   }
 
+  function expandHospitalBranchesForDiscovery(rawHospitals) {
+    const expanded = [];
+    (Array.isArray(rawHospitals) ? rawHospitals : []).forEach(function (h) {
+      if (!h || typeof h !== "object") return;
+      const branches = Array.isArray(h.branches)
+        ? h.branches.filter(function (b) { return b && b.is_active !== false; })
+        : [];
+      if (branches.length === 0) {
+        expanded.push(h);
+        return;
+      }
+      branches.forEach(function (b) {
+        const bName = b.branch_name || b.name || h.name;
+        const branchOwnCover = b.cover_image_url || (Array.isArray(b.photos) && b.photos[0] ? (b.photos[0].photo_url || b.photos[0]) : "") || b.logo_url || "";
+        const mergedCover = b.is_primary
+          ? (branchOwnCover || h.cover_image_url || h.hospital_image_url || h.image_url || "")
+          : branchOwnCover;
+        expanded.push({
+          ...h,
+          selected_branch_id: b.id,
+          branch_id: b.id,
+          selected_branch_name: bName,
+          branch_name: bName,
+          is_primary_branch: Boolean(b.is_primary),
+          branch_obj: b,
+          city: b.city || h.city,
+          address: b.address || h.address,
+          phone: b.phone || h.phone,
+          ambulance_phone: b.ambulance_phone || h.ambulance_phone,
+          latitude: b.latitude != null ? b.latitude : (b.is_primary ? h.latitude : null),
+          longitude: b.longitude != null ? b.longitude : (b.is_primary ? h.longitude : null),
+          description: b.description || (b.is_primary ? h.description : `${bName} • ${b.city || h.city || ""}`),
+          departments: (Array.isArray(b.departments) && b.departments.length) ? b.departments : h.departments,
+          specialties: Array.isArray(b.specialties) ? b.specialties : [],
+          facilities: (Array.isArray(b.facilities) && b.facilities.length) ? b.facilities : h.facilities,
+          opening_time: b.opening_time || h.opening_time,
+          closing_time: b.closing_time || h.closing_time,
+          operating_hours_12h: b.operating_hours_12h || h.operating_hours_12h,
+          token_fee: b.token_fee != null ? b.token_fee : h.token_fee,
+          logo_url: b.logo_url || (b.is_primary ? h.logo_url : ""),
+          cover_image_url: mergedCover,
+          hospital_image_url: mergedCover,
+          image_url: mergedCover,
+          images: Array.isArray(b.photos) ? b.photos.map(function (p) { return p.photo_url || p; }).filter(Boolean) : (b.is_primary ? h.images : []),
+          doctors_count: b.doctors_count != null ? b.doctors_count : h.doctors_count,
+          branches_count: branches.length
+        });
+      });
+    });
+    return expanded;
+  }
+
+  function hospitalBranchId(hospital) {
+    return hospital ? (hospital.selected_branch_id ?? hospital.branch_id ?? (hospital.branch_obj && hospital.branch_obj.id) ?? null) : null;
+  }
+
   function hospitalName(hospital) {
-    return String(
+    const orgName = String(
       hospital.name ||
       hospital.hospital_name ||
       hospital.hospital ||
       "Hospital"
     );
+    const bName = hospital.selected_branch_name || hospital.branch_name || "";
+    if (bName && bName.toLowerCase() !== orgName.toLowerCase() && (hospital.branches_count > 1 || !hospital.is_primary_branch)) {
+      return `${orgName} — ${bName}`;
+    }
+    return bName || orgName;
   }
 
   function hospitalCity(hospital) {
@@ -787,12 +861,18 @@
       const departments = Array.isArray(hospital.departments)
         ? hospital.departments.join(" ")
         : hospital.departments || "";
+      const specialties = Array.isArray(hospital.specialties)
+        ? hospital.specialties.join(" ")
+        : hospital.specialties || "";
 
       const haystack = [
         hospitalName(hospital),
+        hospital.selected_branch_name || "",
         hospitalCity(hospital),
+        hospital.address || "",
         hospital.description || "",
-        departments
+        departments,
+        specialties
       ].join(" ").toLowerCase();
 
       if (activeQuery && !haystack.includes(activeQuery)) {
@@ -907,15 +987,19 @@
       details.appendChild(makeElement("h3", "", hospitalName(hospital)));
 
       const brCount = Number(hospital.branches_count || (Array.isArray(hospital.branches) ? hospital.branches.length : 1));
-      const locStr = "⌖ " + hospitalCity(hospital) + (brCount > 1 ? ` • ${brCount} Branches` : "");
+      const fullAddr = [hospital.address, hospital.city].filter(Boolean).join(", ");
+      const locStr = "⌖ " + (fullAddr || hospitalCity(hospital)) + (hospitalBranchId(hospital) && brCount > 1 ? (hospital.is_primary_branch ? " • Main Branch" : " • Branch") : "");
       const locP = makeElement("p", "hospital-location", locStr);
       details.appendChild(locP);
 
+      const specs = Array.isArray(hospital.specialties) && hospital.specialties.length
+        ? hospital.specialties.slice(0, 3).join(", ")
+        : (Array.isArray(hospital.departments) && hospital.departments.length ? hospital.departments.slice(0, 3).join(", ") : "");
       details.appendChild(
         makeElement(
           "p",
           "hospital-description",
-          String(hospital.description || "View departments and available doctors")
+          String(hospital.description || (specs ? `${specs} • ${hospital.operating_hours_12h || "OPD Open"}` : "View departments and available doctors"))
         )
       );
 
@@ -1356,9 +1440,12 @@
       validRecent = rawRecent.map(function (item) {
         if (!item || typeof item !== "object") return null;
         const id = hospitalId(item);
+        const bid = hospitalBranchId(item);
         if (!id) return null;
-        // Match with latest hospital record in the app
+        // Match with latest hospital + branch record in the app
         const found = activeList.find(function (h) {
+          return String(hospitalId(h)) === String(id) && (!bid || String(hospitalBranchId(h) || "") === String(bid));
+        }) || activeList.find(function (h) {
           return String(hospitalId(h)) === String(id);
         });
         return found || null;
@@ -1422,25 +1509,39 @@
     if (!id) {
       return;
     }
+    const bid = hospitalBranchId(hospital);
 
     const activeList = hospitalRecords || [];
     // Only accept hospitals that currently exist in the app
     const fresh = activeList.find(function (h) {
+      return String(hospitalId(h)) === String(id) && (!bid || String(hospitalBranchId(h) || "") === String(bid));
+    }) || activeList.find(function (h) {
       return String(hospitalId(h)) === String(id);
     }) || hospital;
 
+    const chosenBid = hospitalBranchId(fresh) || bid;
     safeSetStorage("selectedHospitalId", String(id));
     safeSetStorage("hospital_id", String(id));
     safeSetStorage("hospitalId", String(id));
+    if (chosenBid) {
+      safeSetStorage("selectedBranchId", String(chosenBid));
+      safeSetStorage("selectedBranchName", fresh.selected_branch_name || fresh.branch_name || "");
+      safeSetStorage("selectedBranchAddress", fresh.address || "");
+      safeSetStorage("selectedBranchPhone", fresh.phone || "");
+    } else {
+      try { localStorage.removeItem("selectedBranchId"); } catch (_) {}
+      try { localStorage.removeItem("selectedBranchName"); } catch (_) {}
+    }
     if (fresh.name || fresh.hospital_name) {
       safeSetStorage("selectedHospitalName", fresh.name || fresh.hospital_name);
     }
     safeSetStorage("selectedHospital", JSON.stringify(fresh));
 
-    // Save the selected hospital at the top without duplicates, filtering out nonexistent hospitals
+    // Save the selected hospital+branch at the top without duplicates, filtering out nonexistent hospitals
     const existing = readRecentHospitals().filter(function (item) {
       const itemId = hospitalId(item);
-      const isCurrent = String(itemId) === String(id);
+      const itemBid = hospitalBranchId(item);
+      const isCurrent = String(itemId) === String(id) && String(itemBid || "") === String(chosenBid || "");
       const existsInApp = activeList.length === 0 || activeList.some(function (h) {
         return String(hospitalId(h)) === String(itemId);
       });
@@ -1455,6 +1556,6 @@
       JSON.stringify(existing.slice(0, 5))
     );
 
-    window.location.href = "./hospital-details.html?id=" + encodeURIComponent(id);
+    window.location.href = "./hospital-details.html?id=" + encodeURIComponent(id) + (chosenBid ? ("&branch_id=" + encodeURIComponent(chosenBid)) : "");
   }
 })();

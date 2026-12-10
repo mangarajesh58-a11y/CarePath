@@ -7,8 +7,8 @@
     "use strict";
 
     var STAFF_BLOCKED_PAGE_RE = /(^|\/)(doctors|ads|offers|profile)\.html(?:[?#]|$)/i;
-    var MANAGER_BLOCKED_PAGE_RE = /(^|\/)(ads|offers)\.html(?:[?#]|$)/i;
-    var BRANCH_MANAGER_ALLOWED_PAGES_RE = /(^|\/)(dashboard|doctors|token-queue|profile)\.html(?:[?#]|$)/i;
+    var MANAGER_BLOCKED_PAGE_RE = /(^|\/)ads\.html(?:[?#]|$)/i;
+    var BRANCH_MANAGER_ALLOWED_PAGES_RE = /(^|\/)(dashboard|doctors|token-queue|profile|offers)\.html(?:[?#]|$)/i;
 
     function getApiBase() {
         try {
