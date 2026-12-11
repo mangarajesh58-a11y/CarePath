@@ -1,19 +1,20 @@
 /**
- * Q-Arovia Patient App — Shared Permanent Bottom Navigation
- * Single reusable 4-tab navigation bar across all patient app pages:
- *   1. Hospitals (hospital icon)   -> dashboard.html
- *   2. Doctors   (stethoscope icon) -> doctor.html
- *   3. Tokens    (ticket icon)      -> my-tokens.html
- *   4. Profile   (user-round icon)  -> profile.html
+ * Q-Arovia Patient App — Unified Downside (Fixed Bottom) Navigation Bar
+ * Renders the exact same 5 dark-pill navigation buttons at the bottom of the screen
+ * ONLY on the 4 main patient pages:
+ *   1. Hospitals (dashboard.html)
+ *   2. Doctors   (doctor.html)
+ *   3. Tokens    (my-tokens.html)
+ *   4. Offers    (offers.html) [button]
+ *   5. Profile   (profile.html)
+ * Hidden completely on all other pages; identical position, buttons, and styling across pages.
  */
 (function () {
   "use strict";
 
   var NAV_ID = "qarovia-patient-bottom-nav";
   var STYLE_ID = "qarovia-shared-bottom-nav-styles";
-  var WEB_HIDE_STYLE_ID = "qarovia-web-no-bottom-nav-styles";
-  var WEB_HIDE_CLASS = "qarovia-web-no-bottom-nav";
-  var PAGE_HIDE_STYLE_ID = "qarovia-page-no-nav-styles";
+  var TOP_HIDE_STYLE_ID = "qarovia-hide-top-nav-styles";
   var ALLOWED_NAV_FILES = {
     "dashboard.html": true,
     "doctor.html": true,
@@ -30,115 +31,90 @@
     return !!ALLOWED_NAV_FILES[getCurrentPageFile()];
   }
 
-  function isNativeMobileApp() {
-    try {
-      var cap = window.Capacitor;
-      if (cap) {
-        if (typeof cap.isNativePlatform === "function") {
-          return !!cap.isNativePlatform();
-        }
-        if (typeof cap.getPlatform === "function") {
-          var platform = cap.getPlatform();
-          return platform === "android" || platform === "ios";
-        }
-        if (cap.isNative === true) {
-          return true;
-        }
-      }
-      if (window.androidBridge && typeof window.androidBridge.postMessage === "function") {
-        return true;
-      }
-      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.bridge) {
-        return true;
-      }
-      if (window.location && window.location.protocol === "capacitor:") {
-        return true;
-      }
-    } catch (_) {}
-    return false;
+  function resolveActiveSection() {
+    var file = getCurrentPageFile();
+    if (file === "doctor.html") return "doctors";
+    if (file === "my-tokens.html") return "tokens";
+    if (file === "profile.html") return "profile";
+    if (file === "dashboard.html") return "hospitals";
+    return "";
   }
 
-  function injectWebHideStyles() {
-    if (document.getElementById(WEB_HIDE_STYLE_ID)) return;
-    var style = document.createElement("style");
-    style.id = WEB_HIDE_STYLE_ID;
-    style.textContent =
-      "html." + WEB_HIDE_CLASS + "," +
-      "html." + WEB_HIDE_CLASS + " body {" +
-      "  padding-bottom: env(safe-area-inset-bottom, 0px) !important;" +
-      "}" +
-      "html." + WEB_HIDE_CLASS + " nav.mobile-bottom-dock," +
-      "html." + WEB_HIDE_CLASS + " #" + NAV_ID + " {" +
-      "  display: none !important;" +
-      "}" +
-      "html.qarovia-hide-page-nav header.topbar .desktop-top-nav," +
-      "html.qarovia-hide-page-nav header.topbar .desktop-nav-link," +
-      "html.qarovia-hide-page-nav nav.mobile-bottom-dock," +
-      "html.qarovia-hide-page-nav #" + NAV_ID + " {" +
-      "  display: none !important;" +
-      "}" +
-      "@media (max-width: 767px) {" +
-      "  html." + WEB_HIDE_CLASS + ":not(.qarovia-hide-page-nav) header.topbar," +
-      "  html." + WEB_HIDE_CLASS + ":not(.qarovia-hide-page-nav) header.topbar .topbar-inner {" +
-      "    flex-wrap: wrap !important;" +
-      "    row-gap: 8px !important;" +
-      "  }" +
-      "  html." + WEB_HIDE_CLASS + ":not(.qarovia-hide-page-nav) header.topbar .desktop-top-nav {" +
-      "    display: flex !important;" +
-      "    order: 3 !important;" +
-      "    width: 100% !important;" +
-      "    flex-basis: 100% !important;" +
-      "    flex-wrap: wrap !important;" +
-      "    align-items: center !important;" +
-      "    justify-content: flex-start !important;" +
-      "    gap: 6px !important;" +
-      "    padding-top: 8px !important;" +
-      "    border-top: 1px solid rgba(148, 163, 184, 0.22) !important;" +
-      "  }" +
-      "  html." + WEB_HIDE_CLASS + ":not(.qarovia-hide-page-nav) header.topbar .desktop-top-nav .desktop-nav-link {" +
-      "    display: inline-flex !important;" +
-      "    flex: 1 1 auto !important;" +
-      "    justify-content: center !important;" +
-      "    align-items: center !important;" +
-      "    min-width: 0 !important;" +
-      "    padding: 6px 10px !important;" +
-      "    font-size: 12px !important;" +
-      "    gap: 4px !important;" +
-      "    white-space: nowrap !important;" +
-      "  }" +
-      "  html." + WEB_HIDE_CLASS + ":not(.qarovia-hide-page-nav) header.topbar .desktop-top-nav .desktop-nav-icon {" +
-      "    font-size: 14px !important;" +
-      "  }" +
-      "}";
-    (document.head || document.documentElement).appendChild(style);
-  }
+  var ICONS = {
+    hospital:
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M12 6v4"/>' +
+      '<path d="M14 14h-4"/>' +
+      '<path d="M14 18h-4"/>' +
+      '<path d="M14 8h-4"/>' +
+      '<path d="M18 12h2a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h2"/>' +
+      '<path d="M18 22V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v18"/>' +
+      "</svg>",
+    stethoscope:
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M11 2v2"/>' +
+      '<path d="M5 2v2"/>' +
+      '<path d="M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1"/>' +
+      '<path d="M8 15a6 6 0 0 0 12 0v-3"/>' +
+      '<circle cx="20" cy="10" r="2"/>' +
+      "</svg>",
+    ticket:
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>' +
+      '<path d="M13 5v2"/>' +
+      '<path d="M13 17v2"/>' +
+      '<path d="M13 11v2"/>' +
+      "</svg>",
+    gift:
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<rect x="3" y="8" width="18" height="4" rx="1"/>' +
+      '<path d="M12 8v13"/>' +
+      '<path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/>' +
+      '<path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/>' +
+      "</svg>",
+    user:
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>' +
+      '<circle cx="12" cy="7" r="4"/>' +
+      "</svg>"
+  };
 
-  function hideNavOnDisallowedPage() {
-    if (document.documentElement) {
-      document.documentElement.classList.add("qarovia-hide-page-nav");
-    }
-    if (!document.getElementById(PAGE_HIDE_STYLE_ID)) {
+  var ITEMS = [
+    { id: "hospitals", label: "Hospitals", href: "dashboard.html", icon: ICONS.hospital },
+    { id: "doctors", label: "Doctors", href: "doctor.html", icon: ICONS.stethoscope },
+    { id: "tokens", label: "Tokens", href: "my-tokens.html", icon: ICONS.ticket },
+    { id: "offers", label: "Offers", href: "offers.html", icon: ICONS.gift },
+    { id: "profile", label: "Profile", href: "profile.html", icon: ICONS.user }
+  ];
+
+  function suppressTopNavEverywhere() {
+    if (!document.getElementById(TOP_HIDE_STYLE_ID)) {
       var st = document.createElement("style");
-      st.id = PAGE_HIDE_STYLE_ID;
+      st.id = TOP_HIDE_STYLE_ID;
       st.textContent =
-        "html.qarovia-hide-page-nav header.topbar .desktop-top-nav," +
-        "html.qarovia-hide-page-nav nav.mobile-bottom-dock," +
-        "html.qarovia-hide-page-nav #" + NAV_ID + " { display: none !important; }" +
-        "html.qarovia-hide-page-nav, html.qarovia-hide-page-nav body { padding-bottom: env(safe-area-inset-bottom, 0px) !important; }";
+        "header.topbar .desktop-top-nav," +
+        ".desktop-top-nav," +
+        "nav.mobile-bottom-dock:not(#" + NAV_ID + ") {" +
+        "  display: none !important;" +
+        "}";
       (document.head || document.documentElement).appendChild(st);
     }
-    removeBottomNavFromWebsite();
-    var topNavs = document.querySelectorAll("header.topbar .desktop-top-nav");
-    for (var j = 0; j < topNavs.length; j++) {
-      if (topNavs[j].parentNode) topNavs[j].parentNode.removeChild(topNavs[j]);
+    if (document.body) {
+      var topNavs = document.querySelectorAll("header.topbar .desktop-top-nav");
+      for (var i = 0; i < topNavs.length; i++) {
+        if (topNavs[i].parentNode) topNavs[i].parentNode.removeChild(topNavs[i]);
+      }
+      var legacyDocks = document.querySelectorAll("nav.mobile-bottom-dock");
+      for (var j = 0; j < legacyDocks.length; j++) {
+        if (legacyDocks[j].id !== NAV_ID && legacyDocks[j].parentNode) {
+          legacyDocks[j].parentNode.removeChild(legacyDocks[j]);
+        }
+      }
     }
   }
 
-  function removeBottomNavFromWebsite() {
-    injectWebHideStyles();
-    if (document.documentElement) {
-      document.documentElement.classList.add(WEB_HIDE_CLASS);
-    }
+  function removeNavCompletely() {
+    suppressTopNavEverywhere();
     if (document.body) {
       document.body.classList.remove("qarovia-has-bottom-nav");
     }
@@ -150,165 +126,99 @@
     if (sharedNav && sharedNav.parentNode) {
       sharedNav.parentNode.removeChild(sharedNav);
     }
-    var existingDocks = document.querySelectorAll("nav.mobile-bottom-dock");
-    for (var i = 0; i < existingDocks.length; i++) {
-      if (existingDocks[i].parentNode) {
-        existingDocks[i].parentNode.removeChild(existingDocks[i]);
-      }
-    }
   }
 
-  var ICONS = {
-    hospital:
-      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      '<path d="M12 6v4"/>' +
-      '<path d="M14 14h-4"/>' +
-      '<path d="M14 18h-4"/>' +
-      '<path d="M14 8h-4"/>' +
-      '<path d="M18 12h2a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h2"/>' +
-      '<path d="M18 22V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v18"/>' +
-      "</svg>",
-    stethoscope:
-      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      '<path d="M11 2v2"/>' +
-      '<path d="M5 2v2"/>' +
-      '<path d="M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1"/>' +
-      '<path d="M8 15a6 6 0 0 0 12 0v-3"/>' +
-      '<circle cx="20" cy="10" r="2"/>' +
-      "</svg>",
-    ticket:
-      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>' +
-      '<path d="M13 5v2"/>' +
-      '<path d="M13 17v2"/>' +
-      '<path d="M13 11v2"/>' +
-      "</svg>",
-    userRound:
-      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      '<circle cx="12" cy="8" r="5"/>' +
-      '<path d="M20 21a8 8 0 0 0-16 0"/>' +
-      "</svg>"
-  };
-
-  var ITEMS = [
-    { id: "hospitals", label: "Hospitals", href: "dashboard.html", icon: ICONS.hospital },
-    { id: "doctors", label: "Doctors", href: "doctor.html", icon: ICONS.stethoscope },
-    { id: "tokens", label: "Tokens", href: "my-tokens.html", icon: ICONS.ticket },
-    { id: "profile", label: "Profile", href: "profile.html", icon: ICONS.userRound }
-  ];
-
-  function resolveActiveSection() {
-    var path = (window.location.pathname || "").toLowerCase();
-    var file = path.split("/").pop() || "dashboard.html";
-
-    if (file === "doctor.html" || file === "token.html") {
-      return "doctors";
-    }
-    if (file === "my-tokens.html") {
-      return "tokens";
-    }
-    if (
-      file === "profile.html" ||
-      file === "offers.html" ||
-      file === "contact.html" ||
-      file === "privacy.html" ||
-      file === "terms.html" ||
-      file === "refund.html" ||
-      file === "delete-account.html"
-    ) {
-      return "profile";
-    }
-    return "hospitals";
-  }
-
-  function injectStyles() {
+  function injectDownsideStyles() {
     if (document.getElementById(STYLE_ID)) return;
     var style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent =
       "body.qarovia-has-bottom-nav {" +
-      "  padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px)) !important;" +
+      "  padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)) !important;" +
       "}" +
-      "#" + NAV_ID + ".mobile-bottom-dock {" +
+      "#" + NAV_ID + ".qarovia-downside-nav {" +
       "  position: fixed !important;" +
       "  bottom: 0 !important;" +
       "  left: 0 !important;" +
       "  right: 0 !important;" +
-      "  z-index: 9990 !important;" +
-      "  background: rgba(10, 20, 42, 0.96) !important;" +
-      "  backdrop-filter: blur(24px) !important;" +
-      "  -webkit-backdrop-filter: blur(24px) !important;" +
-      "  border-top: 1px solid rgba(34, 50, 84, 0.95) !important;" +
-      "  padding: 6px 12px calc(env(safe-area-inset-bottom, 0px) + 8px) 12px !important;" +
-      "  box-shadow: 0 -8px 25px rgba(0, 0, 0, 0.5) !important;" +
+      "  z-index: 9995 !important;" +
+      "  background: rgba(10, 20, 42, 0.98) !important;" +
+      "  backdrop-filter: blur(20px) !important;" +
+      "  -webkit-backdrop-filter: blur(20px) !important;" +
+      "  border-top: 1px solid rgba(56, 189, 248, 0.16) !important;" +
+      "  padding: 8px 12px calc(env(safe-area-inset-bottom, 0px) + 8px) 12px !important;" +
+      "  box-shadow: 0 -8px 28px rgba(2, 6, 23, 0.45) !important;" +
       "  display: flex !important;" +
-      "  justify-content: space-around !important;" +
+      "  justify-content: center !important;" +
       "  align-items: center !important;" +
-      "  flex-wrap: nowrap !important;" +
       "  width: 100% !important;" +
-      "  max-width: 600px !important;" +
-      "  margin: 0 auto !important;" +
-      "  min-height: calc(64px + env(safe-area-inset-bottom, 0px)) !important;" +
       "  box-sizing: border-box !important;" +
       "}" +
-      "#" + NAV_ID + " .dock-item {" +
-      "  flex: 1 1 0 !important;" +
+      "#" + NAV_ID + " .q-nav-track {" +
       "  display: flex !important;" +
-      "  flex-direction: column !important;" +
       "  align-items: center !important;" +
       "  justify-content: center !important;" +
-      "  gap: 3px !important;" +
+      "  gap: 8px !important;" +
+      "  width: 100% !important;" +
+      "  max-width: 720px !important;" +
+      "  margin: 0 auto !important;" +
+      "  flex-wrap: nowrap !important;" +
+      "}" +
+      "#" + NAV_ID + " .q-nav-pill {" +
+      "  flex: 1 1 0 !important;" +
+      "  display: inline-flex !important;" +
+      "  flex-direction: row !important;" +
+      "  align-items: center !important;" +
+      "  justify-content: center !important;" +
+      "  gap: 6px !important;" +
+      "  padding: 9px 12px !important;" +
+      "  border-radius: 14px !important;" +
+      "  color: #cbd5e1 !important;" +
       "  text-decoration: none !important;" +
-      "  color: #94a3bd !important;" +
-      "  font-family: inherit !important;" +
-      "  font-size: 11px !important;" +
+      "  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;" +
+      "  font-size: 13px !important;" +
       "  font-weight: 700 !important;" +
-      "  line-height: 1.2 !important;" +
-      "  padding: 6px 8px !important;" +
-      "  border-radius: 12px !important;" +
+      "  line-height: 1.1 !important;" +
+      "  border: 1px solid rgba(255, 255, 255, 0.08) !important;" +
+      "  background: rgba(17, 26, 48, 0.88) !important;" +
+      "  white-space: nowrap !important;" +
       "  min-width: 0 !important;" +
       "  box-sizing: border-box !important;" +
-      "  transition: color 0.18s ease, transform 0.15s ease !important;" +
+      "  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease !important;" +
       "  -webkit-tap-highlight-color: transparent !important;" +
       "}" +
-      "#" + NAV_ID + " .dock-item:active {" +
-      "  transform: scale(0.92) !important;" +
+      "#" + NAV_ID + " .q-nav-pill:hover {" +
+      "  color: #ffffff !important;" +
+      "  background: rgba(30, 41, 75, 0.95) !important;" +
+      "  border-color: rgba(148, 163, 184, 0.25) !important;" +
       "}" +
-      "#" + NAV_ID + " .dock-item:focus-visible {" +
-      "  outline: 2px solid #38bdf8 !important;" +
-      "  outline-offset: 2px !important;" +
-      "}" +
-      "#" + NAV_ID + " .dock-item.active," +
-      "#" + NAV_ID + " .dock-item[aria-current='page'] {" +
+      "#" + NAV_ID + " .q-nav-pill.active," +
+      "#" + NAV_ID + " .q-nav-pill[aria-current='page'] {" +
       "  color: #38bdf8 !important;" +
+      "  background: rgba(12, 39, 68, 0.92) !important;" +
+      "  border-color: rgba(56, 189, 248, 0.65) !important;" +
+      "  box-shadow: 0 0 14px rgba(56, 189, 248, 0.24) !important;" +
       "}" +
-      "#" + NAV_ID + " .dock-item .dock-icon {" +
-      "  width: 20px !important;" +
-      "  height: 20px !important;" +
+      "#" + NAV_ID + " .q-nav-icon {" +
       "  display: inline-flex !important;" +
       "  align-items: center !important;" +
       "  justify-content: center !important;" +
       "  flex: none !important;" +
       "  color: inherit !important;" +
       "}" +
-      "#" + NAV_ID + " .dock-item.active .dock-icon," +
-      "#" + NAV_ID + " .dock-item[aria-current='page'] .dock-icon {" +
-      "  filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.55)) !important;" +
+      "#" + NAV_ID + " .q-nav-label {" +
+      "  display: inline-block !important;" +
+      "  overflow: hidden !important;" +
+      "  text-overflow: ellipsis !important;" +
       "}" +
-      "#" + NAV_ID + " .dock-label {" +
-      "  display: block !important;" +
-      "  white-space: nowrap !important;" +
-      "}" +
-      "@media (min-width: 601px) {" +
-      "  #" + NAV_ID + ".mobile-bottom-dock {" +
-      "    border-left: 1px solid rgba(34, 50, 84, 0.95) !important;" +
-      "    border-right: 1px solid rgba(34, 50, 84, 0.95) !important;" +
-      "    border-top-left-radius: 16px !important;" +
-      "    border-top-right-radius: 16px !important;" +
-      "  }" +
+      "@media (max-width: 520px) {" +
+      "  #" + NAV_ID + ".qarovia-downside-nav { padding: 7px 6px calc(env(safe-area-inset-bottom, 0px) + 7px) 6px !important; }" +
+      "  #" + NAV_ID + " .q-nav-track { gap: 4px !important; }" +
+      "  #" + NAV_ID + " .q-nav-pill { padding: 8px 4px !important; font-size: 11px !important; gap: 3px !important; border-radius: 11px !important; }" +
+      "  #" + NAV_ID + " .q-nav-icon svg { width: 14px !important; height: 14px !important; }" +
       "}" +
       "@media print {" +
-      "  #" + NAV_ID + ".mobile-bottom-dock { display: none !important; }" +
+      "  #" + NAV_ID + ".qarovia-downside-nav { display: none !important; }" +
       "  body.qarovia-has-bottom-nav { padding-bottom: 0 !important; }" +
       "}";
     (document.head || document.documentElement).appendChild(style);
@@ -317,32 +227,36 @@
   function buildNav(activeSection) {
     var nav = document.createElement("nav");
     nav.id = NAV_ID;
-    nav.className = "mobile-bottom-dock";
+    nav.className = "qarovia-downside-nav";
     nav.setAttribute("aria-label", "Patient Navigation");
+
+    var track = document.createElement("div");
+    track.className = "q-nav-track";
 
     ITEMS.forEach(function (item) {
       var link = document.createElement("a");
       link.href = item.href;
-      link.className = "dock-item" + (item.id === activeSection ? " active" : "");
+      link.className = "q-nav-pill" + (item.id === activeSection ? " active" : "");
       link.setAttribute("data-nav-id", item.id);
       if (item.id === activeSection) {
         link.setAttribute("aria-current", "page");
       }
 
       var iconSpan = document.createElement("span");
-      iconSpan.className = "dock-icon";
+      iconSpan.className = "q-nav-icon";
       iconSpan.setAttribute("aria-hidden", "true");
       iconSpan.innerHTML = item.icon;
 
       var labelSpan = document.createElement("span");
-      labelSpan.className = "dock-label";
+      labelSpan.className = "q-nav-label";
       labelSpan.textContent = item.label;
 
       link.appendChild(iconSpan);
       link.appendChild(labelSpan);
-      nav.appendChild(link);
+      track.appendChild(link);
     });
 
+    nav.appendChild(track);
     return nav;
   }
 
@@ -350,7 +264,7 @@
     var nav = document.getElementById(NAV_ID);
     if (!nav) return;
     var activeSection = resolveActiveSection();
-    var links = nav.querySelectorAll(".dock-item[data-nav-id]");
+    var links = nav.querySelectorAll(".q-nav-pill[data-nav-id]");
     for (var i = 0; i < links.length; i++) {
       var link = links[i];
       var isCurrent = link.getAttribute("data-nav-id") === activeSection;
@@ -363,40 +277,16 @@
     }
   }
 
-  function mountSharedBottomNav() {
+  function mountDownsideNav() {
+    suppressTopNavEverywhere();
     if (!isAllowedNavPage()) {
-      hideNavOnDisallowedPage();
+      removeNavCompletely();
       return;
     }
-
-    if (document.documentElement) {
-      document.documentElement.classList.remove("qarovia-hide-page-nav");
-    }
-
-    if (!isNativeMobileApp()) {
-      removeBottomNavFromWebsite();
-      return;
-    }
-
-    if (document.documentElement) {
-      document.documentElement.classList.remove(WEB_HIDE_CLASS);
-    }
-    var webHideStyle = document.getElementById(WEB_HIDE_STYLE_ID);
-    if (webHideStyle && webHideStyle.parentNode) {
-      webHideStyle.parentNode.removeChild(webHideStyle);
-    }
-
     if (!document.body) return;
-    injectStyles();
-    document.body.classList.add("qarovia-has-bottom-nav");
 
-    // Remove any legacy per-page bottom navs so only one shared bar exists
-    var existingDocks = document.querySelectorAll("nav.mobile-bottom-dock");
-    for (var i = 0; i < existingDocks.length; i++) {
-      if (existingDocks[i].id !== NAV_ID) {
-        existingDocks[i].parentNode.removeChild(existingDocks[i]);
-      }
-    }
+    injectDownsideStyles();
+    document.body.classList.add("qarovia-has-bottom-nav");
 
     var activeSection = resolveActiveSection();
     var nav = document.getElementById(NAV_ID);
@@ -408,20 +298,19 @@
     }
   }
 
+  suppressTopNavEverywhere();
   if (!isAllowedNavPage()) {
-    hideNavOnDisallowedPage();
-  } else if (!isNativeMobileApp()) {
-    removeBottomNavFromWebsite();
+    removeNavCompletely();
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", mountSharedBottomNav);
+    document.addEventListener("DOMContentLoaded", mountDownsideNav);
   } else {
-    mountSharedBottomNav();
+    mountDownsideNav();
   }
 
   window.addEventListener("pageshow", function () {
-    mountSharedBottomNav();
+    mountDownsideNav();
     updateActiveState();
   });
 })();
