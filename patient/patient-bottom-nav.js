@@ -13,6 +13,22 @@
   var STYLE_ID = "qarovia-shared-bottom-nav-styles";
   var WEB_HIDE_STYLE_ID = "qarovia-web-no-bottom-nav-styles";
   var WEB_HIDE_CLASS = "qarovia-web-no-bottom-nav";
+  var PAGE_HIDE_STYLE_ID = "qarovia-page-no-nav-styles";
+  var ALLOWED_NAV_FILES = {
+    "dashboard.html": true,
+    "doctor.html": true,
+    "my-tokens.html": true,
+    "profile.html": true
+  };
+
+  function getCurrentPageFile() {
+    var path = (window.location.pathname || "").toLowerCase();
+    return path.split("/").pop() || "dashboard.html";
+  }
+
+  function isAllowedNavPage() {
+    return !!ALLOWED_NAV_FILES[getCurrentPageFile()];
+  }
 
   function isNativeMobileApp() {
     try {
@@ -55,12 +71,19 @@
       "html." + WEB_HIDE_CLASS + " #" + NAV_ID + " {" +
       "  display: none !important;" +
       "}" +
+      "html.qarovia-hide-page-nav header.topbar .desktop-top-nav," +
+      "html.qarovia-hide-page-nav header.topbar .desktop-nav-link," +
+      "html.qarovia-hide-page-nav nav.mobile-bottom-dock," +
+      "html.qarovia-hide-page-nav #" + NAV_ID + " {" +
+      "  display: none !important;" +
+      "}" +
       "@media (max-width: 767px) {" +
-      "  html." + WEB_HIDE_CLASS + " header.topbar {" +
+      "  html." + WEB_HIDE_CLASS + ":not(.qarovia-hide-page-nav) header.topbar," +
+      "  html." + WEB_HIDE_CLASS + ":not(.qarovia-hide-page-nav) header.topbar .topbar-inner {" +
       "    flex-wrap: wrap !important;" +
       "    row-gap: 8px !important;" +
       "  }" +
-      "  html." + WEB_HIDE_CLASS + " header.topbar .desktop-top-nav {" +
+      "  html." + WEB_HIDE_CLASS + ":not(.qarovia-hide-page-nav) header.topbar .desktop-top-nav {" +
       "    display: flex !important;" +
       "    order: 3 !important;" +
       "    width: 100% !important;" +
@@ -72,7 +95,7 @@
       "    padding-top: 8px !important;" +
       "    border-top: 1px solid rgba(148, 163, 184, 0.22) !important;" +
       "  }" +
-      "  html." + WEB_HIDE_CLASS + " header.topbar .desktop-top-nav .desktop-nav-link {" +
+      "  html." + WEB_HIDE_CLASS + ":not(.qarovia-hide-page-nav) header.topbar .desktop-top-nav .desktop-nav-link {" +
       "    display: inline-flex !important;" +
       "    flex: 1 1 auto !important;" +
       "    justify-content: center !important;" +
@@ -83,11 +106,32 @@
       "    gap: 4px !important;" +
       "    white-space: nowrap !important;" +
       "  }" +
-      "  html." + WEB_HIDE_CLASS + " header.topbar .desktop-top-nav .desktop-nav-icon {" +
+      "  html." + WEB_HIDE_CLASS + ":not(.qarovia-hide-page-nav) header.topbar .desktop-top-nav .desktop-nav-icon {" +
       "    font-size: 14px !important;" +
       "  }" +
       "}";
     (document.head || document.documentElement).appendChild(style);
+  }
+
+  function hideNavOnDisallowedPage() {
+    if (document.documentElement) {
+      document.documentElement.classList.add("qarovia-hide-page-nav");
+    }
+    if (!document.getElementById(PAGE_HIDE_STYLE_ID)) {
+      var st = document.createElement("style");
+      st.id = PAGE_HIDE_STYLE_ID;
+      st.textContent =
+        "html.qarovia-hide-page-nav header.topbar .desktop-top-nav," +
+        "html.qarovia-hide-page-nav nav.mobile-bottom-dock," +
+        "html.qarovia-hide-page-nav #" + NAV_ID + " { display: none !important; }" +
+        "html.qarovia-hide-page-nav, html.qarovia-hide-page-nav body { padding-bottom: env(safe-area-inset-bottom, 0px) !important; }";
+      (document.head || document.documentElement).appendChild(st);
+    }
+    removeBottomNavFromWebsite();
+    var topNavs = document.querySelectorAll("header.topbar .desktop-top-nav");
+    for (var j = 0; j < topNavs.length; j++) {
+      if (topNavs[j].parentNode) topNavs[j].parentNode.removeChild(topNavs[j]);
+    }
   }
 
   function removeBottomNavFromWebsite() {
@@ -320,6 +364,15 @@
   }
 
   function mountSharedBottomNav() {
+    if (!isAllowedNavPage()) {
+      hideNavOnDisallowedPage();
+      return;
+    }
+
+    if (document.documentElement) {
+      document.documentElement.classList.remove("qarovia-hide-page-nav");
+    }
+
     if (!isNativeMobileApp()) {
       removeBottomNavFromWebsite();
       return;
@@ -355,7 +408,9 @@
     }
   }
 
-  if (!isNativeMobileApp()) {
+  if (!isAllowedNavPage()) {
+    hideNavOnDisallowedPage();
+  } else if (!isNativeMobileApp()) {
     removeBottomNavFromWebsite();
   }
 
