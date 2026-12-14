@@ -3207,7 +3207,13 @@ def detect_user_language_preference(message: str, history: Optional[list] = None
     if re.search(r"[଀-୿]", message):  # Odia
         return "or"
 
-    # 3. Comprehensive Romanized / Transliterated Phonetic Keywords
+    def _has_word(haystack: str, words: list[str]) -> bool:
+        for w in words:
+            if re.search(r"\b" + re.escape(w) + r"\b", haystack):
+                return True
+        return False
+
+    # 3. Comprehensive Romanized / Transliterated Phonetic Keywords (word-boundary safe)
     # Telugu phonetic tokens
     telugu_words = [
         "jvaram", "jwaram", "thalanopi", "thala noppi", "mandulu", "mandhu", "taggali", "daktaru",
@@ -3215,7 +3221,7 @@ def detect_user_language_preference(message: str, history: Optional[list] = None
         "pillalu", "gunde", "swasa", "daggu", "jalubu", "gonthu", "namaskaram", "asupathri", "aushadham",
         "naku", "enti", "kavali", "eppudu", "doctorgaru", "daktar"
     ]
-    if any(w in msg_lower for w in telugu_words):
+    if _has_word(msg_lower, telugu_words):
         return "te"
 
     # Hindi phonetic tokens
@@ -3224,7 +3230,7 @@ def detect_user_language_preference(message: str, history: Optional[list] = None
         "kya kare", "kaisa hai", "bataiye", "mujhe", "mera", "ho raha", "dard", "seene me", "khansi",
         "jukham", "gala kharab", "tabiyat", "aspatal", "ilaj", "kya karu", "chahiye", "batao", "kaise"
     ]
-    if any(w in msg_lower for w in hindi_words):
+    if _has_word(msg_lower, hindi_words):
         return "hi"
 
     # Tamil phonetic tokens
@@ -3232,61 +3238,63 @@ def detect_user_language_preference(message: str, history: Optional[list] = None
         "kaichal", "thalaivali", "marunthu", "marundhu", "valikuthu", "udambu", "mudiyala", "enna pannanum",
         "sari illa", "erukku", "illai", "maruthuvar", "nenju vali", "irukku", "enakku", "sollinga", "vanakkam"
     ]
-    if any(w in msg_lower for w in tamil_words):
+    if _has_word(msg_lower, tamil_words):
         return "ta"
 
     # Kannada phonetic tokens
     kannada_words = [
         "jwara", "thalenovu", "aushadhi", "mathe", "hege", "beku", "madabeku", "hotte", "novu", "nanage", "helu", "namaskara"
     ]
-    if any(w in msg_lower for w in kannada_words):
+    if _has_word(msg_lower, kannada_words):
         return "kn"
 
     # Malayalam phonetic tokens
     malayalam_words = ["pani", "thala vedhana", "marunnu", "entha cheyyuka", "vayaru", "vedhana", "enikku"]
-    if any(w in msg_lower for w in malayalam_words):
+    if _has_word(msg_lower, malayalam_words):
         return "ml"
 
     # Marathi phonetic tokens
     marathi_words = ["taap", "doke dukhat", "aushadh", "kay karu", "potat dukhate", "mala", "sangitla"]
-    if any(w in msg_lower for w in marathi_words):
+    if _has_word(msg_lower, marathi_words):
         return "mr"
 
     # Bengali phonetic tokens
     bengali_words = ["jor", "matha betha", "osudh", "ki korbo", "pet betha", "amar", "bolun"]
-    if any(w in msg_lower for w in bengali_words):
+    if _has_word(msg_lower, bengali_words):
         return "bn"
 
     # Gujarati phonetic tokens
     gujarati_words = ["taav", "mathu dukhe", "dava", "su karvu", "pet ma dukhe", "mane"]
-    if any(w in msg_lower for w in gujarati_words):
+    if _has_word(msg_lower, gujarati_words):
         return "gu"
 
     # Punjabi phonetic tokens
     punjabi_words = ["bukhar", "sir dukhda", "dawai", "ki karaan", "mainu"]
-    if any(w in msg_lower for w in punjabi_words):
+    if _has_word(msg_lower, punjabi_words):
         return "pa"
 
     # Odia phonetic tokens
     odia_words = ["jwara", "munda betha", "aushadha", "kana karibi", "peta betha", "mote"]
-    if any(w in msg_lower for w in odia_words):
+    if _has_word(msg_lower, odia_words):
         return "or"
 
-    # 4. Contextual Continuity (Look back at recent history)
+    # 4. Contextual Continuity (Look back at recent user/assistant turns, never system context)
     if history and len(msg_lower.split()) <= 4:
         for prev in reversed(history[-6:]):
+            if str(prev.get("role", "")).lower() == "system":
+                continue
             prev_content = str(prev.get("content", ""))
             prev_lower = prev_content.lower()
-            if re.search(r"[ఀ-౿]", prev_content) or any(w in prev_lower for w in telugu_words):
+            if re.search(r"[ఀ-౿]", prev_content) or _has_word(prev_lower, telugu_words):
                 return "te"
-            if re.search(r"[ऀ-ॿ]", prev_content) or any(w in prev_lower for w in hindi_words):
+            if re.search(r"[ऀ-ॿ]", prev_content) or _has_word(prev_lower, hindi_words):
                 return "hi"
-            if re.search(r"[஀-௿]", prev_content) or any(w in prev_lower for w in tamil_words):
+            if re.search(r"[஀-௿]", prev_content) or _has_word(prev_lower, tamil_words):
                 return "ta"
-            if re.search(r"[ಀ-೿]", prev_content) or any(w in prev_lower for w in kannada_words):
+            if re.search(r"[ಀ-೿]", prev_content) or _has_word(prev_lower, kannada_words):
                 return "kn"
 
-    return "en"""
+    return "en"
 
 
 def check_specialist_routing_intent(message: str, history: Optional[list], target_lang: str) -> Optional[str]:
@@ -3432,7 +3440,7 @@ def _detect_uploaded_ai_file_mime(content_type: str, filename: str, raw_bytes: b
 
     if raw_bytes.startswith(b"%PDF") or ct == "application/pdf" or ext == ".pdf":
         return "application/pdf"
-    if raw_bytes.startswith(b"\xff\xd8\xff") or ct in ("image/jpeg", "image/jpg") or ext in (".jpg", ".jpeg"):
+    if raw_bytes.startswith(b"\xff\xd8\xff") or ct in ("image/jpeg", "image/jpg") or ext in (".jpg", ".jpeg", ".jfif"):
         return "image/jpeg"
     if raw_bytes.startswith(b"\x89PNG\r\n\x1a\n") or ct == "image/png" or ext == ".png":
         return "image/png"
@@ -3440,8 +3448,14 @@ def _detect_uploaded_ai_file_mime(content_type: str, filename: str, raw_bytes: b
         return "image/webp"
     if raw_bytes.startswith((b"GIF87a", b"GIF89a")) or ct == "image/gif" or ext == ".gif":
         return "image/gif"
-    if ct.startswith("image/") or ext in (".bmp", ".heic", ".heif"):
-        return ct if ct.startswith("image/") else "image/jpeg"
+    if ext == ".bmp" or ct == "image/bmp":
+        return "image/bmp"
+    if ext == ".heic" or ct == "image/heic":
+        return "image/heic"
+    if ext == ".heif" or ct == "image/heif":
+        return "image/heif"
+    if ct.startswith("image/"):
+        return ct
     if ct in ("text/plain", "text/csv", "application/csv") or ext in (".txt", ".csv", ".md", ".log"):
         return "text/plain"
     # If octet-stream or unknown extension, inspect UTF-8 text readability as last resort
@@ -3506,9 +3520,13 @@ def qarovia_ai_chat(
                 "source": "specialist_router",
             }
 
-    # 3. Instant Intent Engine (< 1ms for greetings/emergencies; skip generic triage when prescription context exists)
+    # 3. Instant Intent Engine (< 1ms for greetings/emergencies; never intercept report/precaution questions when a prescription or lab report is uploaded)
     instant_reply = check_instant_ai_response(message, target_lang)
-    if instant_reply and (not has_rx_ctx or len(message.split()) <= 3):
+    clean_words = re.sub(r"[^a-zA-Z0-9\s]", "", message.lower()).split()
+    is_simple_greeting = bool(clean_words) and len(clean_words) <= 2 and all(
+        w in {"hi", "hello", "hey", "namaste", "hii", "helo", "hola"} for w in clean_words
+    )
+    if instant_reply and (not has_rx_ctx or is_simple_greeting):
         return {
             "success": True,
             "reply": instant_reply,
@@ -3520,9 +3538,18 @@ def qarovia_ai_chat(
     groq_key = os.getenv("GROQ_API_KEY")
     if groq_key:
         groq_models = [
-            "qwen/qwen3.8-27b",
             "openai/gpt-oss-120b",
+            "qwen/qwen3.8-27b",
         ]
+
+        rx_guidance = (
+            "UPLOADED PRESCRIPTION / LAB REPORT MODE: A decoded document context is provided below. "
+            "Answer using the specific medicines, dosages, lab test numbers, normal/abnormal findings, and doctor notes in that context. "
+            "If the patient asks what is in the report, what precautions to take, diet/avoidance advice, or how to take medicines, "
+            "give clear, complete bulleted guidance including practical precautions and when to consult a doctor. "
+            if has_rx_ctx
+            else "Keep answers concise (2-5 sentences), warm, and reassuring. "
+        )
 
         system_instruction = (
             "You are Q-Arovia AI, a friendly, intelligent healthcare assistant on the Q-Arovia platform. "
@@ -3532,15 +3559,15 @@ def qarovia_ai_chat(
             "If Hindi, respond in Hindi script (हिंदी). If English, respond in English. "
             "Do NOT output <think> tags or internal reasoning. "
             "SPECIALIST GUIDANCE: If patient asks 'which doctor' or names symptoms (fever, headache, etc.), recommend the specific specialist/department (e.g. General Physician for fever/headache). "
-            "PRESCRIPTION / LAB REPORT: If the user asks about an uploaded prescription or report ('explain in telugu', 'how to take medicine', 'what does 1-0-1 mean'), thoroughly explain the medicines, dosages, and doctor's advice in the requested language. "
-            "Keep answers concise (2-4 sentences), warm, and reassuring."
+            "PRESCRIPTION / LAB REPORT: If the user asks about an uploaded prescription or report ('what is in the report', 'what precautions', 'explain in telugu', 'how to take medicine', 'what does 1-0-1 mean'), thoroughly explain the findings/medicines, dosages, precautions, and doctor's advice in the requested language. "
+            + rx_guidance
         )
 
         groq_messages = [{"role": "system", "content": system_instruction}]
         if data.prescription_context:
             groq_messages.append({
                 "role": "system",
-                "content": f"Context of Uploaded Medical Prescription / Report:\n{data.prescription_context[:2500]}"
+                "content": f"Context of Uploaded Medical Prescription / Lab Report:\n{data.prescription_context[:4500]}"
             })
         if data.history:
             for h in data.history[-6:]:
@@ -3552,6 +3579,8 @@ def qarovia_ai_chat(
 
         for g_model in groq_models:
             try:
+                # Groq caps qwen/qwen3.8-27b output at 1000 OTPM; cap max_tokens cleanly per model
+                g_max_tokens = 850 if "qwen" in g_model else 1200
                 groq_res = requests.post(
                     "https://api.groq.com/openai/v1/chat/completions",
                     headers={
@@ -3561,10 +3590,10 @@ def qarovia_ai_chat(
                     json={
                         "model": g_model,
                         "messages": groq_messages,
-                        "max_tokens": 450 if "qwen" in g_model else 700,
+                        "max_tokens": g_max_tokens,
                         "temperature": 0.2,
                     },
-                    timeout=10.0,
+                    timeout=15.0,
                 )
                 if groq_res.ok:
                     choices = groq_res.json().get("choices", [])
@@ -3595,8 +3624,7 @@ def qarovia_ai_chat(
             "You are Q-Arovia AI, a friendly healthcare assistant on the Q-Arovia platform. "
             f"MANDATORY: Respond ONLY in {target_lang_name}. "
             "If the user asks 'which doctor' or has fever/headache, suggest a General Physician. "
-            "If an uploaded prescription/medical report is referenced, explain it clearly in the requested language. "
-            "Keep answers under 4 sentences, reassuring, and practical."
+            "If an uploaded prescription/lab report is provided below, directly explain its findings, abnormal values, medicines, and practical daily precautions clearly in the requested language."
         )
 
         history_summary = ""
@@ -3608,8 +3636,8 @@ def qarovia_ai_chat(
 Previous Conversation:
 {history_summary}
 
-Uploaded Prescription / File Context:
-{data.prescription_context or 'None'}
+Uploaded Prescription / Lab Report Context:
+{(data.prescription_context or 'None')[:4500]}
 
 Hospital Context: {qarovia_context}
 
@@ -3617,7 +3645,7 @@ Provide a helpful, caring response to the patient in {target_lang_name}:"""
 
         fast_models = [
             "gemini-3.5-flash-lite",
-            "gemini-flash-lite-latest",
+            "gemini-2.5-flash",
             "gemini-flash-latest",
             "gemini-3.5-flash",
         ]
@@ -3629,7 +3657,7 @@ Provide a helpful, caring response to the patient in {target_lang_name}:"""
                     contents=prompt_body,
                     config={
                         "system_instruction": gemini_instruction,
-                        "max_output_tokens": 500,
+                        "max_output_tokens": 1200,
                         "temperature": 0.2,
                     },
                 )
@@ -3939,23 +3967,28 @@ async def qarovia_ai_analyze_prescription(
     patient_note_context = f"Patient Note: {user_note_str}" if user_note_str else ""
     doc_kind_label = "medical document / PDF" if detected_mime == "application/pdf" else ("text medical report" if detected_mime == "text/plain" else "image")
 
-    prescription_system_prompt = f"""You are Q-Arovia AI's Expert Medical Document & Doctor's Prescription Decoder Specialist.
-A patient has provided a {doc_kind_label} ({uploaded_file.filename or 'upload'}).
+    prescription_system_prompt = f"""You are Q-Arovia AI's Expert Medical Prescription & Lab Report Decoder.
+A patient has uploaded a {doc_kind_label} ({uploaded_file.filename or 'upload'}).
 
 {lang_directive}
 
-1. If this is a doctor's handwritten prescription, lab report, discharge summary, or medicine pack:
-   - Carefully examine all text, handwriting, lab values, units, symbols, and medical shorthand.
-   - 📋 DOCTOR'S DIAGNOSIS & CLINICAL OBSERVATIONS
-   - 💊 PRESCRIBED MEDICINES / KEY FINDINGS & HOW TO TAKE THEM (Decode 1-0-1, TDS, BBF, PC, HS, etc.)
-   - 🔬 ADVISED LAB TESTS / ABNORMAL VALUES (if any)
-   - 🥗 DIET & RECOVERY ADVICE
-   - ⚠️ RED FLAG WARNINGS (When to visit emergency)
-   - ℹ️ PATIENT SAFETY NOTE: 'Always verify medicines with your pharmacist.'
+Start directly with the structured headings below (skip long intro greetings) and make sure EVERY medicine or lab finding AND complete precautions fit cleanly without stopping mid-sentence.
 
-2. If this uploaded file is NOT a medical prescription (e.g. academic notes, invoice, screenshot, personal photo):
-   - Clearly and politely explain what is written/shown in the file (strictly honoring the {detected_target_lang if detected_target_lang else 'English'} language requirement above).
-   - Remind the patient to upload a clear photo or PDF of their doctor's prescription or hospital report for medical decoding.
+1. IF THIS IS A LAB REPORT / DIAGNOSTIC REPORT / SCAN / DISCHARGE SUMMARY:
+   - 📋 **WHAT IS IN THIS REPORT (SUMMARY)**: Clearly explain what tests/scan were done and the overall summary (what is normal vs what needs medical attention).
+   - 🔬 **TEST VALUES & KEY FINDINGS DECODED**: List ALL key/abnormal values clearly (`Test: Patient Value vs Normal Range -> Normal / High / Low / Borderline`) and explain in simple patient-friendly words what each result means.
+   - 🛡️ **PRECAUTIONS & DAILY CARE YOU CAN TAKE**: Give specific, safe, practical precautions tailored directly to the report's findings (hydration, diet & foods to eat/avoid, rest, monitoring tips, and things/self-medication to avoid). Remind the patient not to start or stop medicines without consulting their doctor.
+   - 🩺 **DOCTOR FOLLOW-UP & ⚠️ RED FLAG WARNINGS**: Suggest the right specialist department to consult if needed and list urgent emergency symptoms.
+
+2. IF THIS IS A DOCTOR'S PRESCRIPTION / MEDICINE SHEET / MEDICINE PACK:
+   - 📋 **DOCTOR'S DIAGNOSIS & CLINICAL OBSERVATIONS**: Condition or symptoms the prescription appears to target.
+   - 💊 **PRESCRIBED MEDICINES & HOW TO TAKE THEM**: Decode EVERY medicine completely (Name, what it is used for, exact schedule `1-0-1`, `TDS`, `OD`, `BBF` = before breakfast, `PC` = after food, `HS` = bedtime, `SOS` = only when needed, and duration).
+   - 🛡️ **PRECAUTIONS WHILE TAKING THESE MEDICINES**: Practical safety precautions (taking after food, completing full antibiotic course, avoiding alcohol/driving if drowsy, avoiding double dosing, hydration/diet advice).
+   - 🔬 **ADVISED LAB TESTS / FOLLOW-UP** (if written) + **⚠️ RED FLAG WARNINGS** (allergic rash, breathing difficulty, worsening high fever -> seek emergency care).
+   - ℹ️ **PATIENT SAFETY NOTE**: Always verify exact medicine names, strengths, and dosages with your doctor or licensed pharmacist.
+
+3. IF THIS UPLOADED FILE IS NOT A MEDICAL DOCUMENT (or is too blurry/unreadable):
+   - Clearly explain what is visible (strictly honoring the {detected_target_lang if detected_target_lang else 'English'} language requirement above) and ask the patient to upload a clear, well-lit photo or PDF of their doctor's prescription or lab report.
 
 Do NOT include <think> reasoning tags in your reply.
 {patient_note_context}
@@ -3965,41 +3998,44 @@ Do NOT include <think> reasoning tags in your reply.
     is_image = detected_mime.startswith("image/")
     is_pdf = detected_mime == "application/pdf"
     is_text = detected_mime == "text/plain"
+    gemini_doc_models = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest", "gemini-3.5-flash"]
 
-    # --- PATH A: Plain Text / CSV Medical Files -> Groq Fast -> Gemini Fallback ---
+    # --- PATH A: Plain Text / CSV Medical Files -> Groq Fast (openai/gpt-oss-120b) -> Gemini Fallback ---
     if is_text:
         decoded_text = raw_bytes.decode("utf-8", errors="replace").strip()[:12000]
         if decoded_text and groq_key:
-            try:
-                groq_res = requests.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
-                    json={
-                        "model": "qwen/qwen3.8-27b",
-                        "messages": [
-                            {"role": "system", "content": prescription_system_prompt},
-                            {"role": "user", "content": f"Uploaded Medical File Content:\n\n{decoded_text}"},
-                        ],
-                        "max_tokens": 650,
-                        "temperature": 0.2,
-                    },
-                    timeout=12.0,
-                )
-                if groq_res.ok:
-                    choices = groq_res.json().get("choices", [])
-                    if choices:
-                        analysis = _strip_ai_reasoning_tags(choices[0].get("message", {}).get("content", ""))
-                        if analysis and len(analysis) > 20:
-                            return {"success": True, "analysis": analysis, "model": "qwen/qwen3.8-27b", "source": "groq_text_file"}
-            except Exception as gt_err:
-                logging.warning("Groq text file decode error: %s", gt_err)
+            for g_txt_model, g_txt_max in [("openai/gpt-oss-120b", 1800), ("qwen/qwen3.8-27b", 900)]:
+                try:
+                    groq_res = requests.post(
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
+                        json={
+                            "model": g_txt_model,
+                            "messages": [
+                                {"role": "system", "content": prescription_system_prompt},
+                                {"role": "user", "content": f"Uploaded Medical File Content:\n\n{decoded_text}"},
+                            ],
+                            "max_tokens": g_txt_max,
+                            "temperature": 0.2,
+                        },
+                        timeout=20.0,
+                    )
+                    if groq_res.ok:
+                        choices = groq_res.json().get("choices", [])
+                        if choices:
+                            analysis = _strip_ai_reasoning_tags(choices[0].get("message", {}).get("content", ""))
+                            if analysis and len(analysis) > 20:
+                                return {"success": True, "analysis": analysis, "model": g_txt_model, "source": "groq_text_file"}
+                except Exception as gt_err:
+                    logging.warning("Groq text file decode error (%s): %s", g_txt_model, gt_err)
 
         if gemini_client and decoded_text:
-            for v_model in ["gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash"]:
+            for v_model in gemini_doc_models:
                 try:
                     res = gemini_client.models.generate_content(
                         model=v_model,
                         contents=[prescription_system_prompt + "\n\nUploaded Medical File Content:\n\n" + decoded_text],
+                        config={"max_output_tokens": 2048, "temperature": 0.2},
                     )
                     txt = _strip_ai_reasoning_tags(res.text if res and res.text else "")
                     if txt and len(txt) > 20:
@@ -4007,12 +4043,12 @@ Do NOT include <think> reasoning tags in your reply.
                 except Exception as gm_err:
                     logging.warning("Gemini text file model %s failed: %s", v_model, gm_err)
 
-    # --- PATH B: PDF Medical Reports -> Gemini Native PDF (~1.8s) -> Python Text + Groq Fallback ---
+    # --- PATH B: PDF Medical Reports -> Gemini Native PDF -> Python Text + Groq Fallback ---
     if is_pdf:
         if gemini_client:
             try:
                 from google.genai import types
-                for v_model in ["gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash"]:
+                for v_model in gemini_doc_models:
                     try:
                         res = gemini_client.models.generate_content(
                             model=v_model,
@@ -4020,6 +4056,7 @@ Do NOT include <think> reasoning tags in your reply.
                                 types.Part.from_bytes(data=raw_bytes, mime_type="application/pdf"),
                                 prescription_system_prompt,
                             ],
+                            config={"max_output_tokens": 2048, "temperature": 0.2},
                         )
                         txt = _strip_ai_reasoning_tags(res.text if res and res.text else "")
                         if txt and len(txt) > 20:
@@ -4036,32 +4073,60 @@ Do NOT include <think> reasoning tags in your reply.
 
         pdf_extracted = _extract_pdf_text_fallback(raw_bytes)
         if pdf_extracted and groq_key:
-            try:
-                groq_res = requests.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
-                    json={
-                        "model": "qwen/qwen3.8-27b",
-                        "messages": [
-                            {"role": "system", "content": prescription_system_prompt},
-                            {"role": "user", "content": f"Extracted Medical PDF Text:\n\n{pdf_extracted}"},
-                        ],
-                        "max_tokens": 1100,
-                        "temperature": 0.2,
-                    },
-                    timeout=12.0,
-                )
-                if groq_res.ok:
-                    choices = groq_res.json().get("choices", [])
-                    if choices:
-                        analysis = _strip_ai_reasoning_tags(choices[0].get("message", {}).get("content", ""))
-                        if analysis and len(analysis) > 20:
-                            return {"success": True, "analysis": analysis, "model": "qwen/qwen3.8-27b", "source": "groq_pdf_text_fallback"}
-            except Exception as g_pdf_err:
-                logging.warning("Groq PDF fallback error: %s", g_pdf_err)
+            for g_pdf_model, g_pdf_max in [("openai/gpt-oss-120b", 1800), ("qwen/qwen3.8-27b", 900)]:
+                try:
+                    groq_res = requests.post(
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
+                        json={
+                            "model": g_pdf_model,
+                            "messages": [
+                                {"role": "system", "content": prescription_system_prompt},
+                                {"role": "user", "content": f"Extracted Medical PDF Text:\n\n{pdf_extracted}"},
+                            ],
+                            "max_tokens": g_pdf_max,
+                            "temperature": 0.2,
+                        },
+                        timeout=20.0,
+                    )
+                    if groq_res.ok:
+                        choices = groq_res.json().get("choices", [])
+                        if choices:
+                            analysis = _strip_ai_reasoning_tags(choices[0].get("message", {}).get("content", ""))
+                            if analysis and len(analysis) > 20:
+                                return {"success": True, "analysis": analysis, "model": g_pdf_model, "source": "groq_pdf_text_fallback"}
+                except Exception as g_pdf_err:
+                    logging.warning("Groq PDF fallback error (%s): %s", g_pdf_model, g_pdf_err)
 
-    # --- PATH C: Photo / Image Prescriptions -> Groq Vision (<1.5s) -> Gemini Vision Fallback ---
+    # --- PATH C: Photo / Image Prescriptions & Lab Reports -> Gemini Vision (Full 2048 tokens) -> Groq Vision Fallback ---
     if is_image:
+        if gemini_client:
+            try:
+                from google.genai import types
+                for v_model in gemini_doc_models:
+                    try:
+                        res = gemini_client.models.generate_content(
+                            model=v_model,
+                            contents=[
+                                types.Part.from_bytes(data=raw_bytes, mime_type=detected_mime),
+                                prescription_system_prompt
+                            ],
+                            config={"max_output_tokens": 2048, "temperature": 0.2},
+                        )
+                        txt = _strip_ai_reasoning_tags(res.text if res and res.text else "")
+                        if txt and len(txt) > 20:
+                            return {
+                                "success": True,
+                                "analysis": txt,
+                                "model": v_model,
+                                "source": "gemini_multimodal_vision"
+                            }
+                    except Exception as m_err:
+                        logging.warning("Gemini Vision model %s failed: %s", v_model, m_err)
+                        continue
+            except Exception as gemini_err:
+                logging.warning("Gemini vision dispatcher error: %s", gemini_err)
+
         if groq_key and detected_mime in ("image/jpeg", "image/png", "image/webp", "image/gif") and len(raw_bytes) <= 3_500_000:
             try:
                 b64_image = base64.b64encode(raw_bytes).decode("utf-8")
@@ -4083,10 +4148,10 @@ Do NOT include <think> reasoning tags in your reply.
                                 ]
                             }
                         ],
-                        "max_tokens": 650,
+                        "max_tokens": 900,
                         "temperature": 0.2,
                     },
-                    timeout=12.0,
+                    timeout=22.0,
                 )
                 if groq_res.ok:
                     choices = groq_res.json().get("choices", [])
@@ -4104,36 +4169,10 @@ Do NOT include <think> reasoning tags in your reply.
             except Exception as groq_err:
                 logging.warning("Groq fast vision error: %s", groq_err)
 
-        if gemini_client:
-            try:
-                from google.genai import types
-                for v_model in ["gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash", "gemini-flash-lite-latest"]:
-                    try:
-                        res = gemini_client.models.generate_content(
-                            model=v_model,
-                            contents=[
-                                types.Part.from_bytes(data=raw_bytes, mime_type=detected_mime),
-                                prescription_system_prompt
-                            ]
-                        )
-                        txt = _strip_ai_reasoning_tags(res.text if res and res.text else "")
-                        if txt and len(txt) > 20:
-                            return {
-                                "success": True,
-                                "analysis": txt,
-                                "model": v_model,
-                                "source": "gemini_multimodal_vision"
-                            }
-                    except Exception as m_err:
-                        logging.warning("Gemini Vision model %s failed: %s", v_model, m_err)
-                        continue
-            except Exception as gemini_err:
-                logging.warning("Gemini vision dispatcher error: %s", gemini_err)
-
         # --- 3. Intelligent Clinical Guide Fallback ---
     clinical_guide = (
         "📋 **Doctor's Prescription & Medical Report Decoder (Q-Arovia AI)**\n\n"
-        "Your medical document photo has been received. Here is the clinical decoder for common Indian & international doctor handwriting and prescription abbreviations:\n\n"
+        "Your medical document has been received, but the live AI vision service is temporarily busy. Here is a quick clinical reference while you retry:\n\n"
         "💊 **Dosage Schedule Abbreviations Explained:**\n"
         "• **OD (Once Daily)**: Take 1 time per day (usually morning)\n"
         "• **BD / BID (Twice Daily / 1-0-1)**: Take 1 in morning and 1 at night\n"
@@ -4144,9 +4183,9 @@ Do NOT include <think> reasoning tags in your reply.
         "• **SOS**: Take only when needed (e.g. Paracetamol if fever > 100°F or severe pain)\n"
         "• **HS**: Take at bedtime right before sleeping\n\n"
         "🔬 **Common Lab Tests:**\n"
-        "• **CBC**: Complete Blood Count (checks hemoglobin and infection)\n"
+        "• **CBC**: Complete Blood Count (checks hemoglobin, WBC, platelets)\n"
         "• **LFT / KFT**: Liver / Kidney Function Tests\n"
-        "• **RBS / FBS**: Random or Fasting Blood Sugar\n\n"
+        "• **RBS / FBS / HbA1c**: Blood Sugar & 3-month diabetes control\n\n"
         "⚠️ **Safety & Precautions:**\n"
         "1. Verify exact medicine brand and strength with your certified pharmacist.\n"
         "2. Do not stop antibiotic courses midway without consulting your doctor.\n"
@@ -4155,7 +4194,8 @@ Do NOT include <think> reasoning tags in your reply.
     return {
         "success": True,
         "analysis": clinical_guide,
-        "source": "clinical_guide_fallback"
+        "source": "clinical_guide_fallback",
+        "fallback": True,
     }
 
 @app.post("/registration/request-otp")

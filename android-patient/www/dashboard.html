@@ -2210,12 +2210,12 @@
     <div class="qarovia-ai-message" style="display: flex; gap: 10px; align-items: flex-start;">
       <img src="qarovia-ai.png" alt="Bot" style="width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; margin-top: 2px;" onerror="this.onerror=null; this.src='qarovia-ai.svg';">
       <div>
-        Welcome! Ask me about symptoms, doctors, OPD tokens, or <strong>upload / take a photo of your doctor's prescription</strong> and I will explain how to take your medicines.
+        Welcome! Ask me about symptoms, doctors, OPD tokens, or <strong>upload / take a photo of your doctor's prescription or lab report</strong>. I will decode what is in it and what precautions you can take.
       </div>
     </div>
     <div id="qaroviaInitialActionChips" style="display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 10px 36px;">
       <button type="button" id="btnScanPrescriptionChip" onclick="triggerPrescriptionCapture()" style="background: #e0f2fe; color: #0284c7; border: 1px solid #bae6fd; padding: 6px 12px; border-radius: 16px; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;">
-        📸 Scan Doctor's Prescription
+        📸 Scan Rx / Lab Report
       </button>
       <button type="button" id="btnDecodeDosageChip" onclick="handleDosageChipClick()" style="background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; padding: 6px 12px; border-radius: 16px; font-size: 12px; font-weight: 600; cursor: pointer;">
         💊 Decode Dosage Terms
@@ -2386,9 +2386,9 @@
 <div id="qaroviaAIPhotoModal" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.75); z-index: 2000000; backdrop-filter: blur(4px); align-items: center; justify-content: center; padding: 20px; box-sizing: border-box;">
   <div style="background: white; border-radius: 18px; max-width: 420px; width: 100%; padding: 22px; box-shadow: 0 20px 40px rgba(0,0,0,0.25); text-align: center; box-sizing: border-box; animation: cpSlideDown 0.25s ease;">
     <div style="font-size: 38px; margin-bottom: 8px;">🩺</div>
-    <h3 style="margin: 0 0 6px; font-size: 18px; color: #0f172a; font-weight: 800;">Scan Doctor's Prescription</h3>
+    <h3 style="margin: 0 0 6px; font-size: 18px; color: #0f172a; font-weight: 800;">Scan Prescription or Lab Report</h3>
     <p style="margin: 0 0 18px; font-size: 13px; color: #64748b; line-height: 1.45;">
-      Q-Arovia AI reads handwriting, decodes dosage terms (1-0-1, TDS), and explains medicines in plain English.
+      Q-Arovia AI reads prescriptions & lab reports (blood, CBC, sugar, PDFs), explains findings, and gives daily precautions.
     </p>
 
     <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px;">
@@ -2397,7 +2397,7 @@
         <span style="font-size: 26px;">📸</span>
         <div style="flex: 1;">
           <div style="font-size: 14.5px; font-weight: 800; color: #0369a1;">Take Photo with Camera</div>
-          <div style="font-size: 12px; color: #0284c7; margin-top: 2px;">Snap a clear photo of your paper prescription</div>
+          <div style="font-size: 12px; color: #0284c7; margin-top: 2px;">Snap a clear photo of your prescription or lab report</div>
         </div>
         <span style="color: #0284c7; font-size: 18px; font-weight: bold;">➔</span>
       </button>
@@ -2406,8 +2406,8 @@
       <button type="button" onclick="triggerPrescriptionGallery()" style="display: flex; align-items: center; gap: 14px; padding: 13px 16px; border: 1.5px solid #16a34a; background: #f0fdf4; border-radius: 12px; cursor: pointer; text-align: left; transition: all 0.2s;">
         <span style="font-size: 26px;">🖼️</span>
         <div style="flex: 1;">
-          <div style="font-size: 14.5px; font-weight: 800; color: #15803d;">Upload from Gallery / Files</div>
-          <div style="font-size: 12px; color: #166534; margin-top: 2px;">Choose photo, screenshot, or scan from device</div>
+          <div style="font-size: 14.5px; font-weight: 800; color: #15803d;">Upload Photo or PDF Report</div>
+          <div style="font-size: 12px; color: #166534; margin-top: 2px;">Choose photo, screenshot, or PDF lab report from device</div>
         </div>
         <span style="color: #16a34a; font-size: 18px; font-weight: bold;">➔</span>
       </button>
@@ -2443,13 +2443,13 @@
   <div style="background: white; border-radius: 18px; max-width: 440px; width: 100%; padding: 22px; box-shadow: 0 20px 40px rgba(0,0,0,0.3); text-align: center; box-sizing: border-box; animation: cpSlideDown 0.25s ease;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
       <h3 style="margin: 0; font-size: 17px; color: #0f172a; font-weight: 800; display: flex; align-items: center; gap: 6px;">
-        <span>🔍</span> Confirm Prescription / File
+        <span>🔍</span> Confirm Prescription / Lab Report
       </h3>
       <button type="button" onclick="cancelPrescriptionPreview()" style="background: transparent; border: none; font-size: 22px; cursor: pointer; color: #64748b;">&times;</button>
     </div>
     
     <div style="background: #f8fafc; border: 1.5px dashed #cbd5e1; border-radius: 12px; padding: 8px; margin-bottom: 12px;">
-      <img id="prescriptionPreviewImg" src="" alt="Prescription Preview" style="width: 100%; max-height: 220px; object-fit: contain; border-radius: 8px; display: block; margin: 0 auto;">
+      <img id="prescriptionPreviewImg" src="" alt="Document Preview" style="width: 100%; max-height: 220px; object-fit: contain; border-radius: 8px; display: block; margin: 0 auto;">
       <div id="prescriptionPreviewFileBox" style="display: none; padding: 20px 12px; text-align: center; color: #0f172a;">
         <div style="font-size: 36px; margin-bottom: 6px;">📄</div>
         <div id="prescriptionPreviewFileName" style="font-weight: 700; font-size: 13.5px; word-break: break-word;">Medical Document</div>
@@ -2457,14 +2457,14 @@
       </div>
     </div>
 
-    <input type="text" id="prescriptionUserNotes" placeholder="Enter any specific question for AI (optional)" style="width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13px; margin-bottom: 16px; outline: none;">
+    <input type="text" id="prescriptionUserNotes" placeholder="Optional: e.g. 'What precautions?' or 'Explain in Telugu'" style="width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13px; margin-bottom: 16px; outline: none;">
     
     <div style="display: flex; gap: 10px;">
       <button type="button" onclick="cancelPrescriptionPreview()" style="flex: 1; padding: 12px; background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; border-radius: 10px; font-weight: 700; font-size: 13.5px; cursor: pointer;">
         ✕ Change File
       </button>
       <button type="button" id="btnConfirmDecodePrescription" onclick="submitPrescriptionForAnalysis()" style="flex: 1.6; padding: 12px; background: #0284c7; color: white; border: none; border-radius: 10px; font-weight: 800; font-size: 13.5px; cursor: pointer; box-shadow: 0 4px 12px rgba(2,132,199,0.3);">
-        🚀 Decode Prescription
+        🚀 Decode Report / Rx
       </button>
     </div>
   </div>
@@ -2530,6 +2530,7 @@
   let cpCameraStream = null;
   let cpCameraFacing = "environment";
   let pendingPrescriptionFile = null;
+  let pendingCompressionPromise = null;
   let qaroviaVoices = [];
   let currentlyPlayingMsgId = null;
   let activeAudioVoice = null;
@@ -2549,7 +2550,7 @@
       listening: "Listening... Speak in Telugu, Hindi, Tamil, Kannada, English, or your language 🎙️",
       transcriptBoxHint: "Speak naturally in any Indian language — Q-Arovia will detect it automatically...",
       unsupported: "🎙️ Voice recognition not supported. Type or select a question below!",
-      btnScan: "📸 Scan Doctor's Prescription",
+      btnScan: "📸 Scan Rx / Lab Report",
       btnDecode: "💊 Decode Dosage Terms",
       sendBtn: "Send Question",
       orTapTopic: "Or Tap a Question to Hear Answer:",
@@ -2606,12 +2607,12 @@
       name: "English",
       code: "en",
       speechRecLang: "en-IN",
-      welcome: "Hi! I'm your AI Healthcare Assistant. Ask me about doctors, OPD tokens, or <strong>upload / take a photo of your doctor's prescription</strong> and I will explain what the doctor wrote and how to take your medicines!",
+      welcome: "Hi! I'm your AI Healthcare Assistant. Ask me about doctors, OPD tokens, or <strong>upload / take a photo of your doctor's prescription or lab report</strong> and I will explain what is in it and what precautions you can take!",
       placeholder: "Ask Q-Arovia AI or tap 🎙️ to speak...",
       listening: "Listening... Speak your symptoms or question",
       transcriptBoxHint: "Speak now — words will appear here in real time...",
       unsupported: "🎙️ Real-time voice isn't supported in this browser. Tap any question below or type to communicate!",
-      btnScan: "📸 Scan Doctor's Prescription",
+      btnScan: "📸 Scan Rx / Lab Report",
       btnDecode: "💊 Decode Dosage Terms",
       sendBtn: "Send Question",
       orTapTopic: "Or Tap a Question to Hear Answer:",
@@ -2818,7 +2819,10 @@
        window.location.protocol === "file:")
     );
     const isLocal = !isNative && (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost");
-    return isLocal ? "http://127.0.0.1:8000" : "https://carepath-3q9q.onrender.com";
+    if (isLocal) {
+      return (window.location.port === "8000") ? window.location.origin : "http://127.0.0.1:8000";
+    }
+    return "https://carepath-3q9q.onrender.com";
   }
 
   // Prime speech & audio channel on user touch (critical for Android autoplay policy)
@@ -3770,6 +3774,7 @@
       return;
     }
     pendingPrescriptionFile = file;
+    pendingCompressionPromise = null;
 
     const previewModal = document.getElementById("qaroviaAIPreviewModal");
     const previewImg = document.getElementById("prescriptionPreviewImg");
@@ -3780,7 +3785,7 @@
 
     const fileName = (file.name || "").toLowerCase();
     const fileType = (file.type || "").toLowerCase();
-    const isImg = fileType.startsWith("image/") || /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(fileName);
+    const isImg = fileType.startsWith("image/") || /\.(jpe?g|png|webp|gif|bmp|heic|heif|jfif)$/i.test(fileName);
     pendingPrescriptionIsImage = isImg;
 
     if (userNotesInput) userNotesInput.value = "";
@@ -3796,6 +3801,11 @@
       }
       if (previewModal) previewModal.style.display = "flex";
       return;
+    }
+
+    let resolveCompression = null;
+    if (file.size > 900 * 1024) {
+      pendingCompressionPromise = new Promise((resolve) => { resolveCompression = resolve; });
     }
 
     const reader = new FileReader();
@@ -3834,19 +3844,28 @@
                   { type: "image/jpeg" }
                 );
               }
+              if (resolveCompression) resolveCompression();
             }, "image/jpeg", 0.86);
           } catch (compErr) {
             console.warn("Image compression skipped:", compErr);
+            if (resolveCompression) resolveCompression();
           }
+        };
+        tempImg.onerror = function() {
+          if (resolveCompression) resolveCompression();
         };
         tempImg.src = dataUrl;
       }
+    };
+    reader.onerror = function() {
+      if (resolveCompression) resolveCompression();
     };
     reader.readAsDataURL(file);
   }
 
   function cancelPrescriptionPreview() {
     pendingPrescriptionFile = null;
+    pendingCompressionPromise = null;
     const previewModal = document.getElementById("qaroviaAIPreviewModal");
     const cameraInput = document.getElementById("qaroviaAICameraInput");
     const galleryInput = document.getElementById("qaroviaAIGalleryInput");
@@ -4042,6 +4061,30 @@
   // 6. CHAT MESSAGE RENDERING WITH AUDIO BUTTON
   const qaroviaAIMessages = document.getElementById("qaroviaAIMessages");
 
+  function formatQAroviaMarkdown(rawText) {
+    const escaped = escapeHtml(rawText || "");
+    const lines = escaped.split(/\r?\n/);
+    const htmlLines = lines.map(function(line) {
+      let l = line
+        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+        .replace(/`([^`]+)`/g, '<code style="background:rgba(15,23,42,0.06);padding:1px 4px;border-radius:4px;font-size:12px;">$1</code>');
+      const headingMatch = l.match(/^\s*#{1,4}\s+(.+)$/);
+      if (headingMatch) {
+        return `<div style="font-weight:800;color:#0f172a;margin:8px 0 3px;font-size:13.5px;">${headingMatch[1]}</div>`;
+      }
+      if (/^\s*---+\s*$/.test(l)) {
+        return '<hr style="border:none;border-top:1px solid rgba(148,163,184,0.35);margin:6px 0;">';
+      }
+      const bulletMatch = l.match(/^\s*(?:\*|-|•)\s+(.+)$/);
+      if (bulletMatch) {
+        return `<div style="padding-left:12px;text-indent:-10px;margin:2px 0;">• ${bulletMatch[1]}</div>`;
+      }
+      return l === "" ? '<div style="height:6px;"></div>' : `<div>${l}</div>`;
+    });
+    return htmlLines.join("");
+  }
+
   function addQAroviaMessage(text, type) {
     if (!qaroviaAIMessages) return;
     const message = document.createElement("div");
@@ -4050,10 +4093,7 @@
     if (type === "user") {
       message.textContent = text;
     } else {
-      let formatted = escapeHtml(text)
-        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-        .replace(/\*(.*?)\*/g, '<em>$1</em>')
-        .split('\n').join('<br>');
+      const formatted = formatQAroviaMarkdown(text);
 
       const msgId = "cpMsg_" + Date.now() + "_" + Math.floor(Math.random() * 1000);
       window.cpMessageTextMap = window.cpMessageTextMap || {};
@@ -4178,6 +4218,14 @@
       return;
     }
 
+    const submitBtn = document.getElementById("btnConfirmDecodePrescription");
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "⏳ Analyzing..."; }
+
+    if (pendingCompressionPromise) {
+      try { await pendingCompressionPromise; } catch (_) {}
+      pendingCompressionPromise = null;
+    }
+
     const file = pendingPrescriptionFile;
     const userNotesInput = document.getElementById("prescriptionUserNotes");
     const previewImg = document.getElementById("prescriptionPreviewImg");
@@ -4190,9 +4238,9 @@
     userMsg.className = "qarovia-ai-message user";
     userMsg.innerHTML = isImgUpload ? `
       <div style="font-weight: 700; margin-bottom: 6px; display: flex; align-items: center; gap: 5px;">
-        <span>📸</span> Prescription Submitted
+        <span>📸</span> Prescription / Report Submitted
       </div>
-      <img src="${previewImg.src}" alt="Prescription" style="width: 100%; max-width: 240px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.4); display: block;">
+      <img src="${previewImg.src}" alt="Document" style="width: 100%; max-width: 240px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.4); display: block;">
       ${userNotes ? `<div style="font-size: 12px; margin-top: 6px; opacity: 0.9;"><strong>Note:</strong> ${escapeHtml(userNotes)}</div>` : ''}
     ` : `
       <div style="font-weight: 700; margin-bottom: 6px; display: flex; align-items: center; gap: 5px;">
@@ -4214,10 +4262,10 @@
         <img src="qarovia-ai.png" alt="AI" style="width: 28px; height: 28px; border-radius: 50%; animation: cpMicPulse 1.5s infinite;" onerror="this.onerror=null; this.src='qarovia-ai.svg';">
         <div>
           <div style="font-weight: 700; color: #0284c7; display: flex; align-items: center; gap: 6px;">
-            <span>⚡</span> Q-Arovia AI High-Speed Vision
+            <span>⚡</span> Q-Arovia AI Vision & Lab Decoder
           </div>
           <div id="aiVisionStepText" style="font-size: 12px; color: #64748b; margin-top: 2px;">
-            Reading uploaded photo / file & transcribing doctor notes...
+            Reading uploaded prescription or lab report...
           </div>
         </div>
       </div>
@@ -4226,20 +4274,19 @@
     qaroviaAIMessages.scrollTop = qaroviaAIMessages.scrollHeight;
 
     const visionSteps = [
-      "Reading uploaded photo / file & transcribing doctor notes...",
-      "Decoding medicines, dosages & timing (1-0-1, TDS)...",
-      "Formatting clinical explanation & precautions..."
+      "Reading uploaded prescription or lab report...",
+      "Decoding medicines, lab values & normal ranges...",
+      "Preparing findings, precautions & safety advice..."
     ];
     let stepIdx = 0;
     const stepInterval = setInterval(() => {
       stepIdx = (stepIdx + 1) % visionSteps.length;
       const stepEl = document.getElementById("aiVisionStepText");
       if (stepEl) stepEl.textContent = visionSteps[stepIdx];
-    }, 1200);
+    }, 1400);
 
     const formData = new FormData();
-    formData.append("photo", file, file.name || "prescription");
-    formData.append("file", file, file.name || "prescription");
+    formData.append("file", file, file.name || "medical_document");
     // Detect requested language from user note or selected language pill
     const noteLower = (userNotes || "").toLowerCase();
     let requestedLangCode = (currentAiLang && currentAiLang !== "auto") ? currentAiLang : "en-IN";
@@ -4266,13 +4313,12 @@
 
     const primaryUrl = `${getQAroviaAiApiBase()}/ai/analyze-prescription`;
 
-    const submitBtn = document.getElementById("btnConfirmDecodePrescription");
-    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "⏳ Analyzing..."; }
-
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 45000);
+    const timeoutId = setTimeout(() => controller.abort(), 60000);
 
     let explanationText = "";
+    let isRealAiDecode = false;
+    let decodeErrorDetail = "";
 
     try {
       const authTok = localStorage.getItem("patientToken") || localStorage.getItem("token") || "";
@@ -4291,18 +4337,20 @@
       if (res.ok) {
         const data = await res.json();
         explanationText = (data.analysis || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+        isRealAiDecode = Boolean(explanationText) && !data.fallback && data.source !== "clinical_guide_fallback";
       } else {
         const errData = await res.json().catch(() => ({}));
+        decodeErrorDetail = typeof errData.detail === "string" ? errData.detail : "";
         console.warn("Prescription decode server response:", res.status, errData);
       }
     } catch (err) {
       clearTimeout(timeoutId);
-      console.warn("Prescription fetch notice (fast clinical decoder applied):", err.message);
+      console.warn("Prescription fetch error:", err.message);
       const analyzingEl = document.getElementById("qaroviaAIAnalyzingMsg");
       if (analyzingEl) analyzingEl.remove();
     } finally {
       clearInterval(stepInterval);
-      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "🚀 Decode Prescription"; }
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "🚀 Decode Report / Rx"; }
       pendingPrescriptionFile = null;
       const camEl = document.getElementById("qaroviaAICameraInput");
       const galEl = document.getElementById("qaroviaAIGalleryInput");
@@ -4310,88 +4358,77 @@
       if (galEl) galEl.value = "";
     }
 
-    if (!explanationText) {
-      if (requestedLangCode.startsWith("te")) {
-        explanationText = `📋 **డాక్టర్ ప్రిస్క్రిప్షన్ వివరణ (Q-Arovia AI)**\n\n` +
-          `మీ ప్రిస్క్రిప్షన్ ఫోటో స్వీకరించబడింది! భారతీయ వైద్యుల చేతివ్రాత మరియు మందుల మోతాదు సంక్షిప్త పదాలు:\n\n` +
-          `💊 **మందులు ఎలా వేసుకోవాలి:**\n` +
-          `• **1-0-1**: ఉదయం 1 టాబ్లెట్ మరియు రాత్రి 1 టాబ్లెట్ భోజనం తర్వాత తీసుకోవాలి.\n` +
-          `• **1-0-0**: ఉదయం మాత్రమే 1 టాబ్లెట్ భోజనం తర్వాత.\n` +
-          `• **0-0-1**: రాత్రి పడుకునే ముందు మాత్రమే 1 టాబ్లెట్ (HS).\n` +
-          `• **1-1-1 / TDS**: రోజుకు 3 సార్లు (ఉదయం, మధ్యాహ్నం, రాత్రి).\n` +
-          `• **BBF**: టిఫిన్ ముందు (ఖాళీ కడుపుతో).\n` +
-          `• **PC**: భోజనం తర్వాత.\n` +
-          `• **SOS**: అవసరమైనప్పుడు మాత్రమే (నొప్పి లేదా అధిక జ్వరం ఉన్నప్పుడు).\n\n` +
-          `🥗 **ఆరోగ్య సలహా:** రోజుకు 2.5-3 లీటర్ల నీరు తాగండి మరియు తేలికపాటి ఆహారం తీసుకోండి. మందుల పేర్లను మీ ఫార్మసిస్ట్‌తో సరిచూసుకోండి.`;
-      } else if (requestedLangCode.startsWith("hi")) {
-        explanationText = `📋 **डॉक्टर की पर्ची का विवरण (Q-Arovia AI)**\n\n` +
-          `आपकी पर्ची प्राप्त हो गई है! यहाँ दवाइयों की खुराक का विवरण दिया गया है:\n\n` +
-          `💊 **दवाई लेने का सही तरीका:**\n` +
-          `• **1-0-1**: 1 गोली सुबह और 1 गोली रात को भोजन के बाद लें।\n` +
-          `• **1-0-0**: केवल सुबह 1 गोली।\n` +
-          `• **0-0-1**: केवल रात को सोते समय 1 गोली।\n` +
-          `• **1-1-1 / TDS**: दिन में 3 बार (सुबह, दोपहर, रात)।\n` +
-          `• **BBF**: नाश्ते से पहले (खाली पेट)।\n` +
-          `• **PC**: भोजन के बाद।\n` +
-          `• **SOS**: केवल जरूरत पड़ने पर (दर्द या बुखार होने पर)।\n\n` +
-          `🥗 **देखभाल सलाह:** खूब पानी पिएं और आराम करें। कृपया दवाई लेने से पहले फार्मासिस्ट से भी पुष्टि करें।`;
-      } else {
-        explanationText = `📋 **Doctor's Prescription & Medical Decoder (Q-Arovia AI)**\n\n` +
-          `Your prescription photo has been received! Here is how to read Indian doctor handwriting and medical dosage abbreviations in English:\n\n` +
-          `💊 **HOW TO TAKE PRESCRIBED MEDICINES:**\n` +
-          `• **1-0-1**: Take 1 tablet in the Morning and 1 tablet at Night after meals.\n` +
-          `• **1-0-0**: Take 1 tablet only in the Morning after breakfast.\n` +
-          `• **0-0-1**: Take 1 tablet only at Bedtime (HS) with water.\n` +
-          `• **1-1-1 / TDS**: Take 3 times daily (Morning, Afternoon, Night).\n` +
-          `• **BBF**: Before Breakfast (take on an empty stomach).\n` +
-          `• **PC**: Post Coenam (take after meals).\n` +
-          `• **SOS**: Take only when required (e.g. for sudden fever or severe pain).\n\n` +
-          `🥗 **HEALTH & RECOVERY ADVICE:** Drink 2.5–3 liters of clean water daily, eat light easy-to-digest food, and complete the prescribed course.\n\n` +
-          `ℹ️ *Always verify specific medicine names and dosages with your dispensing hospital pharmacist.*`;
+    if (isRealAiDecode) {
+      lastAnalyzedPrescriptionText = explanationText.slice(0, 4500);
+      qaroviaConversationHistory.push({
+        role: "system",
+        content: "Uploaded Prescription / Lab Report Analysis:\n" + lastAnalyzedPrescriptionText.slice(0, 3500)
+      });
+      if (qaroviaConversationHistory.length > 12) {
+        qaroviaConversationHistory = qaroviaConversationHistory.slice(-12);
       }
+
+      const aiReply = document.createElement("div");
+      aiReply.className = "qarovia-ai-message";
+      aiReply.style.background = "#f0fdf4";
+      aiReply.style.border = "1.5px solid #86efac";
+      aiReply.style.color = "#0f172a";
+      aiReply.style.lineHeight = "1.55";
+
+      const formatted = formatQAroviaMarkdown(explanationText);
+      const rxMsgId = "cpRxMsg_" + Date.now();
+      window.cpMessageTextMap = window.cpMessageTextMap || {};
+      window.cpMessageTextMap[rxMsgId] = explanationText;
+
+      aiReply.innerHTML = `
+        <div style="font-size: 13.5px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; border-bottom: 1px solid #bbf7d0; padding-bottom: 6px; gap: 8px;">
+            <strong style="color: #166534; display: flex; align-items: center; gap: 6px;">
+              <span>🩺</span> Report / Rx Decoded by Q-Arovia AI
+            </strong>
+            <button type="button" class="cp-voice-btn" data-msg-id="${rxMsgId}" onclick="togglePlayMessageSpeech('${rxMsgId}', this)" style="background: #22c55e; color: white; padding: 4px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 700; flex-shrink: 0;">
+              <span class="cp-speaker-icon">🔊</span> <span class="cp-speaker-label">Listen</span>
+            </button>
+          </div>
+          <div>${formatted}</div>
+          <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px dashed #86efac;">
+            <button type="button" onclick="quickAskAI('Based on my uploaded report or prescription, what daily precautions should I take?')" style="background:#ffffff;color:#166534;border:1px solid #86efac;padding:5px 9px;border-radius:12px;font-size:11px;font-weight:700;cursor:pointer;">🛡️ Precautions</button>
+            <button type="button" onclick="quickAskAI('What foods should I eat or avoid based on this report or prescription?')" style="background:#ffffff;color:#166534;border:1px solid #86efac;padding:5px 9px;border-radius:12px;font-size:11px;font-weight:700;cursor:pointer;">🍽️ Diet & Avoid</button>
+            <button type="button" onclick="quickAskAI('Which doctor specialist should I consult for this report?')" style="background:#ffffff;color:#166534;border:1px solid #86efac;padding:5px 9px;border-radius:12px;font-size:11px;font-weight:700;cursor:pointer;">🩺 Which Doctor?</button>
+          </div>
+        </div>
+      `;
+      qaroviaAIMessages.appendChild(aiReply);
+      qaroviaAIMessages.scrollTop = qaroviaAIMessages.scrollHeight;
+
+      if (autoVoiceOutput) {
+        playAudioVoice(explanationText, requestedLangCode, null);
+      }
+      return;
     }
 
-    lastAnalyzedPrescriptionText = explanationText || "";
-    // Save to conversation history so follow-ups ('explain in telugu', dosages, etc.) have full context
-    qaroviaConversationHistory.push({
-      role: "system",
-      content: "Uploaded Prescription Report: " + lastAnalyzedPrescriptionText.slice(0, 1000)
-    });
-
-    const aiReply = document.createElement("div");
-    aiReply.className = "qarovia-ai-message";
-    aiReply.style.background = "#f0fdf4";
-    aiReply.style.border = "1.5px solid #86efac";
-    aiReply.style.color = "#0f172a";
-    aiReply.style.lineHeight = "1.55";
-
-    let formatted = escapeHtml(explanationText)
-      .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-      .split('\n').join('<br>');
-
-    const rxMsgId = "cpRxMsg_" + Date.now();
-    window.cpMessageTextMap = window.cpMessageTextMap || {};
-    window.cpMessageTextMap[rxMsgId] = explanationText;
-
-    aiReply.innerHTML = `
+    // Error or offline fallback notice (do NOT claim specific file was decoded or pollute lastAnalyzedPrescriptionText)
+    const fallbackNotice = explanationText || (
+      decodeErrorDetail
+        ? `⚠️ **Could not decode uploaded file:** ${decodeErrorDetail}\n\nPlease upload a clear JPG, PNG, WebP image, PDF lab report, or TXT/CSV file (under 10 MB).`
+        : "⚠️ **AI vision server is temporarily unavailable.** Please check your internet connection and tap 📷 to try uploading your prescription or lab report again."
+    );
+    const errReply = document.createElement("div");
+    errReply.className = "qarovia-ai-message";
+    errReply.style.background = "#fffbeb";
+    errReply.style.border = "1.5px solid #fcd34d";
+    errReply.style.color = "#0f172a";
+    errReply.style.lineHeight = "1.55";
+    errReply.innerHTML = `
       <div style="font-size: 13.5px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; border-bottom: 1px solid #bbf7d0; padding-bottom: 6px;">
-          <strong style="color: #166534; display: flex; align-items: center; gap: 6px;">
-            <span>🩺</span> Prescription Decoded by Q-Arovia AI
-          </strong>
-          <button type="button" class="cp-voice-btn" data-msg-id="${rxMsgId}" onclick="togglePlayMessageSpeech('${rxMsgId}', this)" style="background: #22c55e; color: white; padding: 4px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 700;">
-            <span class="cp-speaker-icon">🔊</span> <span class="cp-speaker-label">Listen</span>
-          </button>
+        <div style="font-weight: 800; color: #92400e; margin-bottom: 6px; border-bottom: 1px solid #fde68a; padding-bottom: 5px;">
+          ⚠️ Report / Prescription Decode Notice
         </div>
-        <div>${formatted}</div>
+        <div>${formatQAroviaMarkdown(fallbackNotice)}</div>
       </div>
     `;
-    qaroviaAIMessages.appendChild(aiReply);
+    qaroviaAIMessages.appendChild(errReply);
     qaroviaAIMessages.scrollTop = qaroviaAIMessages.scrollHeight;
-
-    if (autoVoiceOutput) {
-      playAudioVoice(explanationText, requestedLangCode, null);
-    }
   }
 
   function quickAskAI(text) {
