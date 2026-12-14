@@ -1479,13 +1479,29 @@
             }, interval);
         }
 
-        // Unified real-time synchronization listener
+        // Unified real-time synchronization listener (branch-isolated & server-validated)
         if (window.QAroviaRealtime) {
+            const wsUrlParams = new URLSearchParams(window.location.search);
+            const wsUrlBranchId = wsUrlParams.get("branch_id");
+            const wsStoredBranchId = (typeof getActiveBranchId === "function" ? getActiveBranchId() : (localStorage.getItem("hospitalActiveBranchId") || localStorage.getItem("hospital_branch_id"))) || "";
+            const wsDisplayBranchId = wsUrlBranchId || wsStoredBranchId;
+            const wsHospitalToken = (localStorage.getItem("hospitalToken") || localStorage.getItem("hospital_token") || "").trim();
+
             QAroviaRealtime.connect({
-                role: "hospital",
-                hospitalId: hospitalId
+                role: wsHospitalToken ? "hospital" : "public_display",
+                hospitalId: hospitalId,
+                branchId: wsDisplayBranchId ? Number(wsDisplayBranchId) : undefined,
+                token: wsHospitalToken || undefined
             });
             window.addEventListener("qarovia:token_update", function(e) {
+                const evtBid = (e.detail && e.detail.token && e.detail.token.branch_id != null)
+                    ? e.detail.token.branch_id
+                    : (e.detail ? e.detail.branch_id : null);
+                const curBid = new URLSearchParams(window.location.search).get("branch_id")
+                    || ((typeof getActiveBranchId === "function" ? getActiveBranchId() : (localStorage.getItem("hospitalActiveBranchId") || localStorage.getItem("hospital_branch_id"))) || "");
+                if (curBid && evtBid != null && String(evtBid) !== String(curBid)) {
+                    return;
+                }
                 console.log("[QArovia Realtime TV] Live token update event:", e.detail);
                 fetchQueue();
             });

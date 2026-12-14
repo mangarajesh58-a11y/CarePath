@@ -2234,9 +2234,9 @@
 
   
   <div class="qarovia-ai-input-area">
-    <!-- HIDDEN INPUTS FOR CAMERA AND GALLERY CHOOSER -->
+    <!-- HIDDEN INPUTS FOR CAMERA AND GALLERY/DOCUMENT CHOOSER -->
     <input type="file" id="qaroviaAICameraInput" accept="image/*" capture="environment" style="display: none;">
-    <input type="file" id="qaroviaAIGalleryInput" accept="image/*" style="display: none;">
+    <input type="file" id="qaroviaAIGalleryInput" accept="image/*,.pdf,application/pdf,.txt,.csv,text/plain" style="display: none;">
 
     <button
       type="button"
@@ -2443,20 +2443,25 @@
   <div style="background: white; border-radius: 18px; max-width: 440px; width: 100%; padding: 22px; box-shadow: 0 20px 40px rgba(0,0,0,0.3); text-align: center; box-sizing: border-box; animation: cpSlideDown 0.25s ease;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
       <h3 style="margin: 0; font-size: 17px; color: #0f172a; font-weight: 800; display: flex; align-items: center; gap: 6px;">
-        <span>🔍</span> Confirm Prescription Photo
+        <span>🔍</span> Confirm Prescription / File
       </h3>
       <button type="button" onclick="cancelPrescriptionPreview()" style="background: transparent; border: none; font-size: 22px; cursor: pointer; color: #64748b;">&times;</button>
     </div>
     
     <div style="background: #f8fafc; border: 1.5px dashed #cbd5e1; border-radius: 12px; padding: 8px; margin-bottom: 12px;">
       <img id="prescriptionPreviewImg" src="" alt="Prescription Preview" style="width: 100%; max-height: 220px; object-fit: contain; border-radius: 8px; display: block; margin: 0 auto;">
+      <div id="prescriptionPreviewFileBox" style="display: none; padding: 20px 12px; text-align: center; color: #0f172a;">
+        <div style="font-size: 36px; margin-bottom: 6px;">📄</div>
+        <div id="prescriptionPreviewFileName" style="font-weight: 700; font-size: 13.5px; word-break: break-word;">Medical Document</div>
+        <div id="prescriptionPreviewFileMeta" style="font-size: 11.5px; color: #64748b; margin-top: 4px;">Ready to decode with Q-Arovia AI</div>
+      </div>
     </div>
 
-    <input type="text" id="prescriptionUserNotes" placeholder="Optional: Any specific question for AI? (e.g. tablet timings)" style="width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13px; margin-bottom: 16px; outline: none;">
+    <input type="text" id="prescriptionUserNotes" placeholder="Enter any specific question for AI (optional)" style="width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13px; margin-bottom: 16px; outline: none;">
     
     <div style="display: flex; gap: 10px;">
       <button type="button" onclick="cancelPrescriptionPreview()" style="flex: 1; padding: 12px; background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; border-radius: 10px; font-weight: 700; font-size: 13.5px; cursor: pointer;">
-        ✕ Change Photo
+        ✕ Change File
       </button>
       <button type="button" id="btnConfirmDecodePrescription" onclick="submitPrescriptionForAnalysis()" style="flex: 1.6; padding: 12px; background: #0284c7; color: white; border: none; border-radius: 10px; font-weight: 800; font-size: 13.5px; cursor: pointer; box-shadow: 0 4px 12px rgba(2,132,199,0.3);">
         🚀 Decode Prescription
@@ -2800,6 +2805,21 @@
   // Multi-Turn Conversation History & Prescription Context
   let qaroviaConversationHistory = [];
   let lastAnalyzedPrescriptionText = "";
+  let cpMediaRecorder = null;
+  let cpRecordedChunks = [];
+  let cpRecordStream = null;
+  let pendingPrescriptionIsImage = true;
+
+  function getQAroviaAiApiBase() {
+    const isNative = !!(
+      window.Capacitor &&
+      ((typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform()) ||
+       window.location.protocol === "capacitor:" ||
+       window.location.protocol === "file:")
+    );
+    const isLocal = !isNative && (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost");
+    return isLocal ? "http://127.0.0.1:8000" : "https://carepath-3q9q.onrender.com";
+  }
 
   // Prime speech & audio channel on user touch (critical for Android autoplay policy)
   let sharedVoiceAudio = null;
@@ -3078,8 +3098,7 @@
       }
     }
 
-    const isLocal = window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
-    const apiBase = isLocal ? "http://127.0.0.1:8000" : "https://carepath-3q9q.onrender.com";
+    const apiBase = getQAroviaAiApiBase();
     const ttsLangCode = (shortCode === "or") ? "hi" : shortCode;
     const backendTtsUrl = `${apiBase}/ai/tts?text=${encodeURIComponent(toSpeak)}&lang=${ttsLangCode}`;
     const directTtsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=${shortCode}&client=tw-ob&q=${encodeURIComponent(toSpeak)}`;
@@ -3291,6 +3310,10 @@
   function handleVoiceDoneSend() {
     const input = document.getElementById("qaroviaAIInput");
     const val = input ? input.value.trim() : "";
+    if (cpMediaRecorder && cpMediaRecorder.state === "recording") {
+      try { cpMediaRecorder.stop(); } catch (e) {}
+      return;
+    }
     closeVoiceAssistantOverlay();
     if (val.length > 0) {
       sendQAroviaMessage();
@@ -3357,6 +3380,63 @@
 
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) {
+      // Fallback: MediaRecorder -> backend /ai/transcribe (works on Android WebViews & browsers without SpeechRecognition)
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof MediaRecorder !== "undefined") {
+        try {
+          cpRecordedChunks = [];
+          cpRecordStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          cpMediaRecorder = new MediaRecorder(cpRecordStream);
+          isCpListening = true;
+          showVoiceAssistantOverlay("listening");
+          setVoiceAssistantStatus("Recording voice... Tap 'Send Question' when done 🎙️");
+
+          cpMediaRecorder.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) cpRecordedChunks.push(ev.data);
+          };
+
+          cpMediaRecorder.onstop = async () => {
+            isCpListening = false;
+            const micBtnEl = document.getElementById("qaroviaAIMicBtn");
+            if (micBtnEl) micBtnEl.classList.remove("cp-mic-active");
+            if (cpRecordStream) {
+              try { cpRecordStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+              cpRecordStream = null;
+            }
+            const audioBlob = new Blob(cpRecordedChunks, { type: "audio/webm" });
+            cpRecordedChunks = [];
+            if (audioBlob.size < 200) {
+              closeVoiceAssistantOverlay();
+              return;
+            }
+            setVoiceAssistantStatus("Transcribing voice... 💙");
+            try {
+              const fd = new FormData();
+              fd.append("audio", audioBlob, "voice.webm");
+              fd.append("language", currentAiLang === "auto" ? getRegionalDefaultLanguage() : currentAiLang);
+              const tRes = await fetch(`${getQAroviaAiApiBase()}/ai/transcribe`, { method: "POST", body: fd });
+              const tData = tRes.ok ? await tRes.json() : null;
+              if (tData && tData.text) {
+                updateVoiceAssistantTranscript(tData.text);
+                closeVoiceAssistantOverlay();
+                sendQAroviaMessage();
+                return;
+              }
+            } catch (trErr) {
+              console.warn("Audio transcribe fallback error:", trErr);
+            }
+            showVoiceAssistantOverlay("unsupported");
+          };
+
+          cpMediaRecorder.start();
+          return;
+        } catch (micErr) {
+          console.warn("MediaRecorder mic fallback unavailable:", micErr);
+          if (micErr && (micErr.name === "NotAllowedError" || micErr.name === "PermissionDeniedError")) {
+            showMicBlockedModal();
+            return;
+          }
+        }
+      }
       showVoiceAssistantOverlay("unsupported");
       return;
     }
@@ -3471,6 +3551,13 @@
     const micBtn = document.getElementById("qaroviaAIMicBtn");
     if (micBtn) micBtn.classList.remove("cp-mic-active");
 
+    if (cpMediaRecorder && cpMediaRecorder.state === "recording") {
+      try { cpMediaRecorder.stop(); } catch (e) {}
+    }
+    if (cpRecordStream) {
+      try { cpRecordStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      cpRecordStream = null;
+    }
     if (cpSpeechRecognition) {
       try { cpSpeechRecognition.stop(); } catch(e) {}
       cpSpeechRecognition = null;
@@ -3679,20 +3766,81 @@
   function handlePrescriptionFileSelected(file) {
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) {
-      alert("Please select an image smaller than 10 MB.");
+      alert("Please select an image or medical file smaller than 10 MB.");
       return;
     }
     pendingPrescriptionFile = file;
 
     const previewModal = document.getElementById("qaroviaAIPreviewModal");
     const previewImg = document.getElementById("prescriptionPreviewImg");
+    const previewFileBox = document.getElementById("prescriptionPreviewFileBox");
+    const previewFileName = document.getElementById("prescriptionPreviewFileName");
+    const previewFileMeta = document.getElementById("prescriptionPreviewFileMeta");
     const userNotesInput = document.getElementById("prescriptionUserNotes");
+
+    const fileName = (file.name || "").toLowerCase();
+    const fileType = (file.type || "").toLowerCase();
+    const isImg = fileType.startsWith("image/") || /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(fileName);
+    pendingPrescriptionIsImage = isImg;
+
+    if (userNotesInput) userNotesInput.value = "";
+
+    if (!isImg) {
+      if (previewImg) { previewImg.src = ""; previewImg.style.display = "none"; }
+      if (previewFileBox) previewFileBox.style.display = "block";
+      if (previewFileName) previewFileName.textContent = file.name || "Uploaded Medical Document";
+      if (previewFileMeta) {
+        const kb = Math.max(1, Math.round(file.size / 1024));
+        const ext = (file.name || "FILE").split(".").pop().toUpperCase();
+        previewFileMeta.textContent = `${ext} document • ${kb} KB • Ready to decode`;
+      }
+      if (previewModal) previewModal.style.display = "flex";
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = function(evt) {
-      if (previewImg) previewImg.src = evt.target.result;
-      if (userNotesInput) userNotesInput.value = "";
+      const dataUrl = evt.target.result;
+      if (previewFileBox) previewFileBox.style.display = "none";
+      if (previewImg) {
+        previewImg.style.display = "block";
+        previewImg.src = dataUrl;
+      }
       if (previewModal) previewModal.style.display = "flex";
+
+      // Downscale oversized mobile camera photos cleanly (>900KB) for fast reliable upload & vision decode
+      if (file.size > 900 * 1024) {
+        const tempImg = new Image();
+        tempImg.onload = function() {
+          try {
+            const maxDim = 1600;
+            let w = tempImg.naturalWidth || tempImg.width;
+            let h = tempImg.naturalHeight || tempImg.height;
+            if (w > maxDim || h > maxDim) {
+              const scale = maxDim / Math.max(w, h);
+              w = Math.round(w * scale);
+              h = Math.round(h * scale);
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(tempImg, 0, 0, w, h);
+            canvas.toBlob(function(compressedBlob) {
+              if (compressedBlob && compressedBlob.size > 0 && compressedBlob.size < file.size) {
+                pendingPrescriptionFile = new File(
+                  [compressedBlob],
+                  (file.name || "prescription").replace(/\.[^.]+$/, "") + ".jpg",
+                  { type: "image/jpeg" }
+                );
+              }
+            }, "image/jpeg", 0.86);
+          } catch (compErr) {
+            console.warn("Image compression skipped:", compErr);
+          }
+        };
+        tempImg.src = dataUrl;
+      }
     };
     reader.readAsDataURL(file);
   }
@@ -3940,11 +4088,10 @@
     addQAroviaMessage("Thinking... 💙", "ai");
 
     const token = localStorage.getItem("patientToken") || localStorage.getItem("token") || "";
-    const isLocal = window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
-    const apiUrl = isLocal ? "http://127.0.0.1:8000/ai/chat" : "https://carepath-3q9q.onrender.com/ai/chat";
+    const apiUrl = `${getQAroviaAiApiBase()}/ai/chat`;
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 6000);
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
 
     let replyText = "";
     let detectedLang = (currentAiLang === "auto") ? detectTextLanguage(text, getRegionalDefaultLanguage()) : currentAiLang;
@@ -3955,6 +4102,7 @@
 
       const payload = {
         message: text,
+        language: detectedLang || "en-IN",
         history: qaroviaConversationHistory.slice(-8),
         prescription_context: lastAnalyzedPrescriptionText || ""
       };
@@ -3971,7 +4119,8 @@
 
       if (response.ok) {
         const data = await response.json();
-        replyText = data.reply || getInstantClientQAroviaReply(text, detectedLang);
+        const rawReply = (data.reply || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+        replyText = rawReply || getInstantClientQAroviaReply(text, detectedLang);
         if (data.detected_language) {
           detectedLang = data.detected_language;
           currentDetectedLang = data.detected_language;
@@ -4020,12 +4169,12 @@
     }
   }
 
-  // 8. PRESCRIPTION SUBMISSION WITH 5s SPEED FAILOVER
+  // 8. PRESCRIPTION & DOCUMENT SUBMISSION WITH 45s MULTIMODAL DECODE
   async function submitPrescriptionForAnalysis() {
     primeSpeechSynthesis();
 
     if (!pendingPrescriptionFile) {
-      alert("No image selected.");
+      alert("No photo or medical file selected.");
       return;
     }
 
@@ -4036,13 +4185,22 @@
     const previewModal = document.getElementById("qaroviaAIPreviewModal");
     if (previewModal) previewModal.style.display = "none";
 
+    const isImgUpload = pendingPrescriptionIsImage && previewImg && previewImg.src && previewImg.style.display !== "none";
     const userMsg = document.createElement("div");
     userMsg.className = "qarovia-ai-message user";
-    userMsg.innerHTML = `
+    userMsg.innerHTML = isImgUpload ? `
       <div style="font-weight: 700; margin-bottom: 6px; display: flex; align-items: center; gap: 5px;">
         <span>📸</span> Prescription Submitted
       </div>
       <img src="${previewImg.src}" alt="Prescription" style="width: 100%; max-width: 240px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.4); display: block;">
+      ${userNotes ? `<div style="font-size: 12px; margin-top: 6px; opacity: 0.9;"><strong>Note:</strong> ${escapeHtml(userNotes)}</div>` : ''}
+    ` : `
+      <div style="font-weight: 700; margin-bottom: 6px; display: flex; align-items: center; gap: 5px;">
+        <span>📄</span> Medical File Submitted
+      </div>
+      <div style="background: rgba(255,255,255,0.16); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; word-break: break-word;">
+        ${escapeHtml(file.name || "Medical Document")} (${Math.max(1, Math.round(file.size / 1024))} KB)
+      </div>
       ${userNotes ? `<div style="font-size: 12px; margin-top: 6px; opacity: 0.9;"><strong>Note:</strong> ${escapeHtml(userNotes)}</div>` : ''}
     `;
     qaroviaAIMessages.appendChild(userMsg);
@@ -4059,7 +4217,7 @@
             <span>⚡</span> Q-Arovia AI High-Speed Vision
           </div>
           <div id="aiVisionStepText" style="font-size: 12px; color: #64748b; margin-top: 2px;">
-            Reading image & transcribing doctor notes...
+            Reading uploaded photo / file & transcribing doctor notes...
           </div>
         </div>
       </div>
@@ -4068,7 +4226,7 @@
     qaroviaAIMessages.scrollTop = qaroviaAIMessages.scrollHeight;
 
     const visionSteps = [
-      "Reading image & transcribing doctor notes...",
+      "Reading uploaded photo / file & transcribing doctor notes...",
       "Decoding medicines, dosages & timing (1-0-1, TDS)...",
       "Formatting clinical explanation & precautions..."
     ];
@@ -4080,10 +4238,11 @@
     }, 1200);
 
     const formData = new FormData();
-    formData.append("photo", file);
-    // Detect requested language from user note
+    formData.append("photo", file, file.name || "prescription");
+    formData.append("file", file, file.name || "prescription");
+    // Detect requested language from user note or selected language pill
     const noteLower = (userNotes || "").toLowerCase();
-    let requestedLangCode = "en-IN";
+    let requestedLangCode = (currentAiLang && currentAiLang !== "auto") ? currentAiLang : "en-IN";
     if (noteLower.includes("telugu") || /[\u0C00-\u0C7F]/.test(userNotes)) {
       requestedLangCode = "te-IN";
     } else if (noteLower.includes("hindi") || /[\u0900-\u097F]/.test(userNotes)) {
@@ -4103,21 +4262,24 @@
     }
 
     formData.append("notes", userNotes || "");
+    formData.append("language", requestedLangCode);
 
-    const isLocal = window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
-    const primaryUrl = isLocal ? "http://127.0.0.1:8000/ai/analyze-prescription" : "https://carepath-3q9q.onrender.com/ai/analyze-prescription";
+    const primaryUrl = `${getQAroviaAiApiBase()}/ai/analyze-prescription`;
 
     const submitBtn = document.getElementById("btnConfirmDecodePrescription");
     if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "⏳ Analyzing..."; }
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 6000);
+    const timeoutId = setTimeout(() => controller.abort(), 45000);
 
     let explanationText = "";
 
     try {
+      const authTok = localStorage.getItem("patientToken") || localStorage.getItem("token") || "";
+      const reqHeaders = authTok ? { "Authorization": "Bearer " + authTok } : {};
       let res = await fetch(primaryUrl, {
         method: "POST",
+        headers: reqHeaders,
         body: formData,
         signal: controller.signal
       });
@@ -4128,7 +4290,10 @@
 
       if (res.ok) {
         const data = await res.json();
-        explanationText = data.analysis || "";
+        explanationText = (data.analysis || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        console.warn("Prescription decode server response:", res.status, errData);
       }
     } catch (err) {
       clearTimeout(timeoutId);
@@ -4138,6 +4303,11 @@
     } finally {
       clearInterval(stepInterval);
       if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "🚀 Decode Prescription"; }
+      pendingPrescriptionFile = null;
+      const camEl = document.getElementById("qaroviaAICameraInput");
+      const galEl = document.getElementById("qaroviaAIGalleryInput");
+      if (camEl) camEl.value = "";
+      if (galEl) galEl.value = "";
     }
 
     if (!explanationText) {

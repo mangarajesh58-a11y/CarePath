@@ -5320,9 +5320,11 @@ async function submitResetStaffPassword(event) {
 
 // Unified Real-Time Sync Engine for Hospital Dashboard
 if (window.QAroviaRealtime) {
+    const dashActiveBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : localStorage.getItem("hospitalActiveBranchId");
     QAroviaRealtime.connect({
         role: "hospital",
         hospitalId: hospitalId,
+        branchId: dashActiveBid ? Number(dashActiveBid) : undefined,
         token: hospitalToken
     });
     window.addEventListener("qarovia:token_update", function(e) {

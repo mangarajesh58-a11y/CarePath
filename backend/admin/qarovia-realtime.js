@@ -86,10 +86,13 @@
       }
     }
 
-    async _negotiateTicket(token) {
+    async _negotiateTicket(token, branchId = null) {
       if (!token) return null;
       try {
-        const ticketUrl = `${this.getBaseHttpUrl()}/ws/ticket`;
+        let ticketUrl = `${this.getBaseHttpUrl()}/ws/ticket`;
+        if (branchId) {
+          ticketUrl += `?branch_id=${encodeURIComponent(String(branchId))}`;
+        }
         const res = await fetch(ticketUrl, {
           method: "POST",
           headers: {
@@ -100,8 +103,10 @@
         if (res.ok) {
           const data = await res.json();
           if (data && data.ticket) {
-            return data.ticket;
+            return { ticket: data.ticket, branchId: data.branch_id ?? null };
           }
+        } else if (res.status === 403 || res.status === 404) {
+          return { rejected: true, status: res.status };
         }
       } catch (err) {
         console.warn("[Q-Arovia Realtime] Ticket negotiation network error, falling back to direct auth:", err);
@@ -163,8 +168,24 @@
 
       // Attempt secure single-use ticket acquisition
       let ticket = null;
+      const requestedBranchId = this.options.branchId || this.options.branch_id || null;
       if (this.options.token) {
-        ticket = await this._negotiateTicket(this.options.token);
+        const ticketInfo = await this._negotiateTicket(this.options.token, requestedBranchId);
+        if (ticketInfo && ticketInfo.rejected) {
+          console.warn(`[Q-Arovia Realtime] Branch-scoped ticket rejected (HTTP ${ticketInfo.status}).`);
+          this.authFailed = true;
+          this._setStatus("disconnected", { code: 4403, reason: "Unauthorized branch access" });
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("qarovia:auth_failed", { detail: { code: 4403, reason: "Unauthorized branch access" } }));
+          }
+          return;
+        }
+        if (ticketInfo && ticketInfo.ticket) {
+          ticket = ticketInfo.ticket;
+          if (ticketInfo.branchId) {
+            this.options.branchId = ticketInfo.branchId;
+          }
+        }
       }
 
       const params = new URLSearchParams();
@@ -177,6 +198,8 @@
       if (role) params.set("role", role);
       if (this.options.phone) params.set("phone", this.options.phone);
       if (this.options.hospitalId) params.set("hospital_id", String(this.options.hospitalId));
+      const effectiveBranchId = this.options.branchId || this.options.branch_id || null;
+      if (effectiveBranchId) params.set("branch_id", String(effectiveBranchId));
 
       const wsUrl = `${this.getBaseWsUrl()}/ws/messages?${params.toString()}`;
       console.log(`[Q-Arovia Realtime] Connecting to ${this.getBaseWsUrl()}/ws/messages (${role})...`);
@@ -313,6 +336,10 @@
         }
         if (targetId) {
           url += `&target_id=${encodeURIComponent(targetId)}`;
+        }
+        const catchupBranchId = this.options?.branchId || this.options?.branch_id;
+        if (catchupBranchId) {
+          url += `&branch_id=${encodeURIComponent(String(catchupBranchId))}`;
         }
 
         const headers = {};

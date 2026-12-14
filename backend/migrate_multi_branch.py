@@ -30,6 +30,7 @@ from models import (
     DoctorWeeklySchedule,
     DoctorScheduleException,
     Token,
+    MedicalDocument,
     HospitalClosure,
     HospitalAnnouncement,
     HospitalDirectMessage,
@@ -254,6 +255,14 @@ def upgrade(target_engine=None, run_backfill: bool = True):
         },
         "token_sequences": {
             "branch_id": "INTEGER NULL",
+            "doctor_id": "INTEGER NULL",
+        },
+        "medical_documents": {
+            "organization_id": "INTEGER NULL",
+            "branch_id": "INTEGER NULL",
+        },
+        "distributed_ws_tickets": {
+            "branch_id": "INTEGER NULL",
         },
     }
 
@@ -321,33 +330,57 @@ def upgrade(target_engine=None, run_backfill: bool = True):
         "CREATE INDEX IF NOT EXISTS ix_offers_target_branch_id ON offers (target_branch_id)",
         "CREATE INDEX IF NOT EXISTS ix_tokens_organization_id ON tokens (organization_id)",
         "CREATE INDEX IF NOT EXISTS ix_tokens_branch_id ON tokens (branch_id)",
+        "CREATE INDEX IF NOT EXISTS ix_token_sequences_branch_id ON token_sequences (branch_id)",
+        "CREATE INDEX IF NOT EXISTS ix_medical_documents_organization_id ON medical_documents (organization_id)",
+        "CREATE INDEX IF NOT EXISTS ix_medical_documents_branch_id ON medical_documents (branch_id)",
     ]
     if eng.dialect.name == "postgresql":
-        # Upgrade legacy token uniqueness constraints/indexes to be branch/doctor_id aware (safe per-branch Token #1 isolation)
+        # Upgrade legacy token & token_sequences constraints/indexes to be branch/doctor_id aware (safe per-branch Token #1 isolation)
         try:
             with eng.connect() as conn:
                 legacy_cons = {
                     r[0]
                     for r in conn.execute(text(
-                        "SELECT conname FROM pg_constraint WHERE conname IN ('uq_tokens_queue_number', 'uq_token_sequences') "
-                        "UNION SELECT indexname FROM pg_indexes WHERE indexname IN ('uq_tokens_queue_number', 'uq_token_sequences')"
+                        "SELECT conname FROM pg_constraint WHERE conname IN ('uq_tokens_queue_number', 'uq_token_sequences', 'uq_token_sequences_legacy') "
+                        "UNION SELECT indexname FROM pg_indexes WHERE indexname IN ('uq_tokens_queue_number', 'uq_token_sequences', 'uq_token_sequences_unlinked', 'uq_token_sequences_branch_doc_norm')"
                     )).fetchall()
                 }
-            if legacy_cons:
+                ts_pk_def = conn.execute(text(
+                    "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'token_sequences'::regclass AND conname = 'token_sequences_pkey'"
+                )).scalar()
+                ts_unlinked_def = conn.execute(text(
+                    "SELECT indexdef FROM pg_indexes WHERE tablename = 'token_sequences' AND indexname = 'uq_token_sequences_unlinked'"
+                )).scalar()
+                ts_doc_def = conn.execute(text(
+                    "SELECT indexdef FROM pg_indexes WHERE tablename = 'token_sequences' AND indexname = 'uq_token_sequences_doc_id'"
+                )).scalar()
+            needs_ts_pk_upgrade = bool(ts_pk_def and "PRIMARY KEY (hospital_id, department, doctor, appointment_date)" in ts_pk_def)
+            needs_ts_unlinked_upgrade = bool(ts_unlinked_def and "branch_id" not in ts_unlinked_def) or ("uq_token_sequences_branch_doc_norm" not in legacy_cons)
+            needs_ts_doc_upgrade = bool(ts_doc_def and "branch_id" not in ts_doc_def)
+            if legacy_cons or needs_ts_pk_upgrade or needs_ts_unlinked_upgrade or needs_ts_doc_upgrade:
                 with eng.begin() as conn:
                     conn.execute(text("SET LOCAL lock_timeout = '4000ms'"))
                     if "uq_tokens_queue_number" in legacy_cons:
                         conn.execute(text("ALTER TABLE tokens DROP CONSTRAINT IF EXISTS uq_tokens_queue_number"))
                         conn.execute(text("DROP INDEX IF EXISTS uq_tokens_queue_number"))
                         conn.execute(text("DROP INDEX IF EXISTS uq_tokens_doc_name_date_num"))
-                    if "uq_token_sequences" in legacy_cons:
+                    if "uq_token_sequences" in legacy_cons or "uq_token_sequences_legacy" in legacy_cons:
                         conn.execute(text("ALTER TABLE token_sequences DROP CONSTRAINT IF EXISTS uq_token_sequences"))
+                        conn.execute(text("ALTER TABLE token_sequences DROP CONSTRAINT IF EXISTS uq_token_sequences_legacy"))
                         conn.execute(text("DROP INDEX IF EXISTS uq_token_sequences"))
+                    if needs_ts_pk_upgrade:
+                        conn.execute(text("ALTER TABLE token_sequences ADD COLUMN IF NOT EXISTS id BIGSERIAL"))
+                        conn.execute(text("ALTER TABLE token_sequences DROP CONSTRAINT IF EXISTS token_sequences_pkey"))
+                        conn.execute(text("ALTER TABLE token_sequences ADD CONSTRAINT token_sequences_pkey PRIMARY KEY (id)"))
+                    if needs_ts_doc_upgrade:
+                        conn.execute(text("DROP INDEX IF EXISTS uq_token_sequences_doc_id"))
+                    if needs_ts_unlinked_upgrade:
+                        conn.execute(text("DROP INDEX IF EXISTS uq_token_sequences_unlinked"))
                 for idx_sql in [
                     "CREATE UNIQUE INDEX IF NOT EXISTS uq_tokens_doc_date_num ON tokens (hospital_id, doctor_id, appointment_date, token_number) WHERE doctor_id IS NOT NULL",
                     "CREATE UNIQUE INDEX IF NOT EXISTS uq_tokens_branch_doc_name_date_num ON tokens (hospital_id, COALESCE(branch_id, 0), department, doctor, appointment_date, token_number) WHERE doctor_id IS NULL",
-                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_token_sequences_doc_id ON token_sequences (hospital_id, doctor_id, appointment_date) WHERE doctor_id IS NOT NULL",
-                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_token_sequences_unlinked ON token_sequences (hospital_id, department, doctor, appointment_date) WHERE doctor_id IS NULL",
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_token_sequences_doc_id ON token_sequences (hospital_id, COALESCE(branch_id, 0), doctor_id, appointment_date) WHERE doctor_id IS NOT NULL",
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_token_sequences_branch_doc_norm ON token_sequences (hospital_id, COALESCE(branch_id, 0), LOWER(TRIM(doctor)), appointment_date) WHERE doctor_id IS NULL",
                 ]:
                     with eng.begin() as conn:
                         conn.execute(text(idx_sql))
@@ -360,10 +393,18 @@ def upgrade(target_engine=None, run_backfill: bool = True):
             "ON hospital_staff (LOWER(username)) WHERE username IS NOT NULL"
         )
     else:
-        index_stmts.append(
+        index_stmts.extend([
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_hospital_staff_username_lower "
-            "ON hospital_staff (username) WHERE username IS NOT NULL"
-        )
+            "ON hospital_staff (username) WHERE username IS NOT NULL",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_tokens_doc_date_num "
+            "ON tokens (hospital_id, doctor_id, appointment_date, token_number) WHERE doctor_id IS NOT NULL",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_tokens_branch_doc_name_date_num "
+            "ON tokens (hospital_id, COALESCE(branch_id, 0), department, doctor, appointment_date, token_number) WHERE doctor_id IS NULL",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_token_sequences_doc_id "
+            "ON token_sequences (hospital_id, COALESCE(branch_id, 0), doctor_id, appointment_date) WHERE doctor_id IS NOT NULL",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_token_sequences_branch_doc_norm "
+            "ON token_sequences (hospital_id, COALESCE(branch_id, 0), LOWER(TRIM(doctor)), appointment_date) WHERE doctor_id IS NULL",
+        ])
     if eng.dialect.name != "postgresql" or missing_any:
         for idx_sql in index_stmts:
             try:
@@ -389,6 +430,9 @@ def upgrade(target_engine=None, run_backfill: bool = True):
         needs_hosp = db.query(Hospital.id).filter(Hospital.organization_id == None).first() is not None
         needs_doc = db.query(Doctor.id).filter((Doctor.branch_id == None) | (Doctor.doctor_profile_id == None)).first() is not None
         needs_tok = db.query(Token.id).filter(Token.branch_id == None).first() is not None
+        needs_mdoc = db.query(MedicalDocument.id).filter(
+            (MedicalDocument.branch_id == None) | (MedicalDocument.organization_id == None)
+        ).first() is not None
         needs_stf = db.query(HospitalStaff.id).filter(
             (HospitalStaff.branch_id == None) | (HospitalStaff.organization_id == None)
         ).first() is not None
@@ -403,7 +447,7 @@ def upgrade(target_engine=None, run_backfill: bool = True):
             .first()
             is not None
         )
-        if not (needs_hosp or needs_doc or needs_tok or needs_stf or needs_br_photo):
+        if not (needs_hosp or needs_doc or needs_tok or needs_mdoc or needs_stf or needs_br_photo):
             return stats
 
         hospitals = (
@@ -570,6 +614,19 @@ def upgrade(target_engine=None, run_backfill: bool = True):
             if target_bid and not tok.branch_name:
                 tok.branch_name = branch_name_lookup.get(target_bid, pbr[1] if pbr else None)
             stats["tokens_updated"] += 1
+
+        # Backfill MedicalDocument.organization_id and MedicalDocument.branch_id from its Token where provable
+        for mdoc in db.query(MedicalDocument).filter(
+            (MedicalDocument.branch_id == None) | (MedicalDocument.organization_id == None)
+        ).all():
+            if not mdoc.token_id:
+                continue
+            tok_src = db.query(Token.organization_id, Token.branch_id).filter(Token.id == mdoc.token_id).first()
+            if tok_src:
+                if mdoc.organization_id is None and tok_src[0] is not None:
+                    mdoc.organization_id = tok_src[0]
+                if mdoc.branch_id is None and tok_src[1] is not None:
+                    mdoc.branch_id = tok_src[1]
 
         for ws in db.query(DoctorWeeklySchedule).filter(
             (DoctorWeeklySchedule.branch_id == None) | (DoctorWeeklySchedule.organization_id == None)

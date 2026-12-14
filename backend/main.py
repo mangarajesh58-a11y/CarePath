@@ -465,6 +465,15 @@ def _resolve_hospital_account_role(staff_id, staff_role: Optional[str] = None) -
     return "hospital_staff"
 
 
+def get_hospital_account_role(user: Optional[dict]) -> str:
+    """Resolve effective hospital account role from an authenticated actor dict."""
+    if not user:
+        return "hospital_staff"
+    return user.get("account_role") or _resolve_hospital_account_role(
+        user.get("staff_id"), user.get("staff_role")
+    )
+
+
 def _verify_active_actor_and_session(payload: dict, db: Optional[Session] = None) -> dict:
     """Verifies session revocation (`sid`) and active database standing/role for persisted accounts."""
     user_id = int(payload["sub"])
@@ -616,13 +625,7 @@ def get_document_auth_user(
 
     payload = verify_and_decode_jwt(raw_token)
     actor = _verify_active_actor_and_session(payload, db=db)
-    return {
-        "user_id": actor["user_id"],
-        "role": actor["role"],
-        "account_role": actor.get("account_role"),
-        "staff_id": actor.get("staff_id"),
-        "staff_role": actor.get("staff_role"),
-    }
+    return actor
 
 
 def create_access_token(user_id: int, role: str, extra_claims: Optional[dict] = None) -> str:
@@ -2775,7 +2778,7 @@ def run_database_migration():
         if engine.dialect.name == "postgresql":
             with engine.connect() as ro_conn:
                 idx_exists = ro_conn.execute(text("""
-                    SELECT 1 FROM pg_indexes WHERE indexname = 'uq_tokens_doc_date_num' LIMIT 1;
+                    SELECT 1 FROM pg_indexes WHERE indexname = 'uq_token_sequences_branch_doc_norm' LIMIT 1;
                 """)).scalar()
             if idx_exists:
                 return
@@ -2786,19 +2789,20 @@ def run_database_migration():
                     return
                 try:
                     idx_exists = connection.execute(text("""
-                        SELECT 1 FROM pg_indexes WHERE indexname = 'uq_tokens_doc_date_num' LIMIT 1;
+                        SELECT 1 FROM pg_indexes WHERE indexname = 'uq_token_sequences_branch_doc_norm' LIMIT 1;
                     """)).scalar()
                     if not idx_exists:
                         connection.execute(
                             text("""
                                 CREATE TABLE IF NOT EXISTS token_sequences (
-                                    id SERIAL PRIMARY KEY,
+                                    id BIGSERIAL PRIMARY KEY,
                                     hospital_id INT NOT NULL,
+                                    branch_id INT NULL,
+                                    doctor_id INT NULL,
                                     department VARCHAR(255) NOT NULL,
                                     doctor VARCHAR(255) NOT NULL,
                                     appointment_date DATE NOT NULL,
-                                    last_token_number INT NOT NULL DEFAULT 0,
-                                    CONSTRAINT uq_token_sequences_legacy UNIQUE (hospital_id, department, doctor, appointment_date)
+                                    last_token_number INT NOT NULL DEFAULT 0
                                 )
                             """)
                         )
@@ -2806,12 +2810,24 @@ def run_database_migration():
                         connection.execute(text("ALTER TABLE token_sequences DROP CONSTRAINT IF EXISTS uq_token_sequences;"))
                         connection.execute(text("ALTER TABLE tokens DROP CONSTRAINT IF EXISTS uq_tokens_queue_number;"))
                         connection.execute(text("ALTER TABLE token_sequences ADD COLUMN IF NOT EXISTS doctor_id INT NULL;"))
+                        connection.execute(text("ALTER TABLE token_sequences ADD COLUMN IF NOT EXISTS branch_id INT NULL;"))
+                        ts_pk_def = connection.execute(text("""
+                            SELECT pg_get_constraintdef(oid)
+                            FROM pg_constraint
+                            WHERE conrelid = 'token_sequences'::regclass AND conname = 'token_sequences_pkey'
+                        """)).scalar()
+                        if ts_pk_def and "PRIMARY KEY (hospital_id, department, doctor, appointment_date)" in ts_pk_def:
+                            connection.execute(text("ALTER TABLE token_sequences ADD COLUMN IF NOT EXISTS id BIGSERIAL;"))
+                            connection.execute(text("ALTER TABLE token_sequences DROP CONSTRAINT IF EXISTS token_sequences_pkey;"))
+                            connection.execute(text("ALTER TABLE token_sequences ADD CONSTRAINT token_sequences_pkey PRIMARY KEY (id);"))
                         connection.execute(text("""
                             UPDATE token_sequences ts
-                            SET doctor_id = d.id
+                            SET doctor_id = d.id,
+                                branch_id = COALESCE(ts.branch_id, d.branch_id)
                             FROM doctors d
                             WHERE d.hospital_id = ts.hospital_id
                               AND ts.doctor_id IS NULL
+                              AND (ts.branch_id IS NULL OR ts.branch_id = d.branch_id)
                               AND (
                                   LOWER(d.name) = LOWER(ts.doctor)
                                   OR LOWER(d.name) = LOWER(regexp_replace(ts.doctor, '^(dr\\.|dr|mr\\.|mr)\\s*', '', 'i'))
@@ -2824,16 +2840,24 @@ def run_database_migration():
                             FROM doctors d
                             WHERE d.hospital_id = t.hospital_id
                               AND t.doctor_id IS NULL
+                              AND (t.branch_id IS NULL OR t.branch_id = d.branch_id)
                               AND (
                                   LOWER(d.name) = LOWER(t.doctor)
                                   OR LOWER(d.name) = LOWER(regexp_replace(t.doctor, '^(dr\\.|dr|mr\\.|mr)\\s*', '', 'i'))
                                   OR LOWER(regexp_replace(d.name, '^(dr\\.|dr|mr\\.|mr)\\s*', '', 'i')) = LOWER(regexp_replace(t.doctor, '^(dr\\.|dr|mr\\.|mr)\\s*', '', 'i'))
                               );
                         """))
+                        connection.execute(text("DROP INDEX IF EXISTS uq_token_sequences_unlinked;"))
+                        connection.execute(text("DROP INDEX IF EXISTS uq_token_sequences_doc_id;"))
                         connection.execute(text("""
                             CREATE UNIQUE INDEX IF NOT EXISTS uq_token_sequences_doc_id 
-                            ON token_sequences (hospital_id, doctor_id, appointment_date) 
+                            ON token_sequences (hospital_id, COALESCE(branch_id, 0), doctor_id, appointment_date) 
                             WHERE doctor_id IS NOT NULL;
+                        """))
+                        connection.execute(text("""
+                            CREATE UNIQUE INDEX IF NOT EXISTS uq_token_sequences_branch_doc_norm 
+                            ON token_sequences (hospital_id, COALESCE(branch_id, 0), LOWER(TRIM(doctor)), appointment_date) 
+                            WHERE doctor_id IS NULL;
                         """))
                         connection.execute(text("""
                             CREATE UNIQUE INDEX IF NOT EXISTS uq_tokens_doc_date_num 
@@ -2841,8 +2865,8 @@ def run_database_migration():
                             WHERE doctor_id IS NOT NULL;
                         """))
                         connection.execute(text("""
-                            CREATE UNIQUE INDEX IF NOT EXISTS uq_tokens_doc_name_date_num 
-                            ON tokens (hospital_id, doctor, appointment_date, token_number) 
+                            CREATE UNIQUE INDEX IF NOT EXISTS uq_tokens_branch_doc_name_date_num 
+                            ON tokens (hospital_id, COALESCE(branch_id, 0), department, doctor, appointment_date, token_number) 
                             WHERE doctor_id IS NULL;
                         """))
                 finally:
@@ -2854,14 +2878,33 @@ def run_database_migration():
                         CREATE TABLE IF NOT EXISTS token_sequences (
                             id INTEGER PRIMARY KEY AUTOINCREMENT,
                             hospital_id INT NOT NULL,
+                            branch_id INT NULL,
+                            doctor_id INT NULL,
                             department VARCHAR(255) NOT NULL,
                             doctor VARCHAR(255) NOT NULL,
                             appointment_date DATE NOT NULL,
-                            last_token_number INT NOT NULL DEFAULT 0,
-                            UNIQUE (hospital_id, department, doctor, appointment_date)
+                            last_token_number INT NOT NULL DEFAULT 0
                         )
                     """)
                 )
+                ts_cols = {
+                    row[1]
+                    for row in connection.execute(text("PRAGMA table_info(token_sequences)")).fetchall()
+                }
+                if "branch_id" not in ts_cols:
+                    connection.execute(text("ALTER TABLE token_sequences ADD COLUMN branch_id INT NULL"))
+                if "doctor_id" not in ts_cols:
+                    connection.execute(text("ALTER TABLE token_sequences ADD COLUMN doctor_id INT NULL"))
+                connection.execute(text("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS uq_token_sequences_doc_id
+                    ON token_sequences (hospital_id, COALESCE(branch_id, 0), doctor_id, appointment_date)
+                    WHERE doctor_id IS NOT NULL
+                """))
+                connection.execute(text("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS uq_token_sequences_branch_doc_norm
+                    ON token_sequences (hospital_id, COALESCE(branch_id, 0), LOWER(TRIM(doctor)), appointment_date)
+                    WHERE doctor_id IS NULL
+                """))
     except Exception as error:
         print("token_sequences table creation notice:", error)
 
@@ -3352,6 +3395,67 @@ def check_specialist_routing_intent(message: str, history: Optional[list], targe
     return None
 
 
+def _strip_ai_reasoning_tags(text: str) -> str:
+    """Removes internal model <think>...</think> blocks cleanly."""
+    if not text:
+        return ""
+    cleaned = re.sub(r"<think>.*?</think>", "", str(text), flags=re.IGNORECASE | re.DOTALL).strip()
+    return cleaned
+
+
+def _extract_pdf_text_fallback(raw_bytes: bytes, max_chars: int = 4000) -> str:
+    """Lightweight pure-Python PDF text extraction fallback when binary multimodal is unavailable."""
+    if not raw_bytes:
+        return ""
+    import zlib
+    parts = []
+    # Extract plain UTF-8/Latin-1 text operators and FlateDecode streams
+    blobs = [raw_bytes]
+    for m in re.finditer(rb"stream[\r\n]+(.*?)[\r\n]+endstream", raw_bytes, flags=re.DOTALL):
+        try:
+            blobs.append(zlib.decompress(m.group(1)))
+        except Exception:
+            pass
+    for blob in blobs:
+        for txt_m in re.finditer(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)", blob):
+            s = txt_m.group(1).decode("latin-1", errors="ignore")
+            s = re.sub(r"\s+", " ", s).strip()
+            if len(s) >= 2 and any(c.isalnum() for c in s):
+                parts.append(s)
+    return " ".join(parts)[:max_chars].strip()
+
+
+def _detect_uploaded_ai_file_mime(content_type: str, filename: str, raw_bytes: bytes) -> Optional[str]:
+    """Determines verified MIME type for uploaded image, PDF, or plain-text medical files."""
+    ct = (content_type or "").split(";")[0].strip().lower()
+    ext = os.path.splitext(filename or "")[1].strip().lower()
+
+    if raw_bytes.startswith(b"%PDF") or ct == "application/pdf" or ext == ".pdf":
+        return "application/pdf"
+    if raw_bytes.startswith(b"\xff\xd8\xff") or ct in ("image/jpeg", "image/jpg") or ext in (".jpg", ".jpeg"):
+        return "image/jpeg"
+    if raw_bytes.startswith(b"\x89PNG\r\n\x1a\n") or ct == "image/png" or ext == ".png":
+        return "image/png"
+    if raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP" or ct == "image/webp" or ext == ".webp":
+        return "image/webp"
+    if raw_bytes.startswith((b"GIF87a", b"GIF89a")) or ct == "image/gif" or ext == ".gif":
+        return "image/gif"
+    if ct.startswith("image/") or ext in (".bmp", ".heic", ".heif"):
+        return ct if ct.startswith("image/") else "image/jpeg"
+    if ct in ("text/plain", "text/csv", "application/csv") or ext in (".txt", ".csv", ".md", ".log"):
+        return "text/plain"
+    # If octet-stream or unknown extension, inspect UTF-8 text readability as last resort
+    if ct in ("", "application/octet-stream"):
+        sample = raw_bytes[:512]
+        if sample and b"\x00" not in sample:
+            try:
+                sample.decode("utf-8")
+                return "text/plain"
+            except Exception:
+                pass
+    return None
+
+
 @app.post("/ai/chat")
 def qarovia_ai_chat(
     data: AIChatRequest,
@@ -3368,8 +3472,12 @@ def qarovia_ai_chat(
             detail="Message cannot be empty.",
         )
 
-    # 1. Automatic Language Detection (Telugu, Hindi, Tamil, Kannada, English, etc.)
+    # 1. Automatic Language Detection (honors explicit UI language selector + message script)
     target_lang = detect_user_language_preference(message, data.history)
+    if target_lang == "en" and getattr(data, "language", None):
+        pref_short = str(data.language).split("-")[0].strip().lower()
+        if pref_short in {"te", "hi", "ta", "kn", "ml", "mr", "bn", "gu", "pa", "or"}:
+            target_lang = pref_short
     lang_names = {
         "te": "Telugu (తెలుగు)",
         "hi": "Hindi (हिंदी)",
@@ -3385,19 +3493,22 @@ def qarovia_ai_chat(
     }
     target_lang_name = lang_names.get(target_lang, "English")
 
-    # 2. Context-Aware Specialist Routing Engine (handles "which doctor", "fever", etc.)
-    specialist_reply = check_specialist_routing_intent(message, data.history, target_lang)
-    if specialist_reply:
-        return {
-            "success": True,
-            "reply": specialist_reply,
-            "detected_language": target_lang,
-            "source": "specialist_router",
-        }
+    has_rx_ctx = bool((data.prescription_context or "").strip())
 
-    # 3. Instant Intent Engine (< 1ms response for greetings, FAQs, emergencies)
+    # 2. Context-Aware Specialist Routing Engine (skip when patient is asking about an uploaded document/prescription)
+    if not has_rx_ctx:
+        specialist_reply = check_specialist_routing_intent(message, data.history, target_lang)
+        if specialist_reply:
+            return {
+                "success": True,
+                "reply": specialist_reply,
+                "detected_language": target_lang,
+                "source": "specialist_router",
+            }
+
+    # 3. Instant Intent Engine (< 1ms for greetings/emergencies; skip generic triage when prescription context exists)
     instant_reply = check_instant_ai_response(message, target_lang)
-    if instant_reply:
+    if instant_reply and (not has_rx_ctx or len(message.split()) <= 3):
         return {
             "success": True,
             "reply": instant_reply,
@@ -3405,14 +3516,12 @@ def qarovia_ai_chat(
             "source": "instant_engine",
         }
 
-    # 4. Ultra-Fast Groq Engine (< 500ms response if GROQ_API_KEY is configured)
+    # 4. Fast Groq Engine (valid active models with clean reasoning stripping)
     groq_key = os.getenv("GROQ_API_KEY")
     if groq_key:
         groq_models = [
             "qwen/qwen3.8-27b",
             "openai/gpt-oss-120b",
-            "llama-3.1-8b-instant",
-            "llama-3.3-70b-versatile",
         ]
 
         system_instruction = (
@@ -3421,16 +3530,17 @@ def qarovia_ai_chat(
             f"You MUST write your response ONLY in {target_lang_name}. "
             "If Telugu was requested or spoken, respond in natural, polite Telugu script (తెలుగు). "
             "If Hindi, respond in Hindi script (हिंदी). If English, respond in English. "
+            "Do NOT output <think> tags or internal reasoning. "
             "SPECIALIST GUIDANCE: If patient asks 'which doctor' or names symptoms (fever, headache, etc.), recommend the specific specialist/department (e.g. General Physician for fever/headache). "
             "PRESCRIPTION / LAB REPORT: If the user asks about an uploaded prescription or report ('explain in telugu', 'how to take medicine', 'what does 1-0-1 mean'), thoroughly explain the medicines, dosages, and doctor's advice in the requested language. "
-            "Keep answers concise (2-3 sentences), warm, and reassuring."
+            "Keep answers concise (2-4 sentences), warm, and reassuring."
         )
 
         groq_messages = [{"role": "system", "content": system_instruction}]
         if data.prescription_context:
             groq_messages.append({
                 "role": "system",
-                "content": f"Context of Uploaded Medical Prescription / Report:\n{data.prescription_context[:1500]}"
+                "content": f"Context of Uploaded Medical Prescription / Report:\n{data.prescription_context[:2500]}"
             })
         if data.history:
             for h in data.history[-6:]:
@@ -3451,15 +3561,15 @@ def qarovia_ai_chat(
                     json={
                         "model": g_model,
                         "messages": groq_messages,
-                        "max_tokens": 250,
+                        "max_tokens": 450 if "qwen" in g_model else 700,
                         "temperature": 0.2,
                     },
-                    timeout=3.0,
+                    timeout=10.0,
                 )
                 if groq_res.ok:
                     choices = groq_res.json().get("choices", [])
                     if choices:
-                        reply = choices[0].get("message", {}).get("content", "").strip()
+                        reply = _strip_ai_reasoning_tags(choices[0].get("message", {}).get("content", ""))
                         if reply:
                             return {
                                 "success": True,
@@ -3468,6 +3578,8 @@ def qarovia_ai_chat(
                                 "source": "groq_fast",
                                 "model": g_model,
                             }
+                else:
+                    logging.warning("Groq model %s HTTP %s: %s", g_model, groq_res.status_code, groq_res.text[:200])
             except Exception as groq_err:
                 logging.warning("Groq fast model %s error: %s", g_model, groq_err)
                 continue
@@ -3484,7 +3596,7 @@ def qarovia_ai_chat(
             f"MANDATORY: Respond ONLY in {target_lang_name}. "
             "If the user asks 'which doctor' or has fever/headache, suggest a General Physician. "
             "If an uploaded prescription/medical report is referenced, explain it clearly in the requested language. "
-            "Keep answers under 3 sentences, reassuring, and practical."
+            "Keep answers under 4 sentences, reassuring, and practical."
         )
 
         history_summary = ""
@@ -3496,7 +3608,7 @@ def qarovia_ai_chat(
 Previous Conversation:
 {history_summary}
 
-Uploaded Prescription Report Context:
+Uploaded Prescription / File Context:
 {data.prescription_context or 'None'}
 
 Hospital Context: {qarovia_context}
@@ -3506,7 +3618,8 @@ Provide a helpful, caring response to the patient in {target_lang_name}:"""
         fast_models = [
             "gemini-3.5-flash-lite",
             "gemini-flash-lite-latest",
-            "gemini-3.8-flash",
+            "gemini-flash-latest",
+            "gemini-3.5-flash",
         ]
 
         for model_name in fast_models:
@@ -3516,17 +3629,18 @@ Provide a helpful, caring response to the patient in {target_lang_name}:"""
                     contents=prompt_body,
                     config={
                         "system_instruction": gemini_instruction,
-                        "max_output_tokens": 250,
+                        "max_output_tokens": 500,
                         "temperature": 0.2,
                     },
                 )
-                reply = response.text.strip() if response and response.text else None
+                reply = _strip_ai_reasoning_tags(response.text if response and response.text else "")
                 if reply:
                     return {
                         "success": True,
                         "reply": reply,
                         "detected_language": target_lang,
                         "model": model_name,
+                        "source": "gemini_fallback",
                     }
             except Exception as model_err:
                 logging.warning("Fast AI model %s error: %s", model_name, model_err)
@@ -3738,38 +3852,43 @@ async def qarovia_ai_transcribe_audio(
 @app.post("/ai/analyze-prescription/")
 async def qarovia_ai_analyze_prescription(
     request: Request,
-    photo: UploadFile = File(...),
+    photo: Optional[UploadFile] = File(None),
+    file: Optional[UploadFile] = File(None),
     notes: Optional[str] = Form(""),
+    language: Optional[str] = Form(""),
     db: Session = Depends(get_db),
 ):
     check_ai_rate_limit(request)
     """
-    Q-Arovia AI Multimodal Vision Engine:
-    Reads doctor's handwriting, prescriptions, lab reports, and medicine strips,
+    Q-Arovia AI Multimodal Vision & Document Engine:
+    Reads doctor's handwriting, prescription photos, PDF reports, lab reports, and text/CSV files,
     and explains medicines, dosages, diagnosis, and precautions in simple language.
     """
-    if not photo:
-        raise HTTPException(status_code=400, detail="Prescription image is required.")
+    uploaded_file = photo or file
+    if not uploaded_file:
+        raise HTTPException(status_code=400, detail="Prescription image or medical file is required.")
 
-    # Validate file format
-    content_type = (photo.content_type or "image/jpeg").lower()
-    if not any(t in content_type for t in ["image", "jpeg", "jpg", "png", "webp", "octet-stream"]):
+    raw_bytes = await uploaded_file.read()
+    if len(raw_bytes) == 0:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(raw_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File size exceeds maximum limit of 10 MB.")
+
+    detected_mime = _detect_uploaded_ai_file_mime(
+        uploaded_file.content_type or "",
+        uploaded_file.filename or "",
+        raw_bytes,
+    )
+    if not detected_mime:
         raise HTTPException(
             status_code=400,
-            detail="Please upload a valid image (JPG, PNG, WebP) of the doctor's prescription."
+            detail="Please upload a valid photo (JPG, PNG, WebP) or medical document (PDF, TXT, CSV)."
         )
 
-    image_bytes = await photo.read()
-    if len(image_bytes) == 0:
-        raise HTTPException(status_code=400, detail="Uploaded image is empty.")
-    if len(image_bytes) > 10 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="Image size exceeds maximum limit of 10 MB.")
-
-    b64_image = base64.b64encode(image_bytes).decode("utf-8")
     user_note_str = (notes or "").strip()
     note_lower = user_note_str.lower()
 
-    # Detect user requested language in the note
+    # Detect user requested language from note or explicit UI selector
     detected_target_lang = None
     if any(k in note_lower for k in ["telugu", "తెలుగు"]):
         detected_target_lang = "Telugu"
@@ -3791,16 +3910,19 @@ async def qarovia_ai_analyze_prescription(
         detected_target_lang = "Punjabi"
     elif any(k in note_lower for k in ["urdu", "اردو"]):
         detected_target_lang = "Urdu"
-    elif any(k in note_lower for k in ["odia", "oriya", "ଓଡ଼ిଆ"]):
+    elif any(k in note_lower for k in ["odia", "oriya", "ଓଡ଼ିଆ"]):
         detected_target_lang = "Odia"
-    elif "explain in " in note_lower:
-        detected_target_lang = note_lower.split("explain in ")[1].strip()
-    elif "in " in note_lower:
-        detected_target_lang = note_lower.split("in ")[1].strip()
+    elif language and language not in ("auto", "en-IN", "en"):
+        lang_code_map = {
+            "te": "Telugu", "hi": "Hindi", "ta": "Tamil", "kn": "Kannada",
+            "ml": "Malayalam", "mr": "Marathi", "bn": "Bengali", "gu": "Gujarati",
+            "pa": "Punjabi", "or": "Odia",
+        }
+        detected_target_lang = lang_code_map.get(str(language).split("-")[0].lower())
 
     if detected_target_lang:
         lang_directive = (
-            f"CRITICAL LANGUAGE MANDATE: The user explicitly requested in the note: \"{user_note_str}\". "
+            f"CRITICAL LANGUAGE MANDATE: Respond in {detected_target_lang}. "
             f"You MUST write your entire response, headings, explanations, dosage instructions, and warnings in {detected_target_lang}. "
             f"Do NOT use English unless English was requested; generate all text naturally and fluently in {detected_target_lang}."
         )
@@ -3811,101 +3933,202 @@ async def qarovia_ai_analyze_prescription(
         )
     else:
         lang_directive = (
-            "LANGUAGE MANDATE: The patient entered no note. "
-            "You MUST explain and decode everything in clear English."
+            "LANGUAGE MANDATE: Explain and decode everything clearly in English."
         )
 
     patient_note_context = f"Patient Note: {user_note_str}" if user_note_str else ""
+    doc_kind_label = "medical document / PDF" if detected_mime == "application/pdf" else ("text medical report" if detected_mime == "text/plain" else "image")
 
     prescription_system_prompt = f"""You are Q-Arovia AI's Expert Medical Document & Doctor's Prescription Decoder Specialist.
-A patient has provided an image.
+A patient has provided a {doc_kind_label} ({uploaded_file.filename or 'upload'}).
 
 {lang_directive}
 
-1. If this is a doctor's handwritten prescription, lab report, or medicine pack:
-   - Carefully examine handwriting, symbols, medical shorthand, and text.
+1. If this is a doctor's handwritten prescription, lab report, discharge summary, or medicine pack:
+   - Carefully examine all text, handwriting, lab values, units, symbols, and medical shorthand.
    - 📋 DOCTOR'S DIAGNOSIS & CLINICAL OBSERVATIONS
-   - 💊 PRESCRIBED MEDICINES & HOW TO TAKE THEM (Decode 1-0-1, TDS, BBF, PC, HS, etc.)
-   - 🔬 ADVISED LAB TESTS & SCANS (if any)
+   - 💊 PRESCRIBED MEDICINES / KEY FINDINGS & HOW TO TAKE THEM (Decode 1-0-1, TDS, BBF, PC, HS, etc.)
+   - 🔬 ADVISED LAB TESTS / ABNORMAL VALUES (if any)
    - 🥗 DIET & RECOVERY ADVICE
    - ⚠️ RED FLAG WARNINGS (When to visit emergency)
    - ℹ️ PATIENT SAFETY NOTE: 'Always verify medicines with your pharmacist.'
 
-2. If this image is NOT a medical prescription (e.g. academic notes, math/formula sheet, student notes, whiteboard, screenshot, or personal photo):
-   - Clearly and politely explain what is written/shown in the image (strictly honoring the {detected_target_lang if detected_target_lang else 'English'} language requirement above).
-   - Remind the patient to upload a photo of their physical doctor's prescription or hospital report for medicine analysis.
+2. If this uploaded file is NOT a medical prescription (e.g. academic notes, invoice, screenshot, personal photo):
+   - Clearly and politely explain what is written/shown in the file (strictly honoring the {detected_target_lang if detected_target_lang else 'English'} language requirement above).
+   - Remind the patient to upload a clear photo or PDF of their doctor's prescription or hospital report for medical decoding.
 
+Do NOT include <think> reasoning tags in your reply.
 {patient_note_context}
 """
 
-    # --- 1. Primary Engine: Ultra-Fast Groq Multimodal Vision (< 2s) ---
     groq_key = os.getenv("GROQ_API_KEY")
-    if groq_key:
-        try:
-            groq_mime = "image/jpeg" if ("jpeg" in content_type or "jpg" in content_type) else ("image/png" if "png" in content_type else "image/webp")
-            data_uri = f"data:{groq_mime};base64,{b64_image}"
-            groq_res = requests.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {groq_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": "qwen/qwen3.8-27b",
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": prescription_system_prompt},
-                                {"type": "image_url", "image_url": {"url": data_uri}}
-                            ]
-                        }
-                    ],
-                    "max_tokens": 1000,
-                    "temperature": 0.2,
-                },
-                timeout=8.0,
-            )
-            if groq_res.ok:
-                choices = groq_res.json().get("choices", [])
-                if choices:
-                    analysis = choices[0].get("message", {}).get("content", "").strip()
-                    if analysis and len(analysis) > 20:
-                        return {
-                            "success": True,
-                            "analysis": analysis,
-                            "model": "qwen/qwen3.8-27b",
-                            "source": "groq_fast_vision"
-                        }
-        except Exception as groq_err:
-            logging.warning("Groq fast vision error: %s", groq_err)
+    is_image = detected_mime.startswith("image/")
+    is_pdf = detected_mime == "application/pdf"
+    is_text = detected_mime == "text/plain"
 
-    # --- 2. Secondary Engine: Gemini Vision (< 6s timeout) ---
-    if gemini_client:
-        try:
-            from google.genai import types
-            gemini_mime = "image/jpeg" if ("jpeg" in content_type or "jpg" in content_type) else ("image/png" if "png" in content_type else "image/webp")
-            for v_model in ["gemini-3.8-flash", "gemini-flash-latest"]:
+    # --- PATH A: Plain Text / CSV Medical Files -> Groq Fast -> Gemini Fallback ---
+    if is_text:
+        decoded_text = raw_bytes.decode("utf-8", errors="replace").strip()[:12000]
+        if decoded_text and groq_key:
+            try:
+                groq_res = requests.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
+                    json={
+                        "model": "qwen/qwen3.8-27b",
+                        "messages": [
+                            {"role": "system", "content": prescription_system_prompt},
+                            {"role": "user", "content": f"Uploaded Medical File Content:\n\n{decoded_text}"},
+                        ],
+                        "max_tokens": 650,
+                        "temperature": 0.2,
+                    },
+                    timeout=12.0,
+                )
+                if groq_res.ok:
+                    choices = groq_res.json().get("choices", [])
+                    if choices:
+                        analysis = _strip_ai_reasoning_tags(choices[0].get("message", {}).get("content", ""))
+                        if analysis and len(analysis) > 20:
+                            return {"success": True, "analysis": analysis, "model": "qwen/qwen3.8-27b", "source": "groq_text_file"}
+            except Exception as gt_err:
+                logging.warning("Groq text file decode error: %s", gt_err)
+
+        if gemini_client and decoded_text:
+            for v_model in ["gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash"]:
                 try:
                     res = gemini_client.models.generate_content(
                         model=v_model,
-                        contents=[
-                            types.Part.from_bytes(data=image_bytes, mime_type=gemini_mime),
-                            prescription_system_prompt
-                        ]
+                        contents=[prescription_system_prompt + "\n\nUploaded Medical File Content:\n\n" + decoded_text],
                     )
-                    if res and res.text and len(res.text.strip()) > 30:
-                        return {
-                            "success": True,
-                            "analysis": res.text.strip(),
-                            "model": v_model,
-                            "source": "gemini_multimodal_vision"
-                        }
-                except Exception as m_err:
-                    logging.warning("Gemini Vision model %s failed: %s", v_model, m_err)
-                    continue
-        except Exception as gemini_err:
-            logging.warning("Gemini vision dispatcher error: %s", gemini_err)
+                    txt = _strip_ai_reasoning_tags(res.text if res and res.text else "")
+                    if txt and len(txt) > 20:
+                        return {"success": True, "analysis": txt, "model": v_model, "source": "gemini_text_file"}
+                except Exception as gm_err:
+                    logging.warning("Gemini text file model %s failed: %s", v_model, gm_err)
+
+    # --- PATH B: PDF Medical Reports -> Gemini Native PDF (~1.8s) -> Python Text + Groq Fallback ---
+    if is_pdf:
+        if gemini_client:
+            try:
+                from google.genai import types
+                for v_model in ["gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash"]:
+                    try:
+                        res = gemini_client.models.generate_content(
+                            model=v_model,
+                            contents=[
+                                types.Part.from_bytes(data=raw_bytes, mime_type="application/pdf"),
+                                prescription_system_prompt,
+                            ],
+                        )
+                        txt = _strip_ai_reasoning_tags(res.text if res and res.text else "")
+                        if txt and len(txt) > 20:
+                            return {
+                                "success": True,
+                                "analysis": txt,
+                                "model": v_model,
+                                "source": "gemini_pdf_multimodal",
+                            }
+                    except Exception as pdf_m_err:
+                        logging.warning("Gemini PDF model %s failed: %s", v_model, pdf_m_err)
+            except Exception as pdf_err:
+                logging.warning("Gemini PDF dispatcher error: %s", pdf_err)
+
+        pdf_extracted = _extract_pdf_text_fallback(raw_bytes)
+        if pdf_extracted and groq_key:
+            try:
+                groq_res = requests.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
+                    json={
+                        "model": "qwen/qwen3.8-27b",
+                        "messages": [
+                            {"role": "system", "content": prescription_system_prompt},
+                            {"role": "user", "content": f"Extracted Medical PDF Text:\n\n{pdf_extracted}"},
+                        ],
+                        "max_tokens": 1100,
+                        "temperature": 0.2,
+                    },
+                    timeout=12.0,
+                )
+                if groq_res.ok:
+                    choices = groq_res.json().get("choices", [])
+                    if choices:
+                        analysis = _strip_ai_reasoning_tags(choices[0].get("message", {}).get("content", ""))
+                        if analysis and len(analysis) > 20:
+                            return {"success": True, "analysis": analysis, "model": "qwen/qwen3.8-27b", "source": "groq_pdf_text_fallback"}
+            except Exception as g_pdf_err:
+                logging.warning("Groq PDF fallback error: %s", g_pdf_err)
+
+    # --- PATH C: Photo / Image Prescriptions -> Groq Vision (<1.5s) -> Gemini Vision Fallback ---
+    if is_image:
+        if groq_key and detected_mime in ("image/jpeg", "image/png", "image/webp", "image/gif") and len(raw_bytes) <= 3_500_000:
+            try:
+                b64_image = base64.b64encode(raw_bytes).decode("utf-8")
+                data_uri = f"data:{detected_mime};base64,{b64_image}"
+                groq_res = requests.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {groq_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": "qwen/qwen3.8-27b",
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": [
+                                    {"type": "text", "text": prescription_system_prompt},
+                                    {"type": "image_url", "image_url": {"url": data_uri}}
+                                ]
+                            }
+                        ],
+                        "max_tokens": 650,
+                        "temperature": 0.2,
+                    },
+                    timeout=12.0,
+                )
+                if groq_res.ok:
+                    choices = groq_res.json().get("choices", [])
+                    if choices:
+                        analysis = _strip_ai_reasoning_tags(choices[0].get("message", {}).get("content", ""))
+                        if analysis and len(analysis) > 20:
+                            return {
+                                "success": True,
+                                "analysis": analysis,
+                                "model": "qwen/qwen3.8-27b",
+                                "source": "groq_fast_vision"
+                            }
+                else:
+                    logging.warning("Groq vision HTTP %s: %s", groq_res.status_code, groq_res.text[:200])
+            except Exception as groq_err:
+                logging.warning("Groq fast vision error: %s", groq_err)
+
+        if gemini_client:
+            try:
+                from google.genai import types
+                for v_model in ["gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash", "gemini-flash-lite-latest"]:
+                    try:
+                        res = gemini_client.models.generate_content(
+                            model=v_model,
+                            contents=[
+                                types.Part.from_bytes(data=raw_bytes, mime_type=detected_mime),
+                                prescription_system_prompt
+                            ]
+                        )
+                        txt = _strip_ai_reasoning_tags(res.text if res and res.text else "")
+                        if txt and len(txt) > 20:
+                            return {
+                                "success": True,
+                                "analysis": txt,
+                                "model": v_model,
+                                "source": "gemini_multimodal_vision"
+                            }
+                    except Exception as m_err:
+                        logging.warning("Gemini Vision model %s failed: %s", v_model, m_err)
+                        continue
+            except Exception as gemini_err:
+                logging.warning("Gemini vision dispatcher error: %s", gemini_err)
 
         # --- 3. Intelligent Clinical Guide Fallback ---
     clinical_guide = (
@@ -5577,6 +5800,8 @@ def allocate_token_number(
 
     clean_dept = (department or "").strip()
     clean_doc = (doctor or "").strip()
+    clean_doc_norm = (re.sub(r'^(dr\.|dr|mr\.|mr)\s*', '', clean_doc, flags=re.I).strip() or clean_doc)
+    for_update_sql = "FOR UPDATE" if (db.bind and db.bind.dialect.name == "postgresql") else ""
 
     # Canonical doctor lookup to prevent case/prefix mismatches (scoped by branch_id if provided)
     if not doctor_id and (clean_doc or clean_dept):
@@ -5605,42 +5830,134 @@ def allocate_token_number(
             if branch_id is None:
                 branch_id = getattr(doc_record, "branch_id", None)
 
-    # Check maximum existing token allocated in tokens table for this doctor and date (isolated by doctor_id/branch_id)
+    eff_branch_id = int(branch_id) if branch_id is not None else None
+    seq_doc_label = (re.sub(r'^(dr\.|dr|mr\.|mr)\s*', '', clean_doc, flags=re.I).strip() or clean_doc) if not doctor_id else clean_doc
+    doc_candidates = list({clean_doc.strip().lower(), clean_doc_norm.strip().lower(), seq_doc_label.strip().lower()})
+
+    # Check maximum existing token allocated in tokens table for this doctor, branch, and date
     tok_q = db.query(func.max(Token.token_number)).filter(
         Token.hospital_id == hospital_id,
         Token.appointment_date == appointment_date,
     )
     if doctor_id:
         tok_q = tok_q.filter(Token.doctor_id == doctor_id)
+        if eff_branch_id is not None:
+            tok_q = tok_q.filter(or_(Token.branch_id == eff_branch_id, Token.branch_id.is_(None)))
     else:
-        if branch_id is not None:
-            tok_q = tok_q.filter(Token.branch_id == int(branch_id))
-        tok_q = tok_q.filter(func.lower(Token.doctor) == clean_doc.lower())
+        if eff_branch_id is not None:
+            tok_q = tok_q.filter(Token.branch_id == eff_branch_id)
+        else:
+            tok_q = tok_q.filter(Token.branch_id.is_(None))
+        tok_q = tok_q.filter(func.lower(func.trim(Token.doctor)).in_(doc_candidates))
     max_in_tokens = tok_q.scalar() or 0
 
-    # Lock existing sequence row using SELECT ... FOR UPDATE (strict doctor_id match prevents cross-branch mixing)
-    seq_last = 0
-    seq_row = None
+    # Atomically reserve/advance token_sequences row per (hospital_id, branch_id, doctor_id/normalized_doctor, appointment_date)
     if doctor_id:
-        seq_row = db.execute(text("""
+        seq_row = db.execute(text(f"""
             SELECT last_token_number FROM token_sequences
             WHERE hospital_id = :h_id AND appointment_date = :dt
               AND doctor_id = :d_id
-            ORDER BY last_token_number DESC
+              AND (:b_id IS NULL OR branch_id IS NULL OR branch_id = :b_id)
+            ORDER BY (CASE WHEN branch_id = :b_id THEN 0 ELSE 1 END), last_token_number DESC
             LIMIT 1
-            FOR UPDATE
-        """), {"h_id": hospital_id, "d_id": doctor_id, "dt": appointment_date}).first()
+            {for_update_sql}
+        """), {"h_id": hospital_id, "d_id": doctor_id, "dt": appointment_date, "b_id": eff_branch_id}).first()
+        if not seq_row:
+            try:
+                sp_ins = db.begin_nested()
+                db.execute(text("""
+                    INSERT INTO token_sequences (hospital_id, branch_id, doctor_id, department, doctor, appointment_date, last_token_number)
+                    VALUES (:h_id, :b_id, :d_id, :dept, :d_name, :dt, 0)
+                    ON CONFLICT DO NOTHING
+                """), {
+                    "h_id": hospital_id,
+                    "b_id": eff_branch_id,
+                    "d_id": doctor_id,
+                    "dept": clean_dept,
+                    "d_name": clean_doc,
+                    "dt": appointment_date,
+                })
+                sp_ins.commit()
+            except Exception:
+                sp_ins.rollback()
+        ret_row = db.execute(text("""
+            UPDATE token_sequences
+            SET last_token_number = (CASE WHEN last_token_number > :max_tok THEN last_token_number ELSE :max_tok END) + 1,
+                branch_id = COALESCE(branch_id, :b_id),
+                doctor = :d_name,
+                department = :dept
+            WHERE hospital_id = :h_id AND appointment_date = :dt
+              AND doctor_id = :d_id
+              AND (:b_id IS NULL OR branch_id IS NULL OR branch_id = :b_id)
+            RETURNING last_token_number
+        """), {
+            "max_tok": int(max_in_tokens),
+            "b_id": eff_branch_id,
+            "d_id": doctor_id,
+            "d_name": clean_doc,
+            "dept": clean_dept,
+            "h_id": hospital_id,
+            "dt": appointment_date,
+        }).first()
+        if ret_row and ret_row[0] is not None:
+            return int(ret_row[0])
     else:
-        seq_row = db.execute(text("""
+        seq_row = db.execute(text(f"""
             SELECT last_token_number FROM token_sequences
             WHERE hospital_id = :h_id AND appointment_date = :dt
               AND doctor_id IS NULL
-              AND LOWER(doctor) = LOWER(:d_name)
+              AND ((:b_id IS NOT NULL AND branch_id = :b_id) OR (:b_id IS NULL AND branch_id IS NULL))
+              AND (LOWER(TRIM(doctor)) = :d_norm OR LOWER(TRIM(doctor)) = :d_raw)
             ORDER BY last_token_number DESC
             LIMIT 1
-            FOR UPDATE
-        """), {"h_id": hospital_id, "d_name": clean_doc, "dt": appointment_date}).first()
+            {for_update_sql}
+        """), {
+            "h_id": hospital_id,
+            "dt": appointment_date,
+            "b_id": eff_branch_id,
+            "d_norm": seq_doc_label.lower(),
+            "d_raw": clean_doc.lower(),
+        }).first()
+        if not seq_row:
+            try:
+                sp_ins = db.begin_nested()
+                db.execute(text("""
+                    INSERT INTO token_sequences (hospital_id, branch_id, doctor_id, department, doctor, appointment_date, last_token_number)
+                    VALUES (:h_id, :b_id, NULL, :dept, :d_name, :dt, 0)
+                    ON CONFLICT DO NOTHING
+                """), {
+                    "h_id": hospital_id,
+                    "b_id": eff_branch_id,
+                    "dept": clean_dept,
+                    "d_name": seq_doc_label,
+                    "dt": appointment_date,
+                })
+                sp_ins.commit()
+            except Exception:
+                sp_ins.rollback()
+        ret_row = db.execute(text("""
+            UPDATE token_sequences
+            SET last_token_number = (CASE WHEN last_token_number > :max_tok THEN last_token_number ELSE :max_tok END) + 1,
+                department = :dept
+            WHERE hospital_id = :h_id AND appointment_date = :dt
+              AND doctor_id IS NULL
+              AND ((:b_id IS NOT NULL AND branch_id = :b_id) OR (:b_id IS NULL AND branch_id IS NULL))
+              AND (LOWER(TRIM(doctor)) = :d_norm OR LOWER(TRIM(doctor)) = :d_raw)
+            RETURNING last_token_number
+        """), {
+            "max_tok": int(max_in_tokens),
+            "dept": clean_dept,
+            "h_id": hospital_id,
+            "dt": appointment_date,
+            "b_id": eff_branch_id,
+            "d_norm": seq_doc_label.lower(),
+            "d_raw": clean_doc.lower(),
+        }).first()
+        if ret_row and ret_row[0] is not None:
+            return int(ret_row[0])
 
+    # Defensive fallback if RETURNING row did not match
+    seq_last = 0
     if seq_row and seq_row[0] is not None:
         seq_last = seq_row[0]
 
@@ -5651,64 +5968,100 @@ def allocate_token_number(
             db.execute(text("""
                 UPDATE token_sequences
                 SET last_token_number = :next_num,
+                    branch_id = COALESCE(branch_id, :b_id),
                     doctor = :d_name,
                     department = :dept
                 WHERE hospital_id = :h_id AND appointment_date = :dt
                   AND doctor_id = :d_id
-            """), {"next_num": next_token, "d_id": doctor_id, "d_name": clean_doc, "dept": clean_dept, "h_id": hospital_id, "dt": appointment_date})
+                  AND (:b_id IS NULL OR branch_id IS NULL OR branch_id = :b_id)
+            """), {"next_num": next_token, "b_id": eff_branch_id, "d_id": doctor_id, "d_name": clean_doc, "dept": clean_dept, "h_id": hospital_id, "dt": appointment_date})
         else:
             db.execute(text("""
                 UPDATE token_sequences
                 SET last_token_number = :next_num,
-                    doctor = :d_name,
                     department = :dept
                 WHERE hospital_id = :h_id AND appointment_date = :dt
                   AND doctor_id IS NULL
-                  AND LOWER(doctor) = LOWER(:d_name)
-            """), {"next_num": next_token, "d_name": clean_doc, "dept": clean_dept, "h_id": hospital_id, "dt": appointment_date})
+                  AND ((:b_id IS NOT NULL AND branch_id = :b_id) OR (:b_id IS NULL AND branch_id IS NULL))
+                  AND (LOWER(TRIM(doctor)) = :d_norm OR LOWER(TRIM(doctor)) = :d_raw)
+            """), {
+                "next_num": next_token,
+                "dept": clean_dept,
+                "h_id": hospital_id,
+                "dt": appointment_date,
+                "b_id": eff_branch_id,
+                "d_norm": seq_doc_label.lower(),
+                "d_raw": clean_doc.lower(),
+            })
     else:
         try:
             savepoint = db.begin_nested()
             db.execute(text("""
-                INSERT INTO token_sequences (hospital_id, doctor_id, department, doctor, appointment_date, last_token_number)
-                VALUES (:h_id, :d_id, :dept, :d_name, :dt, :next_num)
-            """), {"h_id": hospital_id, "d_id": doctor_id, "dept": clean_dept, "d_name": clean_doc, "dt": appointment_date, "next_num": next_token})
+                INSERT INTO token_sequences (hospital_id, branch_id, doctor_id, department, doctor, appointment_date, last_token_number)
+                VALUES (:h_id, :b_id, :d_id, :dept, :d_name, :dt, :next_num)
+            """), {
+                "h_id": hospital_id,
+                "b_id": eff_branch_id,
+                "d_id": doctor_id,
+                "dept": clean_dept,
+                "d_name": seq_doc_label,
+                "dt": appointment_date,
+                "next_num": next_token,
+            })
             savepoint.commit()
         except Exception:
             savepoint.rollback()
-            # If concurrent insert occurred, lock and update
+            # If concurrent insert occurred, lock and update atomically within same branch scope
             if doctor_id:
-                seq_row2 = db.execute(text("""
+                seq_row2 = db.execute(text(f"""
                     SELECT last_token_number FROM token_sequences
                     WHERE hospital_id = :h_id AND appointment_date = :dt
                       AND doctor_id = :d_id
-                    FOR UPDATE
-                """), {"h_id": hospital_id, "d_id": doctor_id, "dt": appointment_date}).first()
+                      AND (:b_id IS NULL OR branch_id IS NULL OR branch_id = :b_id)
+                    {for_update_sql}
+                """), {"h_id": hospital_id, "d_id": doctor_id, "dt": appointment_date, "b_id": eff_branch_id}).first()
             else:
-                seq_row2 = db.execute(text("""
+                seq_row2 = db.execute(text(f"""
                     SELECT last_token_number FROM token_sequences
                     WHERE hospital_id = :h_id AND appointment_date = :dt
                       AND doctor_id IS NULL
-                      AND LOWER(doctor) = LOWER(:d_name)
-                    FOR UPDATE
-                """), {"h_id": hospital_id, "d_name": clean_doc, "dt": appointment_date}).first()
+                      AND ((:b_id IS NOT NULL AND branch_id = :b_id) OR (:b_id IS NULL AND branch_id IS NULL))
+                      AND (LOWER(TRIM(doctor)) = :d_norm OR LOWER(TRIM(doctor)) = :d_raw)
+                    {for_update_sql}
+                """), {
+                    "h_id": hospital_id,
+                    "dt": appointment_date,
+                    "b_id": eff_branch_id,
+                    "d_norm": seq_doc_label.lower(),
+                    "d_raw": clean_doc.lower(),
+                }).first()
             seq_last2 = seq_row2[0] if seq_row2 and seq_row2[0] is not None else 0
             next_token = max(int(seq_last2), int(max_in_tokens)) + 1
             if doctor_id:
                 db.execute(text("""
                     UPDATE token_sequences
-                    SET last_token_number = :next_num
+                    SET last_token_number = :next_num,
+                        branch_id = COALESCE(branch_id, :b_id)
                     WHERE hospital_id = :h_id AND appointment_date = :dt
                       AND doctor_id = :d_id
-                """), {"next_num": next_token, "h_id": hospital_id, "d_id": doctor_id, "dt": appointment_date})
+                      AND (:b_id IS NULL OR branch_id IS NULL OR branch_id = :b_id)
+                """), {"next_num": next_token, "h_id": hospital_id, "d_id": doctor_id, "dt": appointment_date, "b_id": eff_branch_id})
             else:
                 db.execute(text("""
                     UPDATE token_sequences
                     SET last_token_number = :next_num
                     WHERE hospital_id = :h_id AND appointment_date = :dt
                       AND doctor_id IS NULL
-                      AND LOWER(doctor) = LOWER(:d_name)
-                """), {"next_num": next_token, "h_id": hospital_id, "d_name": clean_doc, "dt": appointment_date})
+                      AND ((:b_id IS NOT NULL AND branch_id = :b_id) OR (:b_id IS NULL AND branch_id IS NULL))
+                      AND (LOWER(TRIM(doctor)) = :d_norm OR LOWER(TRIM(doctor)) = :d_raw)
+                """), {
+                    "next_num": next_token,
+                    "h_id": hospital_id,
+                    "dt": appointment_date,
+                    "b_id": eff_branch_id,
+                    "d_norm": seq_doc_label.lower(),
+                    "d_raw": clean_doc.lower(),
+                })
 
     return int(next_token)
 
@@ -5770,7 +6123,10 @@ def get_next_available_token(
                 COALESCE((
                     SELECT MAX(last_token_number) FROM token_sequences 
                     WHERE hospital_id = :h_id AND appointment_date = :dt 
-                      AND ((:d_id IS NOT NULL AND doctor_id = :d_id) OR (:d_id IS NULL AND LOWER(doctor) = LOWER(:d_name)))
+                      AND (
+                          (:d_id IS NOT NULL AND doctor_id = :d_id AND (:b_id IS NULL OR branch_id IS NULL OR branch_id = :b_id))
+                          OR (:d_id IS NULL AND doctor_id IS NULL AND (:b_id IS NULL OR branch_id = :b_id) AND LOWER(TRIM(doctor)) = LOWER(TRIM(:d_name)))
+                      )
                 ), 0) AS seq_last,
                 (
                     SELECT token_number FROM tokens 
@@ -5936,11 +6292,13 @@ def reset_doctor_queue(
     hospital_id: int,
     doctor: str,
     appointment_date: Optional[date] = None,
+    branch_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
     """Resets the token counter for a specific doctor on a given date (authorized hospital or admin only)."""
     user_role = current_user.get("role")
+    scoped_branch_id = branch_id
     if user_role == "hospital":
         acc_role = current_user.get("account_role") or _resolve_hospital_account_role(
             current_user.get("staff_id"), current_user.get("staff_role")
@@ -5951,6 +6309,7 @@ def reset_doctor_queue(
                 detail="Hospital Owner permission required to access financial collection history.",
             )
         check_hospital_perm(current_user, "finance")
+        scoped_branch_id = resolve_hospital_branch_scope(db, current_user, branch_id)
     auth_user_id = current_user.get("user_id")
 
     if user_role == "hospital":
@@ -5967,32 +6326,35 @@ def reset_doctor_queue(
 
     clean_doc = doctor.strip()
     clean_doc_search = re.sub(r'^(dr\.|dr|mr\.|mr)\s*', '', clean_doc, flags=re.I).strip()
-    doc_exists = (
-        db.query(Doctor)
-        .filter(
-            Doctor.hospital_id == hospital_id,
-            or_(
-                func.lower(Doctor.name) == clean_doc.lower(),
-                func.lower(Doctor.name) == clean_doc_search.lower(),
-                Doctor.name.ilike(f"%{clean_doc_search}%"),
-            )
-        )
-        .first()
+    doc_q = db.query(Doctor).filter(
+        Doctor.hospital_id == hospital_id,
+        or_(
+            func.lower(Doctor.name) == clean_doc.lower(),
+            func.lower(Doctor.name) == clean_doc_search.lower(),
+            Doctor.name.ilike(f"%{clean_doc_search}%"),
+        ),
     )
+    if scoped_branch_id is not None:
+        doc_q = doc_q.filter(Doctor.branch_id == int(scoped_branch_id))
+    doc_exists = doc_q.first()
     if not doc_exists:
         raise HTTPException(
             status_code=404,
             detail=f"Doctor '{clean_doc}' not found at hospital ID {hospital_id}.",
         )
+    target_bid = scoped_branch_id if scoped_branch_id is not None else getattr(doc_exists, "branch_id", None)
 
     target_date = appointment_date or get_ist_today()
 
-    active_tokens = db.query(func.count(Token.id)).filter(
+    act_q = db.query(func.count(Token.id)).filter(
         Token.hospital_id == hospital_id,
         or_(Token.doctor_id == doc_exists.id, func.lower(Token.doctor) == clean_doc.lower()),
         Token.appointment_date == target_date,
         Token.status.in_(["waiting", "serving"])
-    ).scalar() or 0
+    )
+    if target_bid is not None:
+        act_q = act_q.filter(Token.branch_id == int(target_bid))
+    active_tokens = act_q.scalar() or 0
 
     if active_tokens > 0:
         raise HTTPException(
@@ -6004,10 +6366,11 @@ def reset_doctor_queue(
         text("""
             DELETE FROM token_sequences 
             WHERE hospital_id = :h_id 
-              AND (doctor = :doc OR LOWER(doctor) = LOWER(:doc))
+              AND (:b_id IS NULL OR branch_id IS NULL OR branch_id = :b_id)
+              AND (doctor_id = :d_id OR LOWER(TRIM(doctor)) = LOWER(:doc) OR LOWER(TRIM(doctor)) = LOWER(:doc_norm))
               AND appointment_date = :dt
         """),
-        {"h_id": hospital_id, "doc": clean_doc, "dt": target_date}
+        {"h_id": hospital_id, "b_id": target_bid, "d_id": doc_exists.id, "doc": clean_doc, "doc_norm": clean_doc_search, "dt": target_date}
     )
     db.commit()
     return {
@@ -10641,6 +11004,7 @@ async def cashfree_payment_webhook(
                 "order_id": order_id,
                 "payment_id": str(cf_payment_id),
                 "token_id": new_token.id,
+                "branch_id": getattr(new_token, "branch_id", None),
                 "amount": float(new_token.total_amount or 0),
             },
             hospital_id=hospital.id,
@@ -10748,6 +11112,7 @@ def cancel_patient_token(
                 event_type="REFUND_UPDATED",
                 payment_data={
                     "token_id": token.id,
+                    "branch_id": getattr(token, "branch_id", None),
                     "refund_status": token.refund_status,
                     "refund_amount": float(token.refund_amount or 0),
                     "cashfree_refund_id": token.cashfree_refund_id,
@@ -11367,6 +11732,7 @@ def create_token(
                     "order_id": oid_val,
                     "payment_id": pid_val,
                     "token_id": tok_id_val,
+                    "branch_id": tok_data.get("branch_id") if isinstance(tok_data, dict) else None,
                     "amount": float(amt_val or 0),
                 },
                 hospital_id=hosp_id_val,
@@ -11852,6 +12218,7 @@ async def upload_token_documents(
     elif role == "hospital":
         if token.hospital_id != auth_user_id:
             raise HTTPException(status_code=403, detail="You do not have permission to upload documents for another hospital's token.")
+        resolve_hospital_branch_scope(db, current_user, getattr(token, "branch_id", None))
     elif role != "admin":
         raise HTTPException(status_code=403, detail="Unauthorized.")
 
@@ -11901,10 +12268,22 @@ async def upload_token_documents(
 
         resolved_patient_id = token.patient_id or (auth_user_id if role == "patient" else None)
 
+        resolved_org_id = getattr(token, "organization_id", None)
+        resolved_branch_id = getattr(token, "branch_id", None)
+        if resolved_org_id is None and token.hospital_id:
+            h_row = db.query(Hospital).filter(Hospital.id == token.hospital_id).first()
+            if h_row:
+                org_row, pbr_row = ensure_hospital_org_and_primary_branch(db, h_row)
+                resolved_org_id = org_row.id
+                if resolved_branch_id is None:
+                    resolved_branch_id = pbr_row.id
+
         doc = MedicalDocument(
             token_id=token.id,
             patient_id=resolved_patient_id,
             hospital_id=token.hospital_id,
+            organization_id=resolved_org_id,
+            branch_id=resolved_branch_id,
             original_filename=orig_name,
             stored_filename=unique_name,
             file_type=detected_ct,
@@ -11920,6 +12299,9 @@ async def upload_token_documents(
         uploaded_records.append({
             "id": doc.id,
             "token_id": doc.token_id,
+            "hospital_id": doc.hospital_id,
+            "organization_id": doc.organization_id,
+            "branch_id": doc.branch_id,
             "original_filename": doc.original_filename,
             "file_type": doc.file_type,
             "file_size": doc.file_size,
@@ -11929,12 +12311,16 @@ async def upload_token_documents(
 
     db.commit()
 
-    # Real-Time WebSocket broadcast (instant sync across website and mobile apps)
+    # Real-Time WebSocket broadcast (instant sync across website and mobile apps, branch-isolated)
     try:
+        ev_org_id = getattr(token, "organization_id", None) or (uploaded_records[0].get("organization_id") if uploaded_records else None)
+        ev_branch_id = getattr(token, "branch_id", None) or (uploaded_records[0].get("branch_id") if uploaded_records else None)
         broadcast_now(ws_manager.broadcast_document_event(
             event_type="document_uploaded",
             token_id=token.id,
             hospital_id=token.hospital_id,
+            organization_id=ev_org_id,
+            branch_id=ev_branch_id,
             patient_phone=token.patient_phone,
             documents=uploaded_records,
         ))
@@ -11997,6 +12383,7 @@ def get_token_documents(
     elif role == "hospital":
         if token_record.hospital_id != auth_user_id:
             raise HTTPException(status_code=403, detail="You do not have permission to view documents for another hospital's token.")
+        resolve_hospital_branch_scope(db, current_user, getattr(token_record, "branch_id", None))
     elif role != "admin":
         raise HTTPException(status_code=403, detail="Unauthorized.")
 
@@ -12017,6 +12404,8 @@ def get_token_documents(
                 "token_id": d.token_id,
                 "patient_id": d.patient_id,
                 "hospital_id": d.hospital_id,
+                "organization_id": getattr(d, "organization_id", None) or getattr(token_record, "organization_id", None),
+                "branch_id": getattr(d, "branch_id", None) or getattr(token_record, "branch_id", None),
                 "original_filename": d.original_filename,
                 "file_type": d.file_type,
                 "file_size": d.file_size,
@@ -12079,6 +12468,11 @@ def get_medical_document_file(
     elif role == "hospital":
         if doc.hospital_id != auth_user_id:
             raise HTTPException(status_code=403, detail="You do not have permission to access another hospital's patient document.")
+        doc_bid = getattr(doc, "branch_id", None)
+        if doc_bid is None and doc.token_id:
+            t_ref = db.query(Token.branch_id).filter(Token.id == doc.token_id).first()
+            doc_bid = t_ref[0] if t_ref else None
+        resolve_hospital_branch_scope(db, current_user, doc_bid)
     elif role != "admin":
         raise HTTPException(status_code=403, detail="Unauthorized access.")
 
@@ -12162,6 +12556,11 @@ def delete_medical_document(
     elif role == "hospital":
         if doc.hospital_id != auth_user_id:
             raise HTTPException(status_code=403, detail="You do not have permission to delete another hospital's document.")
+        doc_bid = getattr(doc, "branch_id", None)
+        if doc_bid is None and doc.token_id:
+            t_ref = db.query(Token.branch_id).filter(Token.id == doc.token_id).first()
+            doc_bid = t_ref[0] if t_ref else None
+        resolve_hospital_branch_scope(db, current_user, doc_bid)
     elif role != "admin":
         raise HTTPException(status_code=403, detail="Unauthorized.")
 
@@ -12185,15 +12584,22 @@ def delete_medical_document(
     t_id = doc.token_id
     h_id = doc.hospital_id
     d_id = doc.id
+    tok_ctx = db.query(Token).filter(Token.id == t_id).first() if t_id else None
+    ev_org_id = getattr(doc, "organization_id", None) or (getattr(tok_ctx, "organization_id", None) if tok_ctx else None)
+    ev_branch_id = getattr(doc, "branch_id", None) or (getattr(tok_ctx, "branch_id", None) if tok_ctx else None)
+    ev_patient_phone = getattr(tok_ctx, "patient_phone", None) if tok_ctx else None
     db.delete(doc)
     db.commit()
 
-    # Real-Time WebSocket broadcast (instant sync across website and mobile apps)
+    # Real-Time WebSocket broadcast (instant sync across website and mobile apps, branch-isolated)
     try:
         broadcast_now(ws_manager.broadcast_document_event(
             event_type="document_deleted",
             token_id=t_id,
             hospital_id=h_id,
+            organization_id=ev_org_id,
+            branch_id=ev_branch_id,
+            patient_phone=ev_patient_phone,
             document_id=d_id,
         ))
     except Exception as ws_err:
@@ -12261,7 +12667,11 @@ def get_batch_token_documents(
                             db.commit()
 
     elif role == "hospital":
-        matched_tokens = db.query(Token).filter(Token.id.in_(ids), Token.hospital_id == auth_user_id).all()
+        scoped_bid = resolve_hospital_branch_scope(db, current_user, None)
+        tok_q = db.query(Token).filter(Token.id.in_(ids), Token.hospital_id == auth_user_id)
+        if scoped_bid is not None:
+            tok_q = tok_q.filter(Token.branch_id == int(scoped_bid))
+        matched_tokens = tok_q.all()
         authorized_token_ids = {t.id for t in matched_tokens}
 
     elif role == "admin":
@@ -12824,43 +13234,76 @@ def update_token_number(
 
     token.token_number = data.token_number
 
-# Keep the shared online/offline token sequence updated.
-    db.execute(
-        text("""
-            INSERT INTO token_sequences (
-                hospital_id,
-                department,
-                doctor,
-                appointment_date,
-                last_token_number
+    # Keep the shared online/offline token sequence updated (strictly branch-isolated).
+    tok_bid = getattr(token, "branch_id", None)
+    tok_did = getattr(token, "doctor_id", None)
+    for_update_sql = "FOR UPDATE" if (db.bind and db.bind.dialect.name == "postgresql") else ""
+    if tok_did:
+        upd = db.execute(
+            text(f"""
+                SELECT last_token_number FROM token_sequences
+                WHERE hospital_id = :h_id AND appointment_date = :dt
+                  AND doctor_id = :d_id
+                  AND (:b_id IS NULL OR branch_id IS NULL OR branch_id = :b_id)
+                LIMIT 1 {for_update_sql}
+            """),
+            {"h_id": hospital_id, "b_id": tok_bid, "d_id": tok_did, "dt": token.appointment_date},
+        ).first()
+        if upd:
+            next_num = max(int(upd[0] or 0), int(data.token_number))
+            db.execute(
+                text("""
+                    UPDATE token_sequences
+                    SET last_token_number = :tok_num,
+                        branch_id = COALESCE(branch_id, :b_id)
+                    WHERE hospital_id = :h_id AND appointment_date = :dt
+                      AND doctor_id = :d_id
+                      AND (:b_id IS NULL OR branch_id IS NULL OR branch_id = :b_id)
+                """),
+                {"h_id": hospital_id, "b_id": tok_bid, "d_id": tok_did, "dt": token.appointment_date, "tok_num": next_num},
             )
-            VALUES (
-                :hospital_id,
-                :department,
-                :doctor,
-                :appointment_date,
-                :token_number
+        else:
+            db.execute(
+                text("""
+                    INSERT INTO token_sequences (hospital_id, branch_id, doctor_id, department, doctor, appointment_date, last_token_number)
+                    VALUES (:h_id, :b_id, :d_id, :dept, :doc, :dt, :tok_num)
+                """),
+                {"h_id": hospital_id, "b_id": tok_bid, "d_id": tok_did, "dept": token.department, "doc": token.doctor, "dt": token.appointment_date, "tok_num": data.token_number},
             )
-            ON CONFLICT (
-                hospital_id,
-                department,
-                doctor,
-                appointment_date
+    else:
+        doc_norm = re.sub(r'^(dr\.|dr|mr\.|mr)\s*', '', (token.doctor or "").strip(), flags=re.I).strip() or (token.doctor or "").strip()
+        upd = db.execute(
+            text(f"""
+                SELECT last_token_number FROM token_sequences
+                WHERE hospital_id = :h_id AND appointment_date = :dt
+                  AND doctor_id IS NULL
+                  AND ((:b_id IS NOT NULL AND branch_id = :b_id) OR (:b_id IS NULL AND branch_id IS NULL))
+                  AND (LOWER(TRIM(doctor)) = :d_norm OR LOWER(TRIM(doctor)) = :d_raw)
+                LIMIT 1 {for_update_sql}
+            """),
+            {"h_id": hospital_id, "b_id": tok_bid, "dt": token.appointment_date, "d_norm": doc_norm.lower(), "d_raw": (token.doctor or "").strip().lower()},
+        ).first()
+        if upd:
+            next_num = max(int(upd[0] or 0), int(data.token_number))
+            db.execute(
+                text("""
+                    UPDATE token_sequences
+                    SET last_token_number = :tok_num
+                    WHERE hospital_id = :h_id AND appointment_date = :dt
+                      AND doctor_id IS NULL
+                      AND ((:b_id IS NOT NULL AND branch_id = :b_id) OR (:b_id IS NULL AND branch_id IS NULL))
+                      AND (LOWER(TRIM(doctor)) = :d_norm OR LOWER(TRIM(doctor)) = :d_raw)
+                """),
+                {"h_id": hospital_id, "b_id": tok_bid, "dt": token.appointment_date, "d_norm": doc_norm.lower(), "d_raw": (token.doctor or "").strip().lower(), "tok_num": next_num},
             )
-            DO UPDATE SET
-                last_token_number = GREATEST(
-                    token_sequences.last_token_number,
-                    EXCLUDED.last_token_number
-                )
-        """),
-        {
-            "hospital_id": hospital_id,
-            "department": token.department,
-            "doctor": token.doctor,
-            "appointment_date": token.appointment_date,
-            "token_number": data.token_number,
-        },
-    )
+        else:
+            db.execute(
+                text("""
+                    INSERT INTO token_sequences (hospital_id, branch_id, doctor_id, department, doctor, appointment_date, last_token_number)
+                    VALUES (:h_id, :b_id, NULL, :dept, :doc, :dt, :tok_num)
+                """),
+                {"h_id": hospital_id, "b_id": tok_bid, "dept": token.department, "doc": doc_norm, "dt": token.appointment_date, "tok_num": data.token_number},
+            )
 
     db.commit()
     db.refresh(token)
@@ -18353,6 +18796,7 @@ class ConnectionManager:
     def __init__(self):
         self.active_connections: Dict[WebSocket, dict] = {}
         self.hospital_connections: Dict[int, Set[WebSocket]] = {}
+        self.visitor_connections: Dict[int, Set[WebSocket]] = {}
         self.patient_connections: Dict[str, Set[WebSocket]] = {}
         self.admin_connections: Set[WebSocket] = set()
 
@@ -18372,6 +18816,14 @@ class ConnectionManager:
                 if h_int not in self.hospital_connections:
                     self.hospital_connections[h_int] = set()
                 self.hospital_connections[h_int].add(websocket)
+            except Exception:
+                pass
+        elif role == "visitor" and hosp_id:
+            try:
+                h_int = int(hosp_id)
+                if h_int not in self.visitor_connections:
+                    self.visitor_connections[h_int] = set()
+                self.visitor_connections[h_int].add(websocket)
             except Exception:
                 pass
 
@@ -18404,6 +18856,10 @@ class ConnectionManager:
                     self.hospital_connections[h_int].discard(websocket)
                     if not self.hospital_connections[h_int]:
                         del self.hospital_connections[h_int]
+                if h_int in self.visitor_connections:
+                    self.visitor_connections[h_int].discard(websocket)
+                    if not self.visitor_connections[h_int]:
+                        del self.visitor_connections[h_int]
             except Exception:
                 pass
 
@@ -18442,12 +18898,53 @@ class ConnectionManager:
             logging.warning("Failed to persist distributed WS event: %s", e)
             return None
 
-    async def broadcast_to_hospital(self, hospital_id: int, message: dict):
+    @staticmethod
+    def _extract_event_branch_id(message: Optional[dict]) -> Optional[int]:
+        if not isinstance(message, dict):
+            return None
+        bid = message.get("branch_id")
+        if bid is not None:
+            try:
+                return int(bid)
+            except Exception:
+                pass
+        for nested_key in ("token", "inquiry", "reply", "doctor", "payment", "message", "data"):
+            sub = message.get(nested_key)
+            if isinstance(sub, dict) and sub.get("branch_id") is not None:
+                try:
+                    return int(sub.get("branch_id"))
+                except Exception:
+                    pass
+        return None
+
+    async def broadcast_to_hospital(self, hospital_id: int, message: dict, branch_id: Optional[int] = None):
+        ev_type = message.get("type") if isinstance(message, dict) else None
+        ev_bid = branch_id if branch_id is not None else self._extract_event_branch_id(message)
+        if ev_type == "document_update" and ev_bid is None:
+            logging.warning("Rejected unscoped document_update broadcast for hospital_id=%s", hospital_id)
+            return
+
         await asyncio.to_thread(self.persist_distributed_event, "hospital", str(hospital_id), message)
+        strict_branch_types = {
+            "document_update",
+            "token_update",
+            "payment_update",
+            "doctor_availability_update",
+            "new_patient_inquiry",
+            "hospital_inquiry_reply",
+        }
         try:
             h_int = int(hospital_id)
             sockets = list(self.hospital_connections.get(h_int, set()))
             for ws in sockets:
+                ws_info = self.active_connections.get(ws, {})
+                ws_bid = ws_info.get("branch_id")
+                ws_acc_role = ws_info.get("account_role")
+                if ev_bid is None and ev_type in strict_branch_types:
+                    if ws_bid is not None or (ws_acc_role and ws_acc_role != "hospital_owner"):
+                        continue
+                if ws_bid is not None and ev_bid is not None and int(ws_bid) != int(ev_bid):
+                    continue
                 try:
                     await ws.send_json(message)
                 except Exception:
@@ -18553,6 +19050,40 @@ class ConnectionManager:
         }
         if hospital_id:
             await self.broadcast_to_hospital(hospital_id, payload)
+            ev_bid = self._extract_event_branch_id(payload)
+            try:
+                h_int = int(hospital_id)
+                v_sockets = list(self.visitor_connections.get(h_int, set()))
+                if v_sockets:
+                    pub_tok = {
+                        k: token_data.get(k)
+                        for k in (
+                            "id", "hospital_id", "organization_id", "branch_id", "branch_name",
+                            "token_number", "doctor_id", "doctor", "department", "status",
+                            "called_at", "completed_at", "appointment_date", "patient_name",
+                        )
+                        if isinstance(token_data, dict) and k in token_data
+                    }
+                    visitor_payload = {
+                        "type": "token_update",
+                        "event": event_name,
+                        "action": event_type,
+                        "token": pub_tok,
+                        "hospital_id": hospital_id,
+                        "branch_id": ev_bid,
+                        "timestamp": payload["timestamp"],
+                    }
+                    for v_ws in v_sockets:
+                        v_info = self.active_connections.get(v_ws, {})
+                        v_bid = v_info.get("branch_id")
+                        if v_bid is not None and (ev_bid is None or int(v_bid) != int(ev_bid)):
+                            continue
+                        try:
+                            await v_ws.send_json(visitor_payload)
+                        except Exception:
+                            self.disconnect(v_ws)
+            except Exception as v_err:
+                logging.warning("visitor display broadcast error: %s", v_err)
         if patient_phone:
             await self.broadcast_to_patient(patient_phone, payload)
         await self.broadcast_to_admins(payload)
@@ -18565,6 +19096,8 @@ class ConnectionManager:
         patient_phone: Optional[str] = None,
         documents: Optional[list] = None,
         document_id: Optional[int] = None,
+        organization_id: Optional[int] = None,
+        branch_id: Optional[int] = None,
     ):
         event_name_map = {
             "uploaded": "MEDICAL_DOCUMENT_UPLOADED",
@@ -18574,6 +19107,59 @@ class ConnectionManager:
             "document_deleted": "MEDICAL_DOCUMENT_DELETED",
         }
         event_name = event_name_map.get(event_type, "MEDICAL_DOCUMENT_UPLOADED")
+
+        # Resolve and strictly validate tenant context (hospital_id, organization_id, branch_id)
+        with SessionLocal() as db_ctx:
+            tok_row = db_ctx.query(Token).filter(Token.id == int(token_id)).first() if token_id else None
+            doc_row = db_ctx.query(MedicalDocument).filter(MedicalDocument.id == int(document_id)).first() if document_id else None
+
+            if hospital_id is None:
+                hospital_id = (
+                    (tok_row.hospital_id if tok_row else None)
+                    or (doc_row.hospital_id if doc_row else None)
+                )
+            if hospital_id is None:
+                raise ValueError("Missing hospital_id for document broadcast.")
+
+            if tok_row and tok_row.hospital_id is not None and int(tok_row.hospital_id) != int(hospital_id):
+                raise ValueError("Document token does not belong to specified hospital_id.")
+            if doc_row and doc_row.hospital_id is not None and int(doc_row.hospital_id) != int(hospital_id):
+                raise ValueError("Medical document does not belong to specified hospital_id.")
+            if doc_row and tok_row and doc_row.token_id is not None and int(doc_row.token_id) != int(tok_row.id):
+                raise ValueError("Medical document does not belong to specified token_id.")
+
+            expected_org_id = (
+                (getattr(doc_row, "organization_id", None) if doc_row else None)
+                or (getattr(tok_row, "organization_id", None) if tok_row else None)
+            )
+            expected_branch_id = (
+                (getattr(doc_row, "branch_id", None) if doc_row else None)
+                or (getattr(tok_row, "branch_id", None) if tok_row else None)
+            )
+
+            if organization_id is not None and expected_org_id is not None and int(organization_id) != int(expected_org_id):
+                raise ValueError("Document event organization_id mismatch.")
+            if branch_id is not None and expected_branch_id is not None and int(branch_id) != int(expected_branch_id):
+                raise ValueError("Document event branch_id mismatch.")
+
+            eff_org_id = organization_id if organization_id is not None else expected_org_id
+            eff_branch_id = branch_id if branch_id is not None else expected_branch_id
+
+            if eff_branch_id is None or eff_org_id is None:
+                raise ValueError("Missing organization_id or branch_id context for document event.")
+
+            branch_rec = db_ctx.query(HospitalBranch).filter(
+                HospitalBranch.id == int(eff_branch_id),
+                HospitalBranch.hospital_id == int(hospital_id),
+                HospitalBranch.is_active == True,
+            ).first()
+            if not branch_rec:
+                raise ValueError("Document branch_id does not belong to specified hospital.")
+            if branch_rec.organization_id is not None and int(branch_rec.organization_id) != int(eff_org_id):
+                raise ValueError("Document branch does not belong to specified organization_id.")
+
+            eff_phone = patient_phone or (tok_row.patient_phone if tok_row else None)
+
         payload = {
             "type": "document_update",
             "event": event_name,
@@ -18581,14 +19167,15 @@ class ConnectionManager:
             "token_id": token_id,
             "documents": documents or [],
             "document_id": document_id,
-            "hospital_id": hospital_id,
-            "patient_phone": patient_phone,
+            "hospital_id": int(hospital_id),
+            "organization_id": int(eff_org_id),
+            "branch_id": int(eff_branch_id),
+            "patient_phone": eff_phone,
             "timestamp": datetime.utcnow().isoformat(),
         }
-        if hospital_id:
-            await self.broadcast_to_hospital(hospital_id, payload)
-        if patient_phone:
-            await self.broadcast_to_patient(patient_phone, payload)
+        await self.broadcast_to_hospital(int(hospital_id), payload, branch_id=int(eff_branch_id))
+        if eff_phone:
+            await self.broadcast_to_patient(eff_phone, payload)
         await self.broadcast_to_admins(payload)
 
     async def broadcast_doctor_availability_event(
@@ -18605,11 +19192,20 @@ class ConnectionManager:
             "timestamp": datetime.utcnow().isoformat(),
         }
         await self.broadcast_to_hospital(hospital_id, payload)
-        for ws in list(self.active_connections):
-            try:
-                await ws.send_json(payload)
-            except Exception:
-                pass
+        for ws, info in list(self.active_connections.items()):
+            if info.get("role") in ("patient", "visitor"):
+                ws_hosp = info.get("hospital_id")
+                ws_bid = info.get("branch_id")
+                ev_bid = self._extract_event_branch_id(payload)
+                if info.get("role") == "visitor":
+                    if ws_hosp and int(ws_hosp) != int(hospital_id):
+                        continue
+                    if ws_bid is not None and ev_bid is not None and int(ws_bid) != int(ev_bid):
+                        continue
+                try:
+                    await ws.send_json(payload)
+                except Exception:
+                    pass
         await self.broadcast_to_admins(payload)
 
     async def broadcast_payment_event(
@@ -18692,6 +19288,7 @@ ws_manager = ConnectionManager()
 def sync_ws_events(
     channel_type: Optional[str] = Query("all"),
     target_id: Optional[str] = Query(None),
+    branch_id: Optional[int] = Query(None),
     since_id: int = Query(0),
     limit: int = Query(50),
     db: Session = Depends(get_db),
@@ -18709,12 +19306,35 @@ def sync_ws_events(
 
     events = query.order_by(DistributedWSEvent.id.asc()).limit(min(limit, 100)).all()
 
+    scoped_sync_bid = None
+    if current_user and current_user.get("role") == "hospital":
+        if get_hospital_account_role(current_user) != "hospital_owner" or branch_id is not None:
+            scoped_sync_bid = resolve_hospital_branch_scope(db, current_user, branch_id)
+    elif branch_id is not None:
+        scoped_sync_bid = int(branch_id)
+
     result = []
     for e in events:
         try:
             p = json.loads(e.payload) if e.payload else {}
         except Exception:
             p = {"raw": e.payload}
+        if e.channel_type == "hospital":
+            ev_bid = ConnectionManager._extract_event_branch_id(p)
+            ev_type = p.get("type")
+            if ev_type == "document_update" and ev_bid is None:
+                continue
+            if scoped_sync_bid is not None:
+                strict_types = {
+                    "document_update",
+                    "token_update",
+                    "payment_update",
+                    "doctor_availability_update",
+                    "new_patient_inquiry",
+                    "hospital_inquiry_reply",
+                }
+                if (ev_bid is None and ev_type in strict_types) or (ev_bid is not None and int(ev_bid) != int(scoped_sync_bid)):
+                    continue
         result.append({
             "id": e.id,
             "channel_type": e.channel_type,
@@ -18735,6 +19355,7 @@ def sync_ws_events(
 
 @app.post("/ws/ticket")
 def create_ws_ticket(
+    branch_id: Optional[int] = Query(None),
     current_user: dict = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -18747,6 +19368,7 @@ def create_ws_ticket(
 
     phone = None
     hospital_id = None
+    scoped_branch_id = None
 
     if role == "patient":
         pat = db.query(Patient).filter(Patient.id == user_id).first()
@@ -18758,6 +19380,7 @@ def create_ws_ticket(
         if not hosp or getattr(hosp, "is_deleted", False):
             raise HTTPException(status_code=404, detail="Hospital account not found or deactivated.")
         hospital_id = hosp.id
+        scoped_branch_id = resolve_hospital_branch_scope(db, current_user, branch_id)
     elif role == "admin":
         adm = db.query(Admin).filter(Admin.id == user_id).first()
         if not adm:
@@ -18772,6 +19395,7 @@ def create_ws_ticket(
         role=role,
         phone=phone,
         hospital_id=hospital_id,
+        branch_id=scoped_branch_id,
         ttl_seconds=90,
         db=db,
     )
@@ -18783,6 +19407,7 @@ def create_ws_ticket(
         "role": role,
         "user_id": user_id,
         "hospital_id": hospital_id,
+        "branch_id": scoped_branch_id,
     }
 
 
@@ -18794,17 +19419,20 @@ async def websocket_messages_endpoint(
     role: Optional[str] = Query(None),
     phone: Optional[str] = Query(None),
     hospital_id: Optional[int] = Query(None),
+    branch_id: Optional[int] = Query(None),
 ):
     """
     Q-Arovia Real-Time Multi-Party WebSocket Channel (Production Hardened)
     Connects Authenticated Patients, Hospitals, and Admins for instant, zero-delay messaging.
     Supports secure single-use ticket authentication, direct JWT verification, and session self-healing.
-    Strictly verifies account existence, ownership, and role authorization in PostgreSQL.
+    Strictly verifies account existence, ownership, branch scope, and role authorization in PostgreSQL.
     """
     authenticated_role = None
     user_id = None
     clean_phone = None
     authenticated_hospital_id = None
+    scoped_branch_id = None
+    actor_claims = None
 
     close_code = None
     close_reason = None
@@ -18820,6 +19448,12 @@ async def websocket_messages_endpoint(
                 authenticated_role = ticket_data["role"]
                 clean_phone = ticket_data["phone"]
                 authenticated_hospital_id = ticket_data["hospital_id"]
+                ticket_bid = ticket_data.get("branch_id")
+                if ticket_bid is not None and branch_id is not None and int(branch_id) != int(ticket_bid):
+                    close_code = 4403
+                    close_reason = "Unauthorized branch scope mismatch"
+                else:
+                    scoped_branch_id = ticket_bid if ticket_bid is not None else branch_id
             else:
                 logging.warning("WebSocket ticket rejected or expired: %s", (ticket[:10] if ticket else ""))
                 close_code = 4403
@@ -18830,10 +19464,20 @@ async def websocket_messages_endpoint(
             try:
                 payload = verify_and_decode_jwt(token_str)
                 actor = _verify_active_actor_and_session(payload, db=db_ws)
+                actor_claims = actor
                 user_id = actor["user_id"]
                 authenticated_role = actor["role"]
                 if authenticated_role == "hospital":
                     authenticated_hospital_id = user_id
+                    if get_hospital_account_role(actor) != "hospital_owner":
+                        assigned_bid = actor.get("branch_id")
+                        if branch_id is not None and assigned_bid is not None and int(branch_id) != int(assigned_bid):
+                            close_code = 4403
+                            close_reason = "Branch staff/managers can only subscribe to their assigned branch"
+                        else:
+                            scoped_branch_id = assigned_bid
+                    else:
+                        scoped_branch_id = branch_id
             except HTTPException as exc:
                 logging.warning("WebSocket JWT verification rejected: %s", exc.detail)
                 close_code = 4403
@@ -18860,6 +19504,17 @@ async def websocket_messages_endpoint(
                 close_code = 4404
                 close_reason = "Hospital display not found or unpublished"
             else:
+                if branch_id is not None:
+                    br = db_ws.query(HospitalBranch).filter(
+                        HospitalBranch.id == int(branch_id),
+                        HospitalBranch.hospital_id == hosp.id,
+                        HospitalBranch.is_active == True,
+                    ).first()
+                    if not br:
+                        close_code = 4403
+                        close_reason = "Branch does not belong to hospital display"
+                    else:
+                        scoped_branch_id = br.id
                 authenticated_role = "visitor"
                 authenticated_hospital_id = hosp.id
                 user_id = None
@@ -18906,6 +19561,15 @@ async def websocket_messages_endpoint(
                     close_reason = "Unauthorized hospital ID mismatch"
                 else:
                     authenticated_hospital_id = hosp.id
+                    if scoped_branch_id is not None:
+                        br_chk = db_ws.query(HospitalBranch).filter(
+                            HospitalBranch.id == int(scoped_branch_id),
+                            HospitalBranch.hospital_id == hosp.id,
+                            HospitalBranch.is_active == True,
+                        ).first()
+                        if not br_chk:
+                            close_code = 4403
+                            close_reason = "Branch does not belong to this hospital"
 
             elif authenticated_role == "admin":
                 adm = db_ws.query(Admin).filter(Admin.id == user_id).first()
@@ -18922,6 +19586,8 @@ async def websocket_messages_endpoint(
         "role": authenticated_role,
         "user_id": user_id,
         "hospital_id": authenticated_hospital_id,
+        "branch_id": scoped_branch_id,
+        "account_role": get_hospital_account_role(actor_claims) if (authenticated_role == "hospital" and actor_claims) else None,
         "phone": clean_phone,
     }
 
@@ -18963,8 +19629,21 @@ async def websocket_messages_endpoint(
                         await websocket.send_json({"type": "error", "message": "Hospital not found."})
                         continue
 
+                    org_inq, pbr_inq = ensure_hospital_org_and_primary_branch(db_ws, hosp)
+                    req_bid = data.get("branch_id")
+                    target_bid = pbr_inq.id
+                    if req_bid is not None:
+                        br_inq = db_ws.query(HospitalBranch).filter(
+                            HospitalBranch.id == int(req_bid),
+                            HospitalBranch.hospital_id == h_id,
+                            HospitalBranch.is_active == True,
+                        ).first()
+                        if br_inq:
+                            target_bid = br_inq.id
                     inq = HospitalDirectMessage(
                         hospital_id=h_id,
+                        organization_id=org_inq.id,
+                        branch_id=target_bid,
                         sender_role="patient",
                         sender_name=pat_name,
                         patient_phone=pat_phone,
@@ -18981,6 +19660,8 @@ async def websocket_messages_endpoint(
                     inquiry_payload = {
                         "id": inq.id,
                         "hospital_id": inq.hospital_id,
+                        "organization_id": inq.organization_id,
+                        "branch_id": inq.branch_id,
                         "hospital_name": hosp.name,
                         "hospital_city": hosp.city,
                         "sender_role": inq.sender_role,
@@ -19022,6 +19703,14 @@ async def websocket_messages_endpoint(
                     if authenticated_role == "hospital" and orig_inq.hospital_id != authenticated_hospital_id:
                         await websocket.send_json({"type": "error", "message": "You cannot reply to an inquiry directed to another hospital."})
                         continue
+                    if (
+                        authenticated_role == "hospital"
+                        and scoped_branch_id is not None
+                        and getattr(orig_inq, "branch_id", None) is not None
+                        and int(orig_inq.branch_id) != int(scoped_branch_id)
+                    ):
+                        await websocket.send_json({"type": "error", "message": "Access denied: inquiry belongs to another branch."})
+                        continue
 
                     if not target_phone and orig_inq.patient_phone:
                         target_phone = orig_inq.patient_phone
@@ -19031,6 +19720,8 @@ async def websocket_messages_endpoint(
 
                     reply_msg = HospitalDirectMessage(
                         hospital_id=orig_inq.hospital_id,
+                        organization_id=getattr(orig_inq, "organization_id", None),
+                        branch_id=getattr(orig_inq, "branch_id", None),
                         sender_role="hospital",
                         sender_name=f"{hosp.name if hosp else 'Hospital'} Helpdesk",
                         patient_phone=target_phone,
@@ -19048,6 +19739,8 @@ async def websocket_messages_endpoint(
                     reply_payload = {
                         "id": reply_msg.id,
                         "hospital_id": reply_msg.hospital_id,
+                        "organization_id": reply_msg.organization_id,
+                        "branch_id": reply_msg.branch_id,
                         "hospital_name": hosp.name if hosp else "Hospital Helpdesk",
                         "hospital_city": hosp.city if hosp else "",
                         "sender_role": reply_msg.sender_role,

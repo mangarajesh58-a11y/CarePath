@@ -2415,7 +2415,10 @@ function renderTokensTable(tokens) {
         row.innerHTML = `
             <td>${escapeHtml(token.id ?? "-")}</td>
             <td><strong>${escapeHtml(token.patient_name || "-")}</strong></td>
-            <td>${escapeHtml(token.hospital || "-")}</td>
+            <td>
+                <div>${escapeHtml(token.hospital || "-")}</div>
+                ${token.branch_name && token.branch_name !== token.hospital ? `<div style="font-size:11px;color:#0284c7;font-weight:700;">📍 ${escapeHtml(token.branch_name)}</div>` : ""}
+            </td>
             <td>${escapeHtml(token.department || "-")}</td>
             <td>${escapeHtml(token.doctor || "-")}</td>
             <td><strong style="color: #0284c7;">#${escapeHtml(token.token_number ?? "-")}</strong></td>
@@ -2694,7 +2697,10 @@ function renderPaymentsTable(tokens) {
         row.innerHTML = `
             <td>${escapeHtml(token.id ?? "-")}</td>
             <td>${escapeHtml(token.patient_name || "-")}</td>
-            <td>${escapeHtml(token.hospital || "-")}</td>
+            <td>
+                <div>${escapeHtml(token.hospital || "-")}</div>
+                ${token.branch_name && token.branch_name !== token.hospital ? `<div style="font-size:11px;color:#0284c7;font-weight:700;">📍 ${escapeHtml(token.branch_name)}</div>` : ""}
+            </td>
             <td>${escapeHtml(token.department || "-")}</td>
             <td>${escapeHtml(token.doctor || "-")}</td>
             <td>₹${Number(token.token_fee || 0)}</td>

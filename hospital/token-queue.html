@@ -3050,9 +3050,11 @@ loadWalkInDepartments();
 
         // Connect unified real-time synchronization engine
         if (window.QAroviaRealtime) {
+            const tqActiveBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : localStorage.getItem("hospitalActiveBranchId");
             QAroviaRealtime.connect({
                 role: "hospital",
                 hospitalId: hospitalId,
+                branchId: tqActiveBid ? Number(tqActiveBid) : undefined,
                 token: hospitalToken
             });
             window.addEventListener("qarovia:token_update", function(e) {

@@ -562,6 +562,8 @@ class MedicalDocument(Base):
     patient_id = Column(Integer, nullable=True, index=True)
     family_member_id = Column(Integer, nullable=True, index=True)
     hospital_id = Column(Integer, nullable=True, index=True)
+    organization_id = Column(Integer, nullable=True, index=True)
+    branch_id = Column(Integer, nullable=True, index=True)
     document_category = Column(String(40), default="consultation", nullable=True, index=True)  # medical_report, prescription, lab_report, scan, consultation
     title = Column(String(255), nullable=True)
     record_date = Column(Date, nullable=True, index=True)
@@ -1327,6 +1329,7 @@ class DistributedWsTicket(Base):
     role = Column(String(32), nullable=False)
     phone = Column(String(50), nullable=True)
     hospital_id = Column(Integer, nullable=True)
+    branch_id = Column(Integer, nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     expires_at = Column(DateTime, nullable=False, index=True)
 

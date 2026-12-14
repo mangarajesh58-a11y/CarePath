@@ -49,6 +49,7 @@ def issue_ws_ticket(
     hospital_id: Optional[int] = None,
     ttl_seconds: int = 90,
     db: Optional[Session] = None,
+    branch_id: Optional[int] = None,
 ) -> None:
     """Stores a SHA-256 hashed single-use WebSocket ticket accessible to all workers."""
     now = datetime.utcnow()
@@ -70,6 +71,7 @@ def issue_ws_ticket(
                 role=str(role),
                 phone=phone,
                 hospital_id=hospital_id,
+                branch_id=branch_id,
                 created_at=now,
                 expires_at=expires_at,
             )
@@ -101,7 +103,7 @@ def consume_ws_ticket(ticket_id: str, db: Optional[Session] = None) -> Optional[
                 text(
                     "DELETE FROM distributed_ws_tickets "
                     "WHERE ticket_hash = :h AND expires_at > :now "
-                    "RETURNING user_id, role, phone, hospital_id"
+                    "RETURNING user_id, role, phone, hospital_id, branch_id"
                 ),
                 {"h": t_hash, "now": now},
             ).fetchone()
@@ -113,6 +115,7 @@ def consume_ws_ticket(ticket_id: str, db: Optional[Session] = None) -> Optional[
                 "role": row[1],
                 "phone": row[2],
                 "hospital_id": row[3],
+                "branch_id": row[4],
             }
 
         row = (
@@ -130,6 +133,7 @@ def consume_ws_ticket(ticket_id: str, db: Optional[Session] = None) -> Optional[
             "role": row.role,
             "phone": row.phone,
             "hospital_id": row.hospital_id,
+            "branch_id": getattr(row, "branch_id", None),
         }
         deleted = (
             session.query(DistributedWsTicket)

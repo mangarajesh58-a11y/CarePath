@@ -201,11 +201,15 @@ function copyCoupon(code) {
     showPatToast(`Coupon ${code} copied & saved for checkout!`);
 }
 
-function useOfferToBook(code, hospitalId, doctorId) {
+function useOfferToBook(code, hospitalId, doctorId, branchId) {
     localStorage.setItem('pendingCouponCode', code);
+    if (branchId) {
+        try { localStorage.setItem('selectedBranchId', String(branchId)); } catch (_) {}
+    }
     let target = `doctor.html?coupon=${encodeURIComponent(code)}`;
     if (hospitalId) target += `&hospital_id=${encodeURIComponent(hospitalId)}`;
-    if (doctorId) target = `token.html?doctor_id=${encodeURIComponent(doctorId)}&hospital_id=${encodeURIComponent(hospitalId || '')}&coupon=${encodeURIComponent(code)}`;
+    if (branchId) target += `&branch_id=${encodeURIComponent(branchId)}`;
+    if (doctorId) target = `token.html?doctor_id=${encodeURIComponent(doctorId)}&hospital_id=${encodeURIComponent(hospitalId || '')}${branchId ? `&branch_id=${encodeURIComponent(branchId)}` : ''}&coupon=${encodeURIComponent(code)}`;
     window.location.href = target;
 }
 
@@ -234,14 +238,14 @@ function renderTab() {
                     <p style="font-size:12.5px; color:#475569; margin:0 0 10px;">${escP(o.description || '')}</p>
                     <div style="font-size:12px; color:#334155; display:grid; gap:3px; margin-bottom:12px;">
                         <div><b>Savings:</b> ${o.discount_type === 'percentage' ? `${o.discount_value}% Off${o.max_discount_amount ? ` (up to ₹${o.max_discount_amount})` : ''}` : `Flat ₹${o.discount_value} Off`}</div>
-                        <div><b>Scope:</b> ${o.target_hospital_name ? escP(o.target_hospital_name) : 'All Partner Hospitals'}${o.target_doctor_name ? ` • Dr. ${escP(o.target_doctor_name)}` : ''}</div>
+                        <div><b>Scope:</b> ${o.target_hospital_name ? escP(o.target_hospital_name) : 'All Partner Hospitals'}${o.target_branch_name ? ` <span style="color:#0369a1;font-weight:700;">• ${escP(o.target_branch_name)}</span>` : ''}${o.target_doctor_name ? ` • Dr. ${escP(o.target_doctor_name)}` : ''}</div>
                         ${o.min_consultation_amount > 0 ? `<div><b>Min Fee:</b> ${inrP(o.min_consultation_amount)}</div>` : ''}
                         ${o.ends_at ? `<div><b>Valid Till:</b> ${new Date(o.ends_at).toLocaleDateString('en-IN')}</div>` : ''}
                     </div>
                 </div>
                 <div style="display:flex; gap:8px;">
                     <button type="button" class="btn-copy" onclick="copyCoupon('${escP(o.code)}')">Copy</button>
-                    <button type="button" class="btn-apply" style="flex:1;" onclick="useOfferToBook('${escP(o.code)}', ${o.target_hospital_id || 'null'}, ${o.target_doctor_id || 'null'})">Use at Checkout →</button>
+                    <button type="button" class="btn-apply" style="flex:1;" onclick="useOfferToBook('${escP(o.code)}', ${o.target_hospital_id || 'null'}, ${o.target_doctor_id || 'null'}, ${o.target_branch_id || 'null'})">Use at Checkout →</button>
                 </div>
             </div>
         `).join('')}</div>`;

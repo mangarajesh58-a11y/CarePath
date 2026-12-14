@@ -3,7 +3,7 @@
 import os
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 env_path = os.path.join(os.path.dirname(__file__), ".env")
@@ -12,7 +12,8 @@ if os.path.exists(env_path):
 else:
     load_dotenv(override=False)
 
-DATABASE_URL = os.getenv("DATABASE_URL")
+_use_test_db = os.getenv("QAROVIA_TEST_MODE", "").lower() in ("1", "true", "yes")
+DATABASE_URL = (os.getenv("TEST_DATABASE_URL") if _use_test_db else None) or os.getenv("DATABASE_URL")
 
 if not DATABASE_URL:
     raise ValueError("DATABASE_URL environment variable is not set")
@@ -38,8 +39,18 @@ if _is_sqlite:
     engine = create_engine(
         DATABASE_URL,
         echo=os.getenv("DB_ECHO", "false").lower() in ("true", "1", "yes"),
-        connect_args={"check_same_thread": False},
+        connect_args={"check_same_thread": False, "timeout": 30},
     )
+
+    @event.listens_for(engine, "connect")
+    def _configure_sqlite_connection(dbapi_connection, connection_record):
+        try:
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA busy_timeout=30000")
+            cursor.close()
+        except Exception:
+            pass
 else:
     engine = create_engine(
         DATABASE_URL,
