@@ -351,13 +351,26 @@ def validate_offer_eligibility(
     target_bid = getattr(offer, "target_branch_id", None)
     if target_bid is not None:
         eff_branch_id = branch_id
+        matched_via_assignment = False
         if eff_branch_id is None and doctor_id is not None:
             doc_obj = db.query(Doctor.branch_id).filter(Doctor.id == int(doctor_id)).first()
-            if doc_obj:
+            if doc_obj and doc_obj[0] is not None and int(doc_obj[0]) == int(target_bid):
                 eff_branch_id = doc_obj[0]
+            else:
+                from models import DoctorBranchAssignment
+                assign_row = db.query(DoctorBranchAssignment.branch_id).filter(
+                    DoctorBranchAssignment.doctor_id == int(doctor_id),
+                    DoctorBranchAssignment.branch_id == int(target_bid),
+                    DoctorBranchAssignment.is_active == True,
+                ).first()
+                if assign_row:
+                    eff_branch_id = assign_row[0]
+                    matched_via_assignment = True
+                elif doc_obj:
+                    eff_branch_id = doc_obj[0]
         if eff_branch_id is None:
             return False, f"Coupon {offer.code} requires selecting its participating branch."
-        if int(target_bid) != int(eff_branch_id):
+        if not matched_via_assignment and int(target_bid) != int(eff_branch_id):
             return False, f"Coupon {offer.code} is valid only at its designated hospital branch."
 
     if offer.target_doctor_id is not None and doctor_id is not None:
@@ -462,6 +475,14 @@ def reserve_offer_redemption(
     # Release any stale expired reservations first
     expire_stale_reservations(db)
 
+    # SQLite ignores SELECT ... FOR UPDATE; acquire an immediate write lock before reading offer counters
+    if getattr(getattr(db.bind, "dialect", None), "name", "") == "sqlite":
+        db.execute(
+            text("UPDATE offers SET total_reserved_count = COALESCE(total_reserved_count, 0) WHERE UPPER(code) = :c"),
+            {"c": code_norm},
+        )
+        db.expire_all()
+
     # Lock Offer row FOR UPDATE
     offer = (
         db.query(Offer)
@@ -511,9 +532,20 @@ def reserve_offer_redemption(
 
     resolved_branch_id = branch_id
     if resolved_branch_id is None and doctor_id is not None:
-        doc_row = db.query(Doctor.branch_id).filter(Doctor.id == int(doctor_id)).first()
-        if doc_row:
-            resolved_branch_id = doc_row[0]
+        target_bid = getattr(offer, "target_branch_id", None)
+        if target_bid is not None:
+            from models import DoctorBranchAssignment
+            assign_row = db.query(DoctorBranchAssignment.branch_id).filter(
+                DoctorBranchAssignment.doctor_id == int(doctor_id),
+                DoctorBranchAssignment.branch_id == int(target_bid),
+                DoctorBranchAssignment.is_active == True,
+            ).first()
+            if assign_row:
+                resolved_branch_id = assign_row[0]
+        if resolved_branch_id is None:
+            doc_row = db.query(Doctor.branch_id).filter(Doctor.id == int(doctor_id)).first()
+            if doc_row:
+                resolved_branch_id = doc_row[0]
 
     ok, reason = validate_offer_eligibility(
         db=db,

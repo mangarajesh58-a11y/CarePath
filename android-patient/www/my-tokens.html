@@ -1432,32 +1432,37 @@
               </div>
             </div>
             <!-- Uploaded Documents Display Container -->
-            <div id="token-docs-wrap-${t.id}" class="token-docs-container" style="display: none; padding: 10px 16px; background: #f8fafc; border-top: 1px dashed #e2e8f0;"></div>
+            <div id="token-docs-wrap-${escapeHtml(String(t.id))}" class="token-docs-container" style="display: none; padding: 10px 16px; background: #f8fafc; border-top: 1px dashed #e2e8f0;">
+              <div style="font-size: 11.5px; font-weight: 700; color: #334155; margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between;">
+                <span>📎 Attached Documents (<span id="token-docs-count-${escapeHtml(String(t.id))}">0</span>)</span>
+              </div>
+              <div id="token-docs-list-${escapeHtml(String(t.id))}" style="display: flex; flex-direction: column; gap: 6px;"></div>
+            </div>
             <div class="token-card-footer" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;">
               <span class="payment-tag">
                 ✓ Payment Confirmed
               </span>
               <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
                 ${t.status === "waiting" ? `
-                  <button class="btn-receipt" onclick="promptCancelAppointment(${t.id}, '${t.token_number || ''}', '${escapeHtml(t.doctor || 'Doctor')}')" style="background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; display: inline-flex; align-items: center; gap: 4px; font-weight: 700;">
+                  <button class="btn-receipt" onclick="promptCancelAppointment('${escapeJs(String(t.id))}', '${escapeJs(String(t.token_number || ''))}', '${escapeJs(t.doctor || 'Doctor')}')" style="background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; display: inline-flex; align-items: center; gap: 4px; font-weight: 700;">
                     ✖ Cancel
                   </button>
                 ` : ""}
-                <button class="btn-receipt" onclick="openDocUploadModal(${t.id}, '${escapeHtml(t.patient_id || '')}', '${escapeHtml(t.hospital_id || '')}', '${t.token_number}', '${escapeHtml(t.patient_name || 'Patient')}')" style="background: #4f46e5; color: white; display: inline-flex; align-items: center; gap: 4px; border: none; cursor: pointer;">
+                <button class="btn-receipt" onclick="openDocUploadModal('${escapeJs(String(t.id))}', '${escapeJs(String(t.patient_id || ''))}', '${escapeJs(String(t.hospital_id || ''))}', '${escapeJs(String(t.token_number || ''))}', '${escapeJs(t.patient_name || 'Patient')}')" style="background: #4f46e5; color: white; display: inline-flex; align-items: center; gap: 4px; border: none; cursor: pointer;">
                   📎 Upload Documents
                 </button>
               ${t.prescription ? `
-                <button class="btn-receipt" onclick="openPatientRxModal('${t.id}')" style="background:#16a34a; margin-right:8px;">
+                <button class="btn-receipt" onclick="openPatientRxModal('${escapeJs(String(t.id))}')" style="background:#16a34a; margin-right:8px;">
                   📋 Prescription
                 </button>
               ` : ""}
-              <button class="btn-receipt" onclick="shareWhatsAppSlip('${t.id}')" style="background: #25D366; color: white; margin-right: 8px; display: inline-flex; align-items: center; gap: 4px;">
+              <button class="btn-receipt" onclick="shareWhatsAppSlip('${escapeJs(String(t.id))}')" style="background: #25D366; color: white; margin-right: 8px; display: inline-flex; align-items: center; gap: 4px;">
                 📲 WhatsApp Slip
               </button>
-              <button class="btn-receipt" onclick="promptEmailReceipt('${t.id}', '${escapeHtml(t.patient_email || '')}')" style="background: #0284c7; color: white; margin-right: 8px; display: inline-flex; align-items: center; gap: 4px;">
+              <button class="btn-receipt" onclick="promptEmailReceipt('${escapeJs(String(t.id))}', '${escapeJs(t.patient_email || '')}')" style="background: #0284c7; color: white; margin-right: 8px; display: inline-flex; align-items: center; gap: 4px;">
                 ✉️ Email Receipt
               </button>
-              <button class="btn-receipt" onclick="openReceiptModal('${t.id}')">
+              <button class="btn-receipt" onclick="openReceiptModal('${escapeJs(String(t.id))}')">
                 🧾 View Receipt
               </button>
               </div>
@@ -1579,7 +1584,7 @@
         </div>
 
         <div style="display: flex; gap: 10px; margin: 16px 0 10px;">
-          <button class="btn-receipt" onclick="promptEmailReceipt(${t.id}, '${escapeHtml(t.patient_email || '')}')" style="flex: 1; background: #0284c7; color: white; padding: 11px; border-radius: 8px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
+          <button class="btn-receipt" onclick="promptEmailReceipt('${escapeJs(String(t.id))}', '${escapeJs(t.patient_email || '')}')" style="flex: 1; background: #0284c7; color: white; padding: 11px; border-radius: 8px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
             ✉️ Email Receipt to Family
           </button>
           <button class="btn-receipt" onclick="window.print()" style="flex: 1; padding: 11px; border-radius: 8px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
@@ -1683,7 +1688,10 @@
       if (!tok) return "";
       // Decode exp claim to check whether the token expires within 90 seconds
       try {
-        const payload = JSON.parse(atob(tok.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));
+        const rawSeg = tok.split(".")[1] || "";
+        const b64 = rawSeg.replace(/-/g, "+").replace(/_/g, "/");
+        const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+        const payload = JSON.parse(atob(padded));
         const expiresIn = (payload.exp || 0) - Math.floor(Date.now() / 1000);
         if (expiresIn < 90) {
           // Token is about to expire or expired — refresh now before the request
@@ -2075,9 +2083,14 @@ _Please arrive 15 minutes before your estimated time. Show this token slip at th
 
     function renderTokenDocsUnderCard(tokenId, docs) {
       const wrap = document.getElementById(`token-docs-wrap-${tokenId}`);
-      const list = document.getElementById(`token-docs-list-${tokenId}`);
+      if (!wrap) return;
+      let list = document.getElementById(`token-docs-list-${tokenId}`);
+      if (!list) {
+        wrap.innerHTML = `<div style="font-size: 11.5px; font-weight: 700; color: #334155; margin-bottom: 8px;">📎 Attached Documents (<span id="token-docs-count-${escapeHtml(String(tokenId))}">0</span>)</div><div id="token-docs-list-${escapeHtml(String(tokenId))}" style="display: flex; flex-direction: column; gap: 6px;"></div>`;
+        list = document.getElementById(`token-docs-list-${tokenId}`);
+      }
       const countEl = document.getElementById(`token-docs-count-${tokenId}`);
-      if (!wrap || !list) return;
+      if (!list) return;
 
       if (!docs || docs.length === 0) {
         wrap.style.display = "none";
@@ -2091,6 +2104,9 @@ _Please arrive 15 minutes before your estimated time. Show this token slip at th
 
       list.innerHTML = docs.map(d => {
         const isPdf = (d.file_type || "").includes("pdf") || (d.original_filename || "").toLowerCase().endsWith(".pdf");
+        const safeId = escapeJs(String(d.id));
+        const safeName = escapeJs(d.original_filename || "document");
+        const safeType = escapeJs(d.file_type || "");
         return `
           <div style="display: flex; align-items: center; justify-content: space-between; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 10px; gap: 8px;">
             <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;">
@@ -2101,14 +2117,12 @@ _Please arrive 15 minutes before your estimated time. Show this token slip at th
               </div>
             </div>
             <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
-              <!-- Preview: Background #DBEAFE, Text #1D4ED8, Border 1px solid #93C5FD -->
-              <button type="button" onclick="previewMedicalDoc(${d.id}, '${escapeJs(d.original_filename)}', '${escapeJs(d.file_type || '')}')" style="padding: 5px 9px; font-size: 11px; font-weight: 700; background: #DBEAFE; color: #1D4ED8; border: 1px solid #93C5FD; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 3px;">
+              <button type="button" onclick="previewMedicalDoc('${safeId}', '${safeName}', '${safeType}')" style="padding: 5px 9px; font-size: 11px; font-weight: 700; background: #DBEAFE; color: #1D4ED8; border: 1px solid #93C5FD; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 3px;">
                 👁️ Preview
               </button>
-              <!-- Download: Background #E2E8F0, Text #334155, Border 1px solid #94A3B8 -->
-              <a href="${API_URL}/patient/documents/${d.id}/download" target="_blank" download style="padding: 5px 9px; font-size: 11px; font-weight: 700; background: #E2E8F0; color: #334155; border: 1px solid #94A3B8; border-radius: 6px; text-decoration: none; display: inline-flex; align-items: center; gap: 3px;">
+              <button type="button" onclick="downloadMedicalDoc('${safeId}', '${safeName}')" style="padding: 5px 9px; font-size: 11px; font-weight: 700; background: #E2E8F0; color: #334155; border: 1px solid #94A3B8; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 3px;">
                 ⬇️ Download
-              </a>
+              </button>
             </div>
           </div>
         `;
@@ -2181,7 +2195,9 @@ _Please arrive 15 minutes before your estimated time. Show this token slip at th
 
           listEl.innerHTML = docs.map(d => {
             const isPdf = (d.file_type || "").includes("pdf") || (d.original_filename || "").toLowerCase().endsWith(".pdf");
-            const dlToken = tokenJwt ? `?token=${encodeURIComponent(tokenJwt)}` : "";
+            const safeId = escapeJs(String(d.id));
+            const safeName = escapeJs(d.original_filename || "document");
+            const safeType = escapeJs(d.file_type || "");
             return `
               <div style="display: flex; align-items: center; justify-content: space-between; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 10px; gap: 8px;">
                 <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;">
@@ -2192,13 +2208,13 @@ _Please arrive 15 minutes before your estimated time. Show this token slip at th
                   </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
-                  <button type="button" onclick="previewMedicalDoc(${d.id}, '${escapeJs(d.original_filename)}', '${escapeJs(d.file_type || '')}')" style="padding: 5px 9px; font-size: 11px; font-weight: 700; background: #DBEAFE; color: #1D4ED8; border: 1px solid #93C5FD; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 3px;">
+                  <button type="button" onclick="previewMedicalDoc('${safeId}', '${safeName}', '${safeType}')" style="padding: 5px 9px; font-size: 11px; font-weight: 700; background: #DBEAFE; color: #1D4ED8; border: 1px solid #93C5FD; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 3px;">
                     👁️ Preview
                   </button>
-                  <a href="${API_URL}/patient/documents/${d.id}/download${dlToken}" target="_blank" download style="padding: 5px 9px; font-size: 11px; font-weight: 700; background: #E2E8F0; color: #334155; border: 1px solid #94A3B8; border-radius: 6px; text-decoration: none; display: inline-flex; align-items: center; gap: 3px;">
+                  <button type="button" onclick="downloadMedicalDoc('${safeId}', '${safeName}')" style="padding: 5px 9px; font-size: 11px; font-weight: 700; background: #E2E8F0; color: #334155; border: 1px solid #94A3B8; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 3px;">
                     ⬇️ Download
-                  </a>
-                  <button type="button" onclick="deleteMedicalDoc(${d.id})" style="padding: 5px 8px; font-size: 11px; font-weight: 700; background: #FEE2E2; color: #B91C1C; border: 1px solid #FCA5A5; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;">
+                  </button>
+                  <button type="button" onclick="deleteMedicalDoc('${safeId}')" style="padding: 5px 8px; font-size: 11px; font-weight: 700; background: #FEE2E2; color: #B91C1C; border: 1px solid #FCA5A5; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;">
                     🗑️
                   </button>
                 </div>
@@ -2214,7 +2230,9 @@ _Please arrive 15 minutes before your estimated time. Show this token slip at th
           if (countEl) countEl.textContent = String(cached.length);
           listEl.innerHTML = cached.map(d => {
             const isPdf = (d.file_type || "").includes("pdf") || (d.original_filename || "").toLowerCase().endsWith(".pdf");
-            const dlToken = tokenJwt ? `?token=${encodeURIComponent(tokenJwt)}` : "";
+            const safeId = escapeJs(String(d.id));
+            const safeName = escapeJs(d.original_filename || "document");
+            const safeType = escapeJs(d.file_type || "");
             return `
               <div style="display: flex; align-items: center; justify-content: space-between; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 10px; gap: 8px;">
                 <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;">
@@ -2225,12 +2243,12 @@ _Please arrive 15 minutes before your estimated time. Show this token slip at th
                   </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
-                  <button type="button" onclick="previewMedicalDoc(${d.id}, '${escapeJs(d.original_filename)}', '${escapeJs(d.file_type || '')}')" style="padding: 5px 9px; font-size: 11px; font-weight: 700; background: #DBEAFE; color: #1D4ED8; border: 1px solid #93C5FD; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 3px;">
+                  <button type="button" onclick="previewMedicalDoc('${safeId}', '${safeName}', '${safeType}')" style="padding: 5px 9px; font-size: 11px; font-weight: 700; background: #DBEAFE; color: #1D4ED8; border: 1px solid #93C5FD; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 3px;">
                     👁️ Preview
                   </button>
-                  <a href="${API_URL}/patient/documents/${d.id}/download${dlToken}" target="_blank" download style="padding: 5px 9px; font-size: 11px; font-weight: 700; background: #E2E8F0; color: #334155; border: 1px solid #94A3B8; border-radius: 6px; text-decoration: none; display: inline-flex; align-items: center; gap: 3px;">
+                  <button type="button" onclick="downloadMedicalDoc('${safeId}', '${safeName}')" style="padding: 5px 9px; font-size: 11px; font-weight: 700; background: #E2E8F0; color: #334155; border: 1px solid #94A3B8; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 3px;">
                     ⬇️ Download
-                  </a>
+                  </button>
                 </div>
               </div>
             `;
@@ -2405,38 +2423,99 @@ _Please arrive 15 minutes before your estimated time. Show this token slip at th
       }
     }
 
-    function previewMedicalDoc(docId, filename, fileType) {
+    async function downloadMedicalDoc(docId, filename) {
+      try {
+        let tokenJwt = await ensureFreshToken();
+        if (!tokenJwt) tokenJwt = getPatientAuthToken();
+        let res = await fetch(`${API_URL}/patient/documents/${encodeURIComponent(docId)}/download`, {
+          headers: { ...(tokenJwt ? { "Authorization": `Bearer ${tokenJwt}` } : {}) }
+        });
+        if (res.status === 401) {
+          const refreshed = await refreshAuthToken();
+          if (refreshed) {
+            tokenJwt = getPatientAuthToken();
+            res = await fetch(`${API_URL}/patient/documents/${encodeURIComponent(docId)}/download`, {
+              headers: { ...(tokenJwt ? { "Authorization": `Bearer ${tokenJwt}` } : {}) }
+            });
+          }
+        }
+        if (!res.ok) throw new Error(`Download failed (${res.status})`);
+        const blob = await res.blob();
+        const safeName = filename || "document";
+        if (window.QaroviaNativeDownload && typeof window.QaroviaNativeDownload.saveBase64File === "function") {
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(String(reader.result || ""));
+            reader.onerror = () => reject(new Error("Could not read file."));
+            reader.readAsDataURL(blob);
+          });
+          window.QaroviaNativeDownload.saveBase64File(dataUrl, blob.type || "application/octet-stream", safeName);
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = safeName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      } catch (err) {
+        alert("Unable to download document: " + (err && err.message ? err.message : "Unknown error"));
+      }
+    }
+
+    let _activePreviewBlobUrl = null;
+    async function previewMedicalDoc(docId, filename, fileType) {
       const modal = document.getElementById("docPreviewModal");
       const titleEl = document.getElementById("previewDocTitle");
       const bodyEl = document.getElementById("previewDocBody");
       const downloadBtn = document.getElementById("previewDocDownloadBtn");
 
       if (titleEl) titleEl.textContent = filename || "Document Preview";
-      const tokenJwt = getPatientAuthToken();
-      const authQ = tokenJwt ? `&token=${encodeURIComponent(tokenJwt)}` : "";
-      const docUrl = `${API_URL}/patient/documents/${docId}/preview?preview=true${authQ}`;
-      const downloadUrl = `${API_URL}/patient/documents/${docId}/download${tokenJwt ? `?token=${encodeURIComponent(tokenJwt)}` : ""}`;
+      if (bodyEl) bodyEl.innerHTML = `<div style="padding:24px;color:#64748b;text-align:center;">Loading preview...</div>`;
+      if (modal) modal.style.display = "flex";
 
       if (downloadBtn) {
-        downloadBtn.href = downloadUrl;
-        downloadBtn.download = filename || "document";
+        downloadBtn.href = "#";
+        downloadBtn.onclick = function(ev) {
+          ev.preventDefault();
+          downloadMedicalDoc(docId, filename || "document");
+        };
       }
 
-      const isPdf = (fileType || "").includes("pdf") || (filename || "").toLowerCase().endsWith(".pdf");
-
-      if (bodyEl) {
-        if (isPdf) {
-          bodyEl.innerHTML = `
-            <iframe src="${docUrl}" style="width: 100%; height: 550px; border: none; border-radius: 8px;"></iframe>
-          `;
-        } else {
-          bodyEl.innerHTML = `
-            <img src="${docUrl}" alt="Preview" style="max-width: 100%; max-height: 550px; object-fit: contain; border-radius: 8px;" />
-          `;
+      try {
+        let tokenJwt = await ensureFreshToken();
+        if (!tokenJwt) tokenJwt = getPatientAuthToken();
+        let res = await fetch(`${API_URL}/patient/documents/${encodeURIComponent(docId)}/preview?preview=true`, {
+          headers: { ...(tokenJwt ? { "Authorization": `Bearer ${tokenJwt}` } : {}) }
+        });
+        if (res.status === 401) {
+          const refreshed = await refreshAuthToken();
+          if (refreshed) {
+            tokenJwt = getPatientAuthToken();
+            res = await fetch(`${API_URL}/patient/documents/${encodeURIComponent(docId)}/preview?preview=true`, {
+              headers: { ...(tokenJwt ? { "Authorization": `Bearer ${tokenJwt}` } : {}) }
+            });
+          }
         }
+        if (!res.ok) throw new Error(`Preview failed (${res.status})`);
+        const blob = await res.blob();
+        if (_activePreviewBlobUrl) {
+          try { URL.revokeObjectURL(_activePreviewBlobUrl); } catch (_) {}
+        }
+        _activePreviewBlobUrl = URL.createObjectURL(blob);
+        const isPdf = (fileType || blob.type || "").includes("pdf") || (filename || "").toLowerCase().endsWith(".pdf");
+        if (bodyEl) {
+          if (isPdf) {
+            bodyEl.innerHTML = `<iframe src="${_activePreviewBlobUrl}" style="width: 100%; height: 550px; border: none; border-radius: 8px;"></iframe>`;
+          } else {
+            bodyEl.innerHTML = `<img src="${_activePreviewBlobUrl}" alt="Preview" style="max-width: 100%; max-height: 550px; object-fit: contain; border-radius: 8px;" />`;
+          }
+        }
+      } catch (err) {
+        if (bodyEl) bodyEl.innerHTML = `<div style="padding:20px;color:#b91c1c;text-align:center;">Could not load preview. Use Download instead.</div>`;
       }
-
-      if (modal) modal.style.display = "flex";
     }
 
     function closeDocPreviewModal() {
@@ -2444,6 +2523,10 @@ _Please arrive 15 minutes before your estimated time. Show this token slip at th
       if (modal) modal.style.display = "none";
       const bodyEl = document.getElementById("previewDocBody");
       if (bodyEl) bodyEl.innerHTML = "";
+      if (_activePreviewBlobUrl) {
+        try { URL.revokeObjectURL(_activePreviewBlobUrl); } catch (_) {}
+        _activePreviewBlobUrl = null;
+      }
     }
 
     window.openDocUploadModal = openDocUploadModal;
@@ -2453,6 +2536,7 @@ _Please arrive 15 minutes before your estimated time. Show this token slip at th
     window.submitDocumentUpload = submitDocumentUpload;
     window.deleteMedicalDoc = deleteMedicalDoc;
     window.previewMedicalDoc = previewMedicalDoc;
+    window.downloadMedicalDoc = downloadMedicalDoc;
     window.closeDocPreviewModal = closeDocPreviewModal;
 
 </script>

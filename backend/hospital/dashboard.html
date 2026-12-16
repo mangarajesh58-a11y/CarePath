@@ -1659,7 +1659,7 @@
         </div>
         <div class="hero-cockpit-bar">
             <div class="cockpit-pill">
-                <select id="callingDoctorFilter" class="cockpit-select" onchange="onCallingDoctorFilterChange(this.value)" title="Filter Token Queue by Doctor / Room">
+                <select id="callingDoctorFilter" class="cockpit-select" onchange="onCallingDoctorChange()" title="Filter Token Queue by Doctor / Room">
                     <option value="">All Doctors / All OPD Rooms</option>
                 </select>
             </div>
@@ -3355,9 +3355,10 @@ async function loadQueue(isRetry = false) {
         }
         allHospitalTokens = tokens;
 
-        // Persist today's token snapshot for instantaneous 0ms offline/SWR hydration
+        // Persist today's token snapshot scoped by branch for instantaneous 0ms offline/SWR hydration
         try {
-            localStorage.setItem("cached_hospital_tokens_" + hospitalId, JSON.stringify(tokens));
+            const _tokCacheSuffix = (typeof getActiveBranchId === "function" && getActiveBranchId()) ? ("_b_" + getActiveBranchId()) : "";
+            localStorage.setItem("cached_hospital_tokens_" + hospitalId + _tokCacheSuffix, JSON.stringify(tokens));
         } catch (_) {}
 
         // Returned tokens are already guaranteed scoped to today
@@ -3458,7 +3459,8 @@ async function loadQueue(isRetry = false) {
             computeCollectionFromTokens();
         }
         try {
-            localStorage.setItem("cached_hospital_tokens_" + hospitalId, JSON.stringify(tokens));
+            const _tokCacheSuffix = (typeof getActiveBranchId === "function" && getActiveBranchId()) ? ("_b_" + getActiveBranchId()) : "";
+            localStorage.setItem("cached_hospital_tokens_" + hospitalId + _tokCacheSuffix, JSON.stringify(tokens));
         } catch(e) {}
         if (hasApiCollectionSummary && typeof fetchHospitalCollectionSummary === "function") {
             const sig = `${tokens.length}:${activeCompletedAll.length}:${todayRevenue}`;
@@ -4750,6 +4752,9 @@ async function handleDashboardWalkInSubmit(event) {
         if (patientPhone) {
             payload.patient_phone = patientPhone;
         }
+        if (manualTokenVal && Number.isFinite(manualTokenVal) && manualTokenVal > 0) {
+            payload.token_number = manualTokenVal;
+        }
 
         const res = await fetch(`${API_URL}/hospital/walk-in-tokens`, {
             method: "POST",
@@ -4934,7 +4939,8 @@ function hydrateDashboardFromCache() {
             loadWalkInDepartments();
         }
 
-        const cachedTokens = localStorage.getItem("cached_hospital_tokens_" + hospitalId);
+        const _tokCacheSuffix = (typeof getActiveBranchId === "function" && getActiveBranchId()) ? ("_b_" + getActiveBranchId()) : "";
+        const cachedTokens = localStorage.getItem("cached_hospital_tokens_" + hospitalId + _tokCacheSuffix);
         if (cachedTokens) {
             allHospitalTokens = JSON.parse(cachedTokens);
             const waiting = allHospitalTokens.filter(t => (t.status || "").toLowerCase() === "waiting");
@@ -4962,7 +4968,7 @@ function hydrateDashboardFromCache() {
             }
             renderQueueFeed(waiting);
             updateWalkInLiveQueue();
-            const cachedSummaryRaw = localStorage.getItem("cached_collection_summary_" + hospitalId);
+            const cachedSummaryRaw = localStorage.getItem("cached_collection_summary_" + hospitalId + _tokCacheSuffix);
             if (cachedSummaryRaw && typeof applyCollectionSummaryToUI === "function") {
                 try {
                     const parsedSummary = JSON.parse(cachedSummaryRaw);
@@ -5010,9 +5016,21 @@ if (typeof verifyHospitalSessionRole === "function") {
     _initCalls.push(loadDashboardStaff());
 }
 
-window.addEventListener("qarovia:branch-changed", function () {
+window.addEventListener("qarovia:branch-changed", function (e) {
+    const newBid = e && e.detail ? e.detail.branchId : (typeof getActiveBranchId === "function" ? getActiveBranchId() : null);
+    if (window.QAroviaRealtime) {
+        QAroviaRealtime.connect({
+            role: "hospital",
+            hospitalId: hospitalId,
+            branchId: newBid ? Number(newBid) : undefined,
+            token: hospitalToken
+        });
+    }
     loadDoctors().then(() => loadWalkInDepartments());
     loadQueue();
+    if (typeof fetchHospitalCollectionSummary === "function") {
+        fetchHospitalCollectionSummary();
+    }
     if (typeof canManageBranchStaff === "function" && canManageBranchStaff()) {
         populateDashStaffBranchSelect();
         loadDashboardStaff();
@@ -5717,7 +5735,9 @@ async function saveHospitalSettings() {
         if (!hospId) return;
 
         try {
-            const res = await fetch(`${API_URL}/hospitals/${encodeURIComponent(hospId)}/collection-summary`, {
+            const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+            const collQs = activeBid ? `?branch_id=${encodeURIComponent(activeBid)}` : "";
+            const res = await fetch(`${API_URL}/hospitals/${encodeURIComponent(hospId)}/collection-summary${collQs}`, {
                 headers: getHospitalAuthHeaders()
             });
 
@@ -5726,7 +5746,8 @@ async function saveHospitalSettings() {
                 cachedCollectionSummary = data;
                 hasApiCollectionSummary = true;
                 try {
-                    localStorage.setItem("cached_collection_summary_" + hospId, JSON.stringify(data));
+                    const _sumSuffix = activeBid ? ("_b_" + activeBid) : "";
+                    localStorage.setItem("cached_collection_summary_" + hospId + _sumSuffix, JSON.stringify(data));
                 } catch (_) {}
                 applyCollectionSummaryToUI(data);
             }

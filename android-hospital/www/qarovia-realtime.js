@@ -153,10 +153,18 @@
         } catch (e) {}
       }
 
-      // Prevent concurrent duplicate connections
+      // Check if connection parameters changed (e.g., branch switcher changed branchId); reconnect cleanly if so
+      const nextBranchId = this.options.branchId || this.options.branch_id || null;
+      const prevBranchId = this._connectedBranchId || null;
       if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
-        return;
+        if (String(nextBranchId || "") === String(prevBranchId || "") && String(this._connectedHospitalId || "") === String(this.options.hospitalId || "")) {
+          return;
+        }
+        try { this.ws.close(1000, "Switching branch context"); } catch (_) {}
+        this.ws = null;
       }
+      this._connectedBranchId = nextBranchId;
+      this._connectedHospitalId = this.options.hospitalId || null;
 
       // Clear any pending reconnect timers
       if (this.reconnectTimer) {
@@ -326,13 +334,20 @@
       this.isCatchingUp = true;
       try {
         const role = this.options?.role || "all";
+        let channelType = role;
         let targetId = null;
-        if (role === "hospital") targetId = this.options?.hospitalId;
-        else if (role === "patient") targetId = this.options?.phone;
+        if (role === "hospital") {
+          targetId = this.options?.hospitalId;
+        } else if (role === "public_display" || role === "display") {
+          channelType = "hospital";
+          targetId = this.options?.hospitalId;
+        } else if (role === "patient") {
+          targetId = this.options?.phone;
+        }
 
         let url = `${this.getBaseHttpUrl()}/ws/events/sync?since_id=${this.lastEventId || 0}&limit=100`;
-        if (role && role !== "all") {
-          url += `&channel_type=${encodeURIComponent(role)}`;
+        if (channelType && channelType !== "all") {
+          url += `&channel_type=${encodeURIComponent(channelType)}`;
         }
         if (targetId) {
           url += `&target_id=${encodeURIComponent(targetId)}`;

@@ -429,9 +429,12 @@ def upgrade(target_engine=None, run_backfill: bool = True):
         # and no primary branch with hospital photo lacks HospitalBranchPhoto, exit fast!
         needs_hosp = db.query(Hospital.id).filter(Hospital.organization_id == None).first() is not None
         needs_doc = db.query(Doctor.id).filter((Doctor.branch_id == None) | (Doctor.doctor_profile_id == None)).first() is not None
-        needs_tok = db.query(Token.id).filter(Token.branch_id == None).first() is not None
+        needs_tok = db.query(Token.id).filter(
+            (Token.branch_id == None) | (Token.organization_id == None) | (Token.branch_name == None)
+        ).first() is not None
         needs_mdoc = db.query(MedicalDocument.id).filter(
-            (MedicalDocument.branch_id == None) | (MedicalDocument.organization_id == None)
+            MedicalDocument.token_id != None,
+            (MedicalDocument.branch_id == None) | (MedicalDocument.organization_id == None),
         ).first() is not None
         needs_stf = db.query(HospitalStaff.id).filter(
             (HospitalStaff.branch_id == None) | (HospitalStaff.organization_id == None)
@@ -536,6 +539,7 @@ def upgrade(target_engine=None, run_backfill: bool = True):
                             branch_id=br.id,
                             photo_type="cover",
                             image_url=hosp.image_url or f"/hospital-photos/hospital_{hosp.id}.jpg",
+                            photo_base64=getattr(hosp, "photo_base64", None),
                             is_cover=True,
                             sort_order=0,
                             caption="Main Branch Facility",
@@ -655,7 +659,7 @@ def upgrade(target_engine=None, run_backfill: bool = True):
             db.query(HospitalClosure).filter(
                 HospitalClosure.hospital_id == hid,
                 HospitalClosure.organization_id == None,
-            ).update({"organization_id": oid, "branch_id": pbr_id}, synchronize_session=False)
+            ).update({"organization_id": oid}, synchronize_session=False)
             db.query(HospitalAnnouncement).filter(
                 HospitalAnnouncement.hospital_id == hid,
                 HospitalAnnouncement.organization_id == None,
@@ -663,6 +667,12 @@ def upgrade(target_engine=None, run_backfill: bool = True):
             db.query(HospitalDirectMessage).filter(
                 HospitalDirectMessage.hospital_id == hid,
                 HospitalDirectMessage.organization_id == None,
+                HospitalDirectMessage.sender_role == "admin",
+            ).update({"organization_id": oid}, synchronize_session=False)
+            db.query(HospitalDirectMessage).filter(
+                HospitalDirectMessage.hospital_id == hid,
+                HospitalDirectMessage.organization_id == None,
+                HospitalDirectMessage.sender_role != "admin",
             ).update({"organization_id": oid, "branch_id": pbr_id}, synchronize_session=False)
 
         db.commit()

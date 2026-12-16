@@ -218,6 +218,7 @@
             *, *::before, *::after { transition: none !important; }
         }
     </style>
+    <script src="./qarovia-realtime.js"></script>
     <script src="./qarovia-instant-nav.js"></script>
     <script src="./qarovia-hospital-roles.js"></script>
     <script src="./hospital-bottom-nav.js"></script>
@@ -615,17 +616,18 @@ async function callNextPatient() {
     button.textContent = "Calling...";
 
     try {
-        const response = await fetch(`${API}/next-patient`, {
+        const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : localStorage.getItem("hospitalActiveBranchId");
+        const params = new URLSearchParams({
+            hospital_id: String(Number(hospitalId)),
+            department: department,
+            doctor: doctor
+        });
+        if (activeBid) {
+            params.set("branch_id", String(Number(activeBid)));
+        }
+        const response = await fetch(`${API}/next-patient?${params.toString()}`, {
             method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                ...getHospitalAuthHeaders()
-            },
-            body: JSON.stringify({
-                hospital_id: Number(hospitalId),
-                department: department,
-                doctor: doctor
-            })
+            headers: getHospitalAuthHeaders()
         });
 
         const data = await response.json();
@@ -634,21 +636,18 @@ async function callNextPatient() {
             throw new Error(data.detail || "Unable to call next patient.");
         }
 
-        if (data.token_number !== undefined && data.token_number !== null) {
-            const patientName = data.patient_name || data.patient || "Patient";
-            showCurrentPatient(data.token_number, patientName);
+        const rawTok = data.token;
+        const calledNum = (data.token_number !== undefined && data.token_number !== null)
+            ? data.token_number
+            : (rawTok && typeof rawTok === "object" ? (rawTok.token_number ?? rawTok.id) : rawTok);
+        const calledPatient = data.patient_name || data.patient || (rawTok && typeof rawTok === "object" ? rawTok.patient_name : null) || "Patient";
+
+        if (calledNum !== undefined && calledNum !== null && String(calledNum).trim() !== "") {
+            showCurrentPatient(calledNum, calledPatient);
 
             alert(
-                "📢 Patient Called\n\nToken: " + data.token_number +
-                "\nPatient: " + patientName
-            );
-        } else if (data.token !== undefined && data.token !== null) {
-            const patientName = data.patient || "Patient";
-            showCurrentPatient(data.token, patientName);
-
-            alert(
-                "📢 Patient Called\n\nToken: " + data.token +
-                "\nPatient: " + patientName
+                "📢 Patient Called\n\nToken: " + calledNum +
+                "\nPatient: " + calledPatient
             );
         } else {
             alert(data.message || "No waiting patients.");
@@ -843,6 +842,33 @@ function hospitalLogout() {
 if (typeof applyHospitalRoleRestrictions === "function") applyHospitalRoleRestrictions();
 if (typeof verifyHospitalSessionRole === "function") verifyHospitalSessionRole();
 loadQueueDepartments();
+
+if (window.QAroviaRealtime) {
+    const ptActiveBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : localStorage.getItem("hospitalActiveBranchId");
+    QAroviaRealtime.connect({
+        role: "hospital",
+        hospitalId: hospitalId,
+        branchId: ptActiveBid ? Number(ptActiveBid) : undefined,
+        token: hospitalToken
+    });
+}
+
+window.addEventListener("qarovia:branch-changed", function(e) {
+    const newBid = e && e.detail ? e.detail.branchId : (typeof getActiveBranchId === "function" ? getActiveBranchId() : null);
+    if (window.QAroviaRealtime) {
+        QAroviaRealtime.connect({
+            role: "hospital",
+            hospitalId: hospitalId,
+            branchId: newBid ? Number(newBid) : undefined,
+            token: hospitalToken
+        });
+    }
+    const tableBody = document.getElementById("patientTableBody");
+    if (tableBody) {
+        tableBody.innerHTML = `<tr><td colspan="6" style="padding:20px;text-align:center;">Select a department and doctor.</td></tr>`;
+    }
+    loadQueueDepartments();
+});
 
 // Smart Adaptive Queue Sync
 window.addEventListener("qarovia:token_update", function() {

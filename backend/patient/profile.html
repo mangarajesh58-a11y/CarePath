@@ -992,7 +992,7 @@ function renderOverviewDashboardHtml(d) {
         ${fam.length ? fam.slice(0, 4).map(m => `
           <div class="list-row">
             <div><strong>${esc(m.full_name)}</strong><div style="font-size:12px;color:var(--muted);">${esc(m.relationship || "Member")}${m.age ? " • " + esc(m.age) + " yrs" : ""}${m.blood_group ? " • " + esc(m.blood_group) : ""}</div></div>
-            <span class="pill ${m.consent_given ? "p-green" : "p-amber"}">${m.consent_given ? "Consent OK" : "Pending"}</span>
+            <span class="pill ${(m.consent_granted ?? m.consent_given) ? "p-green" : "p-amber"}">${(m.consent_granted ?? m.consent_given) ? "Consent OK" : "Pending"}</span>
           </div>`).join("") : `<div style="font-size:13px;color:var(--muted);padding:12px 0;">No family members linked yet. Add members for 1-tap booking.</div>`}
       </section>
 
@@ -1422,12 +1422,26 @@ async function downloadProtectedFile(path, filename) {
     const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${getToken()}` } });
     if (!res.ok) throw new Error(`Download failed (${res.status})`);
     const blob = await res.blob();
+    const safeName = filename || "download";
+    if (window.QaroviaNativeDownload && typeof window.QaroviaNativeDownload.saveBase64File === "function") {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("Could not read downloaded file."));
+        reader.readAsDataURL(blob);
+      });
+      window.QaroviaNativeDownload.saveBase64File(dataUrl, blob.type || "application/octet-stream", safeName);
+      showToast("Saved to Downloads: " + safeName);
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = filename || "download";
+    a.download = safeName;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
   } catch (err) {
     showToast(err.message, false);
   }
@@ -1499,7 +1513,7 @@ async function renderTokenHistory() {
   setLoading();
   try {
     const d = await acFetch("/patient/tokens");
-    const list = d.tokens || [];
+    const list = Array.isArray(d) ? d : (d.tokens || []);
     document.getElementById("wsContent").innerHTML = `
       <div class="ws-head"><h2>🎟️ ${esc(window.qT("m_tokens"))}</h2><a href="my-tokens.html" class="btn btn-primary btn-sm">Full Queue Tracker →</a></div>
       <div class="cards-grid">${list.length ? list.map(t => `

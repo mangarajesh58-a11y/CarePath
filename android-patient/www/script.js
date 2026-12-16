@@ -1575,16 +1575,6 @@ function clearOldBookingData() {
 
         "peopleAhead",
 
-        "token",
-
-        "patientToken",
-
-        "patient_token",
-
-        "refreshToken",
-
-        "refresh_token",
-
         "qarovia_cached_tokens",
 
         "allTokens",
@@ -1668,11 +1658,41 @@ function logout() {
 
         "patientId",
 
+        "patient_id",
+
         "patientName",
+
+        "patient_name",
+
+        "full_name",
 
         "patientEmail",
 
+        "patient_email",
+
         "patientPhone",
+
+        "patient_phone",
+
+        "patient",
+
+        "patient_logged_in",
+
+        "patientToken",
+
+        "patient_token",
+
+        "token",
+
+        "refreshToken",
+
+        "refresh_token",
+
+        "qarovia_cached_tokens",
+
+        "allTokens",
+
+        "patientTokens",
 
         "patientPicture",
 
@@ -1729,16 +1749,6 @@ function logout() {
         "currentToken",
 
         "peopleAhead",
-
-        "token",
-
-        "patientToken",
-
-        "patient_token",
-
-        "refreshToken",
-
-        "refresh_token",
 
         "qarovia_cached_tokens",
 

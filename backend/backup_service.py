@@ -7,6 +7,7 @@ import sys
 import json
 import hashlib
 import datetime
+import secrets
 from datetime import date, timedelta
 from typing import Dict, Any, Optional
 
@@ -98,7 +99,7 @@ def create_hospital_backup(
 
     now_utc = datetime.datetime.utcnow()
     timestamp_str = now_utc.strftime("%Y%m%d_%H%M%S")
-    backup_id = f"bkp_hosp_{hospital_id}_{timestamp_str}"
+    backup_id = f"bkp_hosp_{hospital_id}_{timestamp_str}_{secrets.token_hex(3)}"
 
     record_counts = {
         "hospital_profile": 1,

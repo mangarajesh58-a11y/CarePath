@@ -4708,8 +4708,13 @@ async function handlePatientSendFollowup(e) {
 
     const phone = getActivePatientPhone();
     const name = getActivePatientName();
-    const hospId = patientChatActiveHospitalId || localStorage.getItem("selectedHospitalId") || 15;
+    const hospId = patientChatActiveHospitalId || localStorage.getItem("selectedHospitalId");
     const hospName = patientChatActiveHospitalName || localStorage.getItem("selectedHospitalName") || "Hospital Helpdesk";
+
+    if (!hospId) {
+        alert("Please select a hospital to send a direct inquiry.");
+        return;
+    }
 
     if (!phone) {
         alert("Please save your mobile number first to send messages.");
@@ -4981,12 +4986,32 @@ function handlePatientLogout() {
     if (confirm("Are you sure you want to sign out of Q-Arovia?")) {
         localStorage.removeItem("patient_logged_in");
         localStorage.removeItem("patient_id");
+        localStorage.removeItem("patientId");
         localStorage.removeItem("patient_phone");
+        localStorage.removeItem("patientPhone");
         localStorage.removeItem("patient_name");
+        localStorage.removeItem("patientName");
+        localStorage.removeItem("full_name");
         localStorage.removeItem("patient_email");
+        localStorage.removeItem("patientEmail");
+        localStorage.removeItem("patient");
         localStorage.removeItem("patientToken");
         localStorage.removeItem("patient_token");
         localStorage.removeItem("token");
+        localStorage.removeItem("refreshToken");
+        localStorage.removeItem("refresh_token");
+        localStorage.removeItem("qarovia_cached_tokens");
+        localStorage.removeItem("allTokens");
+        localStorage.removeItem("patientTokens");
+        localStorage.removeItem("qarovia_all_booked_tokens");
+        localStorage.removeItem("lastBookedTokenDetails");
+        try {
+            Object.keys(localStorage).forEach(function (k) {
+                if (k && (k.indexOf("qarovia_chat_cache_") === 0 || k.indexOf("qarovia_cached_tokens") === 0)) {
+                    localStorage.removeItem(k);
+                }
+            });
+        } catch (_) {}
         sessionStorage.clear();
         window.location.replace("index.html");
     }

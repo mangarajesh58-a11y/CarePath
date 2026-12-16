@@ -5,6 +5,7 @@ import android.app.Dialog;
 import android.app.DownloadManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -12,8 +13,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Message;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -31,6 +35,9 @@ import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -195,9 +202,22 @@ public class MainActivity extends BridgeActivity {
         WebView webView = getBridge().getWebView();
         if (webView != null) {
             applyOAuthCompatibleWebSettings(webView, true);
+            webView.addJavascriptInterface(new NativeDownloadBridge(), "QaroviaNativeDownload");
 
             // Handle downloads (prescriptions, medical reports, token slips)
             webView.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
+                if (url != null && url.startsWith("data:")) {
+                    saveDataUrlToDownloads(url, mimetype, URLUtil.guessFileName(url, contentDisposition, mimetype));
+                    return;
+                }
+                if (url != null && url.startsWith("blob:")) {
+                    String safeHint = (contentDisposition != null && !contentDisposition.isEmpty())
+                        ? URLUtil.guessFileName(url, contentDisposition, mimetype)
+                        : ("qarovia-download-" + System.currentTimeMillis());
+                    String js = "(function(){fetch('" + url.replace("'", "\\'") + "').then(r=>r.blob()).then(b=>{var rd=new FileReader();rd.onloadend=function(){if(window.QaroviaNativeDownload)window.QaroviaNativeDownload.saveBase64File(String(rd.result||''),b.type||'" + (mimetype != null ? mimetype.replace("'", "") : "application/octet-stream") + "','" + safeHint.replace("'", "") + "');};rd.readAsDataURL(b);}).catch(function(){});})();";
+                    webView.post(() -> webView.evaluateJavascript(js, null));
+                    return;
+                }
                 try {
                     DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
                     request.setMimeType(mimetype);
@@ -393,6 +413,52 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+    }
+
+    private class NativeDownloadBridge {
+        @JavascriptInterface
+        public void saveBase64File(String dataUrl, String mimeType, String fileName) {
+            saveDataUrlToDownloads(dataUrl, mimeType, fileName);
+        }
+    }
+
+    private void saveDataUrlToDownloads(String dataUrl, String mimeType, String rawFileName) {
+        try {
+            if (dataUrl == null || dataUrl.isEmpty()) return;
+            String base64Payload = dataUrl.contains(",") ? dataUrl.substring(dataUrl.indexOf(",") + 1) : dataUrl;
+            byte[] decoded = Base64.decode(base64Payload, Base64.DEFAULT);
+            String cleanName = (rawFileName != null && !rawFileName.trim().isEmpty())
+                ? rawFileName.trim().replaceAll("[^a-zA-Z0-9._-]", "_")
+                : ("qarovia-" + System.currentTimeMillis() + ".bin");
+            String resolvedMime = (mimeType != null && !mimeType.trim().isEmpty()) ? mimeType : "application/octet-stream";
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, cleanName);
+                values.put(MediaStore.Downloads.MIME_TYPE, resolvedMime);
+                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri != null) {
+                    try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                        if (os != null) {
+                            os.write(decoded);
+                            os.flush();
+                        }
+                    }
+                }
+            } else {
+                File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                if (!dir.exists()) dir.mkdirs();
+                File out = new File(dir, cleanName);
+                try (FileOutputStream fos = new FileOutputStream(out)) {
+                    fos.write(decoded);
+                    fos.flush();
+                }
+            }
+            runOnUiThread(() -> Toast.makeText(getApplicationContext(), "Saved to Downloads: " + cleanName, Toast.LENGTH_SHORT).show());
+        } catch (Exception e) {
+            runOnUiThread(() -> Toast.makeText(getApplicationContext(), "Unable to save file to Downloads.", Toast.LENGTH_SHORT).show());
+        }
     }
 
     @Override

@@ -79,15 +79,21 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ identifier: identifier, reason: document.getElementById("deleteReason")?.value || "" })
         });
+        const data = await res.json().catch(() => ({}));
 
         alertBox.style.display = "block";
-        alertBox.className = "alert-box alert-success";
-        alertBox.innerHTML = "<strong>✅ Deletion Request Submitted:</strong> Your account deletion request has been recorded. Your profile, prescription files, and inquiry data will be permanently wiped from Q-Arovia systems.";
-        document.getElementById("accountDeletionForm").reset();
+        if (!res.ok) {
+          alertBox.className = "alert-box alert-error";
+          alertBox.textContent = data.detail || data.message || `Unable to submit deletion request (HTTP ${res.status}).`;
+        } else {
+          alertBox.className = "alert-box alert-success";
+          alertBox.innerHTML = "<strong>✅ " + (data.message ? String(data.message).replace(/</g, "&lt;") : "Deletion Request Submitted:") + "</strong>";
+          document.getElementById("accountDeletionForm").reset();
+        }
       } catch (err) {
         alertBox.style.display = "block";
-        alertBox.className = "alert-box alert-success";
-        alertBox.innerHTML = "<strong>✅ Deletion Request Received:</strong> Your request has been queued. If you are signed into the app, you can also delete your account instantly from Profile → Delete My Account.";
+        alertBox.className = "alert-box alert-error";
+        alertBox.textContent = "Network error while submitting deletion request. Please sign in to the app and delete your account from Profile → Delete My Account.";
       } finally {
         btn.disabled = false;
         btn.textContent = "Confirm & Request Account Deletion";

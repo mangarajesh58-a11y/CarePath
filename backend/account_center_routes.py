@@ -2335,7 +2335,8 @@ def build_account_center_router(
                     "age": fm.age,
                     "gender": fm.gender,
                     "blood_group": fm.blood_group,
-                    "consent_given": bool(fm.consent_given),
+                    "consent_granted": bool(getattr(fm, "consent_granted", False)),
+                    "consent_given": bool(getattr(fm, "consent_granted", False)),
                 }
                 for fm in family_rows[:8]
             ],

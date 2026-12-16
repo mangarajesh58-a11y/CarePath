@@ -46,6 +46,7 @@ class QAroviaCommissionRulesTests(unittest.TestCase):
         # Cleanup test records
         try:
             cls.db.query(Token).filter(Token.id.in_([88801, 88802, 88803])).delete(synchronize_session=False)
+            cls.db.query(Hospital).filter(Hospital.id == 88800).delete(synchronize_session=False)
             cls.db.query(AdminAuditLog).filter(AdminAuditLog.target_id == "commission_percentage").delete(synchronize_session=False)
             cls.db.commit()
         except Exception:
@@ -244,10 +245,23 @@ class QAroviaCommissionRulesTests(unittest.TestCase):
         self.db.query(Token).filter(Token.id == 88801).delete(synchronize_session=False)
         self.db.commit()
 
-        # Find any existing hospital or use dummy
+        # Find any existing hospital or create an isolated test hospital
         hosp = self.db.query(Hospital).first()
-        hosp_id = hosp.id if hosp else 1
-        hosp_name = hosp.name if hosp else "Test Hospital"
+        if not hosp:
+            hosp = Hospital(
+                id=88800,
+                name="Commission Rule Test Hospital",
+                email="comm_rule_hosp@qarovia.test",
+                phone="9000088800",
+                city="Hyderabad",
+                approval_status="APPROVED",
+                is_published=True,
+            )
+            self.db.add(hosp)
+            self.db.commit()
+            self.db.refresh(hosp)
+        hosp_id = hosp.id
+        hosp_name = hosp.name
 
         token_1 = Token(
             id=88801,

@@ -206,9 +206,10 @@ from unified_centers_routes import (
     build_unified_centers_router,
     check_hospital_perm,
     has_hospital_perm,
+    check_admin_perm,
     ADMIN_ROLE_DEFAULTS,
 )
-from fastapi.responses import FileResponse, Response, JSONResponse
+from fastapi.responses import FileResponse, Response, JSONResponse, RedirectResponse
 
 import mimetypes
 
@@ -514,6 +515,8 @@ def _verify_active_actor_and_session(payload: dict, db: Optional[Session] = None
                     raise HTTPException(status_code=403, detail="Patient account is suspended or deactivated.")
                 if not resolved_email and getattr(pat, "email", None):
                     resolved_email = pat.email
+            elif sid is not None or dist_cache_get(f"deleted_patient:{user_id}", db=db_session):
+                raise HTTPException(status_code=401, detail="Patient account has been deactivated.")
         elif role == "hospital":
             hosp = db_session.query(Hospital).filter(Hospital.id == user_id).first()
             if hosp:
@@ -525,6 +528,8 @@ def _verify_active_actor_and_session(payload: dict, db: Optional[Session] = None
                     organization_id = getattr(hosp, "organization_id", None)
                 if not resolved_email and getattr(hosp, "email", None):
                     resolved_email = hosp.email
+            elif sid is not None:
+                raise HTTPException(status_code=401, detail="Hospital account has been deactivated.")
             if staff_id is not None:
                 try:
                     staff_int = int(staff_id)
@@ -575,9 +580,13 @@ def _verify_active_actor_and_session(payload: dict, db: Optional[Session] = None
                     try:
                         permissions = json.loads(adm.permissions_json)
                     except Exception:
-                        pass
+                        permissions = None
+                if not permissions:
+                    permissions = ADMIN_ROLE_DEFAULTS.get((admin_role or "superadmin").strip().lower(), [])
                 if not resolved_email and getattr(adm, "email", None):
                     resolved_email = adm.email
+            elif sid is not None:
+                raise HTTPException(status_code=403, detail="Admin account is inactive or suspended.")
     finally:
         if own_db:
             db_session.close()
@@ -805,6 +814,29 @@ def rotate_user_session(
                 "account_role": "hospital_owner",
                 "organization_id": getattr(hosp, "organization_id", None),
             }
+    elif session.role == "admin":
+        adm = db.query(Admin).filter(Admin.id == session.user_id).first()
+        if not adm or getattr(adm, "is_deleted", False) or not getattr(adm, "is_active", True):
+            session.is_revoked = True
+            db.commit()
+            raise HTTPException(status_code=403, detail="Admin account is inactive or suspended.")
+        adm_role = (getattr(adm, "role", None) or "superadmin").strip().lower()
+        try:
+            adm_perms = json.loads(adm.permissions_json) if getattr(adm, "permissions_json", None) else None
+        except Exception:
+            adm_perms = None
+        if not adm_perms:
+            adm_perms = ADMIN_ROLE_DEFAULTS.get(adm_role, [])
+        refresh_extra_claims = {
+            "admin_role": adm_role,
+            "permissions": adm_perms,
+        }
+    elif session.role == "patient":
+        pat = db.query(Patient).filter(Patient.id == session.user_id).first()
+        if not pat or getattr(pat, "is_deleted", False) or str(getattr(pat, "account_status", "") or "").upper() in ("SUSPENDED", "ARCHIVED", "DEACTIVATED"):
+            session.is_revoked = True
+            db.commit()
+            raise HTTPException(status_code=401, detail="Patient account has been deactivated.")
 
     # Invalidate current token (one-time use rotation)
     session.is_revoked = True
@@ -1027,6 +1059,38 @@ def resolve_hospital_branch_scope(
             detail="You do not have permission to access another branch's resources.",
         )
     return int(assigned_bid) if assigned_bid is not None else None
+
+
+def check_branch_entity_access(
+    db: Session,
+    current_user: dict,
+    entity_branch_id: Optional[int],
+    *,
+    org_wide_owner_only: bool = False,
+) -> Optional[int]:
+    """
+    Validates branch access against an existing entity whose branch_id may be None (legacy/org-wide).
+    Prevents branch_manager / hospital_staff from mutating org-wide records or another branch's unlinked records.
+    """
+    acc_role = current_user.get("account_role") or _resolve_hospital_account_role(
+        current_user.get("staff_id"), current_user.get("staff_role")
+    )
+    if acc_role == "hospital_owner":
+        return resolve_hospital_branch_scope(db, current_user, entity_branch_id)
+    assigned_bid = resolve_hospital_branch_scope(db, current_user, None)
+    if entity_branch_id is None:
+        if org_wide_owner_only or not _is_primary_branch(db, assigned_bid):
+            raise HTTPException(
+                status_code=403,
+                detail="Only the Hospital Owner can modify organization-wide records.",
+            )
+        return assigned_bid
+    if int(entity_branch_id) != int(assigned_bid):
+        raise HTTPException(
+            status_code=403,
+            detail="You do not have permission to access another branch's resources.",
+        )
+    return assigned_bid
 
 
 def _is_primary_branch(db: Session, branch_id: Optional[int]) -> bool:
@@ -2658,6 +2722,78 @@ def run_database_migration():
 
         "hospital_amount":
             "NUMERIC(10, 2) DEFAULT 0.00",
+
+        "booking_type":
+            "VARCHAR(32) DEFAULT 'ONLINE' NULL",
+
+        "hospital_token_fee":
+            "NUMERIC(10, 2) DEFAULT 0.00",
+
+        "gst_percentage":
+            "NUMERIC(5, 2) DEFAULT 18.00",
+
+        "gst_amount":
+            "NUMERIC(10, 2) DEFAULT 0.00",
+
+        "gateway_fee_percentage":
+            "NUMERIC(5, 2) DEFAULT 2.00",
+
+        "gateway_fee_gst":
+            "NUMERIC(5, 2) DEFAULT 18.00",
+
+        "gateway_fee_amount":
+            "NUMERIC(10, 2) DEFAULT 0.00",
+
+        "total_extra_fee":
+            "NUMERIC(10, 2) DEFAULT 0.00",
+
+        "final_amount":
+            "NUMERIC(10, 2) DEFAULT 0.00",
+
+        "fee_configuration_version":
+            "INTEGER DEFAULT 1 NULL",
+
+        "cashfree_order_id":
+            "VARCHAR(255) NULL",
+
+        "cashfree_payment_id":
+            "VARCHAR(255) NULL",
+
+        "refund_status":
+            "VARCHAR(50) NULL",
+
+        "refund_amount":
+            "NUMERIC(10, 2) NULL",
+
+        "cashfree_refund_id":
+            "VARCHAR(255) NULL",
+
+        "offer_id":
+            "INTEGER NULL",
+
+        "coupon_code":
+            "VARCHAR(64) NULL",
+
+        "original_consultation_fee":
+            "NUMERIC(10, 2) NULL",
+
+        "hospital_discount":
+            "NUMERIC(10, 2) DEFAULT 0.00",
+
+        "platform_discount":
+            "NUMERIC(10, 2) DEFAULT 0.00",
+
+        "bank_discount":
+            "NUMERIC(10, 2) DEFAULT 0.00",
+
+        "total_discount":
+            "NUMERIC(10, 2) DEFAULT 0.00",
+
+        "commission_basis":
+            "VARCHAR(64) NULL",
+
+        "family_member_id":
+            "INTEGER NULL",
 
         "created_at":
             "TIMESTAMP NULL",
@@ -4706,17 +4842,15 @@ def list_user_sessions(
     current_user: dict = Depends(get_current_user),
 ):
     """Lists all active sessions for the authenticated user (QA-AUTH-001)."""
-    sessions = (
-        db.query(UserSession)
-        .filter(
-            UserSession.user_id == current_user["user_id"],
-            UserSession.role == current_user["role"],
-            UserSession.is_revoked == False,
-            UserSession.expires_at > datetime.utcnow(),
-        )
-        .order_by(UserSession.last_active.desc())
-        .all()
+    q = db.query(UserSession).filter(
+        UserSession.user_id == current_user["user_id"],
+        UserSession.role == current_user["role"],
+        UserSession.is_revoked == False,
+        UserSession.expires_at > datetime.utcnow(),
     )
+    if current_user["role"] == "hospital" and current_user.get("staff_id") is not None:
+        q = q.filter(UserSession.device_info.like(f"%| staff:{int(current_user['staff_id'])}"))
+    sessions = q.order_by(UserSession.last_active.desc()).all()
 
     return {
         "success": True,
@@ -4741,15 +4875,14 @@ def revoke_specific_session(
     current_user: dict = Depends(get_current_user),
 ):
     """Revokes a specific session owned by the authenticated user (QA-AUTH-001)."""
-    session = (
-        db.query(UserSession)
-        .filter(
-            UserSession.id == session_id,
-            UserSession.user_id == current_user["user_id"],
-            UserSession.role == current_user["role"],
-        )
-        .first()
+    q = db.query(UserSession).filter(
+        UserSession.id == session_id,
+        UserSession.user_id == current_user["user_id"],
+        UserSession.role == current_user["role"],
     )
+    if current_user["role"] == "hospital" and current_user.get("staff_id") is not None:
+        q = q.filter(UserSession.device_info.like(f"%| staff:{int(current_user['staff_id'])}"))
+    session = q.first()
     if not session:
         raise HTTPException(status_code=404, detail="Session not found.")
     session.is_revoked = True
@@ -5556,6 +5689,20 @@ def format_time_12h(time_str: str | None) -> str | None:
     except Exception:
         return time_str
 
+def resolve_doctor_effective_fee(doctor, hospital=None, branch=None) -> int:
+    """Authoritative consultation fee: explicit doctor fee -> branch fee -> hospital fee -> 0."""
+    doc_fee = getattr(doctor, "token_fee", None)
+    if doc_fee is not None and float(doc_fee) >= 0:
+        return int(round(float(doc_fee)))
+    br_fee = getattr(branch, "token_fee", None) if branch else None
+    if br_fee is not None and float(br_fee) >= 0:
+        return int(round(float(br_fee)))
+    hosp_fee = getattr(hospital, "token_fee", None) if hospital else None
+    if hosp_fee is not None and float(hosp_fee) >= 0:
+        return int(round(float(hosp_fee)))
+    return 0
+
+
 def doctor_to_dict(doctor, hospital=None, branch=None):
 
     start_12h = format_time_12h(doctor.start_time)
@@ -6343,12 +6490,12 @@ def reset_doctor_queue(
         acc_role = current_user.get("account_role") or _resolve_hospital_account_role(
             current_user.get("staff_id"), current_user.get("staff_role")
         )
-        if acc_role == "hospital_staff" or (acc_role == "branch_manager" and not current_user.get("can_view_finance")):
+        if acc_role == "hospital_staff":
             raise HTTPException(
                 status_code=403,
-                detail="Hospital Owner permission required to access financial collection history.",
+                detail="Hospital Owner or Branch Manager permission required to reset doctor queues.",
             )
-        check_hospital_perm(current_user, "finance")
+        check_hospital_perm(current_user, "queue")
         scoped_branch_id = resolve_hospital_branch_scope(db, current_user, branch_id)
     auth_user_id = current_user.get("user_id")
 
@@ -6840,10 +6987,17 @@ class PatientDeletionRequest(BaseModel):
 @app.post("/patients/request-account-deletion/")
 def request_patient_account_deletion_public(
     data: PatientDeletionRequest,
+    request: Request,
     db: Session = Depends(get_db),
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_security),
 ):
     """Google Play Store compliant web endpoint for patient account deletion requests with verified identity."""
+    check_login_rate_limit(request)
+    if not (credentials and credentials.credentials) and not data.password and not data.otp:
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized account deletion request. Please provide your patient account password, a verified OTP, or log in to confirm deletion.",
+        )
     ident = data.identifier.strip().lower()
     patient = db.query(Patient).filter(
         (func.lower(Patient.email) == ident) | (Patient.phone == ident)
@@ -6870,22 +7024,32 @@ def request_patient_account_deletion_public(
         if verify_password(data.password, patient.password):
             auth_verified = True
 
-    if not auth_verified and data.otp:
+    if not auth_verified and data.otp and patient.email:
         clean_otp = data.otp.strip()
         otp_record = (
             db.query(RegistrationOTP)
             .filter(
-                RegistrationOTP.contact_value == patient.email,
+                RegistrationOTP.role == "patient",
+                RegistrationOTP.contact_value == patient.email.strip().lower(),
                 RegistrationOTP.verified == False,
             )
             .order_by(RegistrationOTP.created_at.desc())
             .first()
         )
-        if otp_record and otp_record.expires_at > datetime.utcnow():
-            submitted_hash = hashlib.sha256(clean_otp.encode()).hexdigest()
-            if hmac.compare_digest(submitted_hash, otp_record.otp_hash):
+        if otp_record and otp_record.expires_at > datetime.utcnow() and (otp_record.attempts or 0) < 5:
+            otp_record.attempts = (otp_record.attempts or 0) + 1
+            otp_hash_str = str(otp_record.otp_hash or "")
+            otp_matched = False
+            if otp_hash_str.startswith("$2"):
+                otp_matched = verify_password(clean_otp, otp_hash_str)
+            else:
+                submitted_hash = hashlib.sha256(clean_otp.encode()).hexdigest()
+                otp_matched = hmac.compare_digest(submitted_hash, otp_hash_str)
+            if otp_matched:
                 auth_verified = True
                 db.delete(otp_record)
+            else:
+                db.commit()
 
     if not auth_verified:
         raise HTTPException(
@@ -6894,9 +7058,11 @@ def request_patient_account_deletion_public(
         )
 
     try:
-        db.query(PatientInquiry).filter(PatientInquiry.patient_id == patient.id).delete(synchronize_session=False)
+        db.query(HospitalDirectMessage).filter(HospitalDirectMessage.patient_id == patient.id).delete(synchronize_session=False)
+        db.query(UserSession).filter(UserSession.user_id == patient.id, UserSession.role == "patient").update({"is_revoked": True}, synchronize_session=False)
+        dist_cache_set(f"deleted_patient:{patient.id}", "1", ttl_seconds=86400 * 365, db=db)
     except Exception as e:
-        logging.warning("Error deleting inquiries for patient %s: %s", patient.id, e)
+        logging.warning("Error cleaning up data for patient %s: %s", patient.id, e)
     db.delete(patient)
     db.commit()
     return {
@@ -6917,9 +7083,11 @@ def delete_current_patient_account(
         raise HTTPException(status_code=404, detail="Patient account not found")
 
     try:
-        db.query(PatientInquiry).filter(PatientInquiry.patient_id == patient_id).delete(synchronize_session=False)
+        db.query(HospitalDirectMessage).filter(HospitalDirectMessage.patient_id == patient_id).delete(synchronize_session=False)
+        db.query(UserSession).filter(UserSession.user_id == patient_id, UserSession.role == "patient").update({"is_revoked": True}, synchronize_session=False)
+        dist_cache_set(f"deleted_patient:{patient_id}", "1", ttl_seconds=86400 * 365, db=db)
     except Exception as e:
-        logging.warning("Error deleting inquiries: %s", e)
+        logging.warning("Error cleaning up patient data: %s", e)
 
     db.delete(patient)
     db.commit()
@@ -7064,6 +7232,7 @@ def update_current_patient_profile(
 @app.patch("/patients/profile/")
 def update_patient_profile(
     data: PatientProfileUpdate,
+    request: Request,
     db: Session = Depends(get_db),
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_security),
 ):
@@ -7125,9 +7294,20 @@ def update_patient_profile(
             detail="Unable to update patient profile",
         )
 
+    access_token, refresh_token, _ = create_user_session(
+        db=db,
+        user_id=patient.id,
+        role="patient",
+        request=request,
+    )
+
     return {
         "success": True,
         "message": "Patient profile updated successfully",
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "bearer",
+        "expires_in": JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         "patient": {
             "id": patient.id,
             "full_name": patient.full_name,
@@ -7158,12 +7338,16 @@ def get_authenticated_user_profile(
         hospital = db.query(Hospital).filter(Hospital.id == user_id).first()
         if not hospital or getattr(hospital, "is_deleted", False):
             raise HTTPException(status_code=401, detail="Hospital account has been deactivated or deleted.")
+        can_fin = (current_user.get("staff_id") is None) or bool(current_user.get("can_view_finance", False))
         return {
             "success": True,
             "authenticated": True,
             "role": "hospital",
+            "account_role": get_hospital_account_role(current_user),
+            "branch_id": current_user.get("branch_id"),
+            "organization_id": current_user.get("organization_id") or getattr(hospital, "organization_id", None),
             "user_id": hospital.id,
-            "hospital": hospital_to_dict(hospital),
+            "hospital": hospital_to_dict(hospital, include_finance=can_fin),
         }
     elif role == "patient":
         patient = db.query(Patient).filter(Patient.id == user_id).first()
@@ -7269,6 +7453,7 @@ def generic_google_login(
                 func.lower(Hospital.email) == email,
                 Hospital.approval_status == "APPROVED",
                 Hospital.is_published == True,
+                or_(Hospital.is_deleted == False, Hospital.is_deleted.is_(None)),
             )
             .first()
         )
@@ -7281,22 +7466,37 @@ def generic_google_login(
                     "with this Google email."
                 ),
             )
+        if str(getattr(hospital, "account_status", "ACTIVE") or "").upper() in ("SUSPENDED", "DEACTIVATED"):
+            raise HTTPException(status_code=403, detail="Hospital account is suspended or deactivated.")
 
         hospital.google_id = google_id
-
+        org, pbr = ensure_hospital_org_and_primary_branch(db, hospital)
         db.commit()
         db.refresh(hospital)
+
+        branches = db.query(HospitalBranch).filter(
+            HospitalBranch.hospital_id == hospital.id,
+            HospitalBranch.is_active == True,
+        ).order_by(HospitalBranch.is_primary.desc(), HospitalBranch.id.asc()).all()
 
         access_token, refresh_token, session = create_user_session(
             db=db,
             user_id=hospital.id,
             role="hospital",
             request=request,
+            extra_claims={
+                "account_role": "hospital_owner",
+                "organization_id": org.id,
+            },
         )
 
         return {
             "success": True,
             "role": "hospital",
+            "account_role": "hospital_owner",
+            "organization_id": org.id,
+            "branch_id": pbr.id if pbr else None,
+            "branches": [{"id": b.id, "branch_name": b.branch_name, "branch_code": b.branch_code, "is_primary": bool(b.is_primary)} for b in branches],
             "message": "Google login successful",
             "access_token": access_token,
             "refresh_token": refresh_token,
@@ -7324,12 +7524,26 @@ def generic_google_login(
                     "not registered as an admin."
                 ),
             )
+        if getattr(admin, "is_deleted", False) or not getattr(admin, "is_active", True):
+            raise HTTPException(status_code=403, detail="Admin account is disabled or suspended.")
+
+        adm_role = (getattr(admin, "role", None) or "superadmin").strip().lower()
+        try:
+            adm_perms = json.loads(admin.permissions_json) if getattr(admin, "permissions_json", None) else None
+        except Exception:
+            adm_perms = None
+        if not adm_perms:
+            adm_perms = ADMIN_ROLE_DEFAULTS.get(adm_role, [])
 
         access_token, refresh_token, session = create_user_session(
             db=db,
             user_id=admin.id,
             role="admin",
             request=request,
+            extra_claims={
+                "admin_role": adm_role,
+                "permissions": adm_perms,
+            },
         )
 
         return {
@@ -7342,7 +7556,10 @@ def generic_google_login(
             "expires_in": JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
             "admin": {
                 "id": admin.id,
+                "name": admin.name,
                 "email": admin.email,
+                "role": adm_role,
+                "permissions": adm_perms,
             },
         }
 
@@ -7937,7 +8154,7 @@ async def register_hospital(
                 bank_account_number=clean_account_number,
                 bank_ifsc=clean_ifsc,
                 bank_account_holder=clean_account_name or hospital.name,
-                upi_vpa=clean_upi,
+                upi_id=clean_upi,
             )
             hospital.cashfree_vendor_id = cf_res.get("vendor_id") or vendor_id
             if cf_res.get("status"):
@@ -8914,7 +9131,7 @@ def delete_doctor(
             status_code=403,
             detail="You cannot delete another hospital's doctor",
         )
-    resolve_hospital_branch_scope(db, current_user, getattr(doctor, "branch_id", None))
+    check_branch_entity_access(db, current_user, getattr(doctor, "branch_id", None))
 
     db.delete(doctor)
     db.commit()
@@ -8942,7 +9159,7 @@ def update_doctor(
         raise HTTPException(status_code=404, detail="Doctor not found")
     if doctor.hospital_id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="You do not have permission to manage this doctor.")
-    resolve_hospital_branch_scope(db, current_user, getattr(doctor, "branch_id", None))
+    check_branch_entity_access(db, current_user, getattr(doctor, "branch_id", None))
 
     if getattr(data, "branch_id", None) is not None:
         scoped = resolve_hospital_branch_scope(db, current_user, data.branch_id)
@@ -8993,7 +9210,7 @@ def toggle_doctor_availability_endpoint(
         raise HTTPException(status_code=404, detail="Doctor not found")
     if doctor.hospital_id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="You do not have permission to manage this doctor.")
-    resolve_hospital_branch_scope(db, current_user, getattr(doctor, "branch_id", None))
+    check_branch_entity_access(db, current_user, getattr(doctor, "branch_id", None))
 
     doctor.is_available = not bool(doctor.is_available)
     db.commit()
@@ -9320,6 +9537,32 @@ def save_hospital_location(
 # HOSPITAL DEPARTMENTS
 # ============================================================
 
+def _is_hospital_publicly_visible(hospital) -> bool:
+    return bool(
+        hospital
+        and str(getattr(hospital, "approval_status", "") or "").upper() == "APPROVED"
+        and bool(getattr(hospital, "is_published", False))
+        and not bool(getattr(hospital, "is_deleted", False))
+    )
+
+
+def _caller_is_hospital_owner_or_admin(credentials: Optional[HTTPAuthorizationCredentials], hospital_id: int, db: Session) -> Optional[dict]:
+    if not credentials or not credentials.credentials:
+        return None
+    try:
+        payload = verify_and_decode_jwt(credentials.credentials.strip())
+        actor = _verify_active_actor_and_session(payload, db=db)
+        if actor.get("role") == "admin":
+            return actor
+        if actor.get("role") == "hospital" and int(actor.get("user_id") or 0) == int(hospital_id):
+            return actor
+    except HTTPException:
+        raise
+    except Exception:
+        return None
+    return None
+
+
 @app.get(
     "/hospitals/{hospital_id}/departments"
 )
@@ -9327,7 +9570,9 @@ def get_departments(
     hospital_id: int,
     branch_id: Optional[int] = None,
     db: Session = Depends(get_db),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_security),
 ):
+    actor = _caller_is_hospital_owner_or_admin(credentials, hospital_id, db)
 
     hospital = (
         db.query(Hospital)
@@ -9338,7 +9583,7 @@ def get_departments(
         .first()
     )
 
-    if not hospital:
+    if not hospital or (not actor and not _is_hospital_publicly_visible(hospital)):
 
         raise HTTPException(
             status_code=404,
@@ -9496,6 +9741,7 @@ def get_hospital_doctors(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_security),
 ):
     effective_branch_id = branch_id
+    actor = None
     if credentials and credentials.credentials:
         try:
             payload = verify_and_decode_jwt(credentials.credentials.strip())
@@ -9507,9 +9753,10 @@ def get_hospital_doctors(
         except HTTPException:
             raise
         except Exception:
-            pass
+            actor = None
 
-    cache_key = f"hosp_{hospital_id}_{effective_branch_id}_{department}"
+    is_priv = bool(actor and (actor.get("role") == "admin" or (actor.get("role") == "hospital" and int(actor.get("user_id") or 0) == int(hospital_id))))
+    cache_key = f"hosp_{hospital_id}_{effective_branch_id}_{department}_{'priv' if is_priv else 'pub'}"
     cached = get_cached_doctors(cache_key, db=db)
     if cached is not None:
         if response:
@@ -9526,7 +9773,7 @@ def get_hospital_doctors(
         .first()
     )
 
-    if not hospital:
+    if not hospital or (not is_priv and not _is_hospital_publicly_visible(hospital)):
         raise HTTPException(
             status_code=404,
             detail="Hospital not found",
@@ -9581,6 +9828,7 @@ def get_hospital_doctors(
 def get_doctor_by_id(
     doctor_id: int,
     db: Session = Depends(get_db),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_security),
 ):
     doctor = db.query(Doctor).filter(Doctor.id == doctor_id).first()
     if not doctor:
@@ -9589,6 +9837,9 @@ def get_doctor_by_id(
             detail="Doctor not found",
         )
     hospital = db.query(Hospital).filter(Hospital.id == doctor.hospital_id).first()
+    actor = _caller_is_hospital_owner_or_admin(credentials, doctor.hospital_id, db) if hospital else None
+    if not hospital or (not actor and not _is_hospital_publicly_visible(hospital)):
+        raise HTTPException(status_code=404, detail="Doctor not found or hospital unavailable")
     br = db.query(HospitalBranch).filter(HospitalBranch.id == doctor.branch_id).first() if getattr(doctor, "branch_id", None) else None
     return doctor_to_dict(doctor, hospital, br)
 
@@ -10220,11 +10471,11 @@ def save_payment_account(
             hospital.payment_account_status = cashfree_response.get("status") or "ACTIVE"
         except Exception as cf_err:
             logging.warning("Cashfree vendor creation deferred: %s", cf_err)
-            hospital.cashfree_vendor_id = vendor_id
+            hospital.cashfree_vendor_id = None
             hospital.payment_account_status = "SAVED_LOCAL"
 
     else:
-        # Vendor already exists
+        # Vendor already exists in Cashfree
         hospital.payment_account_status = "ACTIVE"
 
     db.commit()
@@ -10399,8 +10650,7 @@ def create_cashfree_order(
             detail=f"Daily patient booking capacity of {daily_cap} reached for Dr. {doctor.name} on {target_appt_date}. Please choose another date or doctor.",
         )
 
-    raw_doc_fee = getattr(doctor, "token_fee", None)
-    doctor_token_fee = int(raw_doc_fee) if (raw_doc_fee is not None and raw_doc_fee >= 0) else 0
+    doctor_token_fee = resolve_doctor_effective_fee(doctor, hospital, target_branch)
     platform_fee = get_current_platform_fee(db)
 
     # Genuine Membership Benefit Enforcement: waive platform fee if patient holds active Plus pass
@@ -10420,16 +10670,13 @@ def create_cashfree_order(
 
     base_total_amount = doctor_token_fee + platform_fee
 
-    if base_total_amount <= 0:
-        raise HTTPException(status_code=400, detail="Invalid payment amount")
-
     order_id = f"qarovia_{hospital.id}_{secrets.token_hex(8)}"
 
     reserved_red = None
     offer_fin = None
     total_amount_dec = Decimal(str(base_total_amount)).quantize(TWOPLACES)
     coupon_input = (getattr(data, "coupon_code", None) or "").strip().upper()
-    if coupon_input:
+    if coupon_input and base_total_amount > 0:
         comm_pct = Decimal(str(get_current_commission_percentage(db)))
         try:
             reserved_red, offer_fin = reserve_offer_redemption(
@@ -10453,8 +10700,8 @@ def create_cashfree_order(
             db.rollback()
             raise HTTPException(status_code=400, detail=str(err))
 
-    # Zero-rupee checkout bypass when a 100%-discount offer reduces total payable to ₹0.00
-    if total_amount_dec <= Decimal("0.00") and reserved_red is not None:
+    # Zero-rupee checkout bypass when a 100%-discount offer or ₹0 fee + Plus membership yields ₹0.00
+    if total_amount_dec <= Decimal("0.00"):
         existing_zero = db.query(Token).filter(Token.cashfree_order_id == order_id).first()
         if existing_zero:
             return {
@@ -10508,7 +10755,8 @@ def create_cashfree_order(
         )
         db.add(zero_tok)
         db.flush()
-        confirm_offer_redemption(db, order_id, zero_tok)
+        if reserved_red:
+            confirm_offer_redemption(db, order_id, zero_tok)
         db.commit()
         db.refresh(zero_tok)
         return {
@@ -10521,12 +10769,12 @@ def create_cashfree_order(
             "platform_fee": platform_fee,
             "total_amount": 0.0,
             "original_consultation_fee": float(doctor_token_fee),
-            "coupon_code": reserved_red.coupon_code,
-            "hospital_discount": float(reserved_red.hospital_discount or 0),
-            "platform_discount": float(reserved_red.platform_discount or 0),
-            "bank_discount": float(reserved_red.bank_discount or 0),
-            "total_discount": float(reserved_red.total_discount or 0),
-            "redemption_id": reserved_red.id,
+            "coupon_code": reserved_red.coupon_code if reserved_red else None,
+            "hospital_discount": float(reserved_red.hospital_discount or 0) if reserved_red else 0.0,
+            "platform_discount": float(reserved_red.platform_discount or 0) if reserved_red else 0.0,
+            "bank_discount": float(reserved_red.bank_discount or 0) if reserved_red else 0.0,
+            "total_discount": float(reserved_red.total_discount or 0) if reserved_red else 0.0,
+            "redemption_id": reserved_red.id if reserved_red else None,
             "token": token_to_dict(zero_tok),
         }
 
@@ -10541,6 +10789,7 @@ def create_cashfree_order(
         "branch_id": str(target_branch.id) if target_branch else "",
         "organization_id": str(getattr(hospital, "organization_id", "") or ""),
         "doctor_id": str(doctor.id),
+        "appointment_date": str(target_appt_date),
         "token_fee": str(doctor_token_fee),
         "platform_fee": str(platform_fee),
         "total_amount": str(total_amount_dec),
@@ -10716,11 +10965,13 @@ def execute_cashfree_refund(db: Session, token: Token, reason: str) -> dict:
     # Free or walk-in consultation without cashfree order
     if not token.cashfree_order_id or (token.total_amount or 0) <= 0:
         token.payment_status = "refunded"
+        token.refund_status = "SUCCESS"
+        token.refund_amount = q_dec(token.final_amount if token.final_amount is not None else token.total_amount or 0)
         token.notes = (token.notes or "") + f" [Refund recorded: Free/Counter consultation, Reason: {reason}]"
         refund_offer_redemption(
             db,
             token,
-            q_dec(token.final_amount if token.final_amount is not None else token.total_amount or 0),
+            token.refund_amount,
             reason,
         )
         db.commit()
@@ -10729,6 +10980,8 @@ def execute_cashfree_refund(db: Session, token: Token, reason: str) -> dict:
     if not CASHFREE_CLIENT_ID or not CASHFREE_CLIENT_SECRET:
         logging.error("Cashfree credentials missing for refund execution.")
         token.payment_status = "refund_pending"
+        token.refund_status = "PENDING"
+        token.refund_amount = q_dec(token.final_amount if getattr(token, "final_amount", None) is not None else (token.total_amount or 0))
         token.notes = (token.notes or "") + f" [Refund pending: Gateway credentials unconfigured on server. Reason: {reason}]"
         db.commit()
         return {"success": False, "error": "Gateway credentials missing"}
@@ -10764,6 +11017,9 @@ def execute_cashfree_refund(db: Session, token: Token, reason: str) -> dict:
                 token.payment_status = "refunded"
             else:
                 token.payment_status = "refund_pending"
+            token.refund_status = cf_refund_status
+            token.refund_amount = q_dec(refund_amount)
+            token.cashfree_refund_id = str(cf_refund_id)
                 
             token.notes = (token.notes or "") + f" [Cashfree Refund: {cf_refund_status}, ID: {cf_refund_id}, Reason: {reason}]"
             refund_offer_redemption(
@@ -10777,12 +11033,16 @@ def execute_cashfree_refund(db: Session, token: Token, reason: str) -> dict:
         else:
             logging.error("Cashfree refund API failed: %s %s", resp.status_code, resp.text)
             token.payment_status = "refund_failed"
+            token.refund_status = "FAILED"
+            token.refund_amount = q_dec(refund_amount)
             token.notes = (token.notes or "") + f" [Cashfree Refund Failed: {resp.status_code} - {resp.text[:120]}]"
             db.commit()
             return {"success": False, "status": "refund_failed", "error": resp.text}
     except Exception as e:
         logging.error("Cashfree refund exception: %s", e)
         token.payment_status = "refund_pending"
+        token.refund_status = "PENDING"
+        token.refund_amount = q_dec(refund_amount)
         token.notes = (token.notes or "") + f" [Cashfree Refund Network Error: {str(e)[:100]}]"
         db.commit()
         return {"success": False, "status": "refund_pending", "error": str(e)}
@@ -10952,6 +11212,33 @@ async def cashfree_payment_webhook(
         return {"status": "resolution_failed", "order_id": order_id}
 
     target_date = get_ist_today()
+    tag_appt_date = str(order_tags.get("appointment_date") or "").strip()
+    if tag_appt_date:
+        try:
+            target_date = datetime.strptime(tag_appt_date, "%Y-%m-%d").date()
+        except Exception:
+            pass
+
+    target_branch = None
+    tag_branch_id = order_tags.get("branch_id")
+    if tag_branch_id and str(tag_branch_id).isdigit():
+        target_branch = db.query(HospitalBranch).filter(
+            HospitalBranch.id == int(tag_branch_id),
+            HospitalBranch.hospital_id == hospital.id,
+        ).first()
+    if not target_branch and getattr(doctor, "branch_id", None) is not None:
+        target_branch = db.query(HospitalBranch).filter(
+            HospitalBranch.id == int(doctor.branch_id),
+            HospitalBranch.hospital_id == hospital.id,
+        ).first()
+    if not target_branch:
+        _, target_branch = ensure_hospital_org_and_primary_branch(db, hospital)
+    resolved_wh_branch_id = target_branch.id if target_branch else None
+    resolved_wh_org_id = (
+        getattr(target_branch, "organization_id", None)
+        or getattr(hospital, "organization_id", None)
+    )
+
     reserved_red = db.query(OfferRedemption).filter(OfferRedemption.cashfree_order_id == order_id).first()
 
     raw_doc_fee = int(round(float(order_tags.get("original_consultation_fee") or order_tags.get("token_fee", 0) or 0)))
@@ -10975,7 +11262,15 @@ async def cashfree_payment_webhook(
         comm_amount = comm_split["commission_amount"]
         hosp_amount = comm_split["hospital_amount"]
 
-    allocated_num = allocate_token_number(db, hospital.id, doctor.department, doctor.name, target_date, doctor.id)
+    allocated_num = allocate_token_number(
+        db,
+        hospital.id,
+        doctor.department,
+        doctor.name,
+        target_date,
+        doctor.id,
+        branch_id=resolved_wh_branch_id,
+    )
     cf_payment_id = payment_data.get("cf_payment_id") or f"cf_wh_{secrets.token_hex(6)}"
 
     new_token = Token(
@@ -10988,6 +11283,9 @@ async def cashfree_payment_webhook(
         patient_gender=patient.gender,
         hospital=hospital.name,
         hospital_id=hospital.id,
+        organization_id=resolved_wh_org_id,
+        branch_id=resolved_wh_branch_id,
+        branch_name=target_branch.branch_name if target_branch else None,
         doctor=doctor.name,
         doctor_id=doctor.id,
         department=doctor.department,
@@ -11030,6 +11328,7 @@ async def cashfree_payment_webhook(
             token_data={
                 "id": new_token.id,
                 "token_number": new_token.token_number,
+                "branch_id": new_token.branch_id,
                 "status": new_token.status,
                 "patient_name": new_token.patient_name,
                 "doctor": new_token.doctor,
@@ -11083,7 +11382,9 @@ def cancel_patient_token(
         patient = db.query(Patient).filter(Patient.id == patient_id).first()
         is_match = False
         if patient and patient.phone and token.patient_phone:
-            if clean_phone(patient.phone) == clean_phone(token.patient_phone):
+            p10 = normalize_phone_last10(patient.phone)
+            t10 = normalize_phone_last10(token.patient_phone)
+            if p10 and t10 and p10 == t10:
                 is_match = True
         if not is_match:
             raise HTTPException(status_code=403, detail="You do not have permission to cancel this appointment.")
@@ -11109,7 +11410,16 @@ def cancel_patient_token(
             pass
 
     doctor = db.query(Doctor).filter(Doctor.id == token.doctor_id).first() if token.doctor_id else None
-    start_time_str = (doctor.start_time if doctor and doctor.start_time else "09:00").strip()
+    sched_start = None
+    if doctor and isinstance(appt_date, date):
+        ws_row = db.query(DoctorWeeklySchedule).filter(
+            DoctorWeeklySchedule.doctor_id == doctor.id,
+            DoctorWeeklySchedule.weekday == appt_date.weekday(),
+            DoctorWeeklySchedule.is_working == True,
+        ).first()
+        if ws_row and getattr(ws_row, "start_time", None):
+            sched_start = ws_row.start_time
+    start_time_str = (sched_start or (doctor.start_time if doctor and doctor.start_time else None) or "09:00").strip()
     try:
         sh, sm = map(int, start_time_str.split(":")[:2])
     except Exception:
@@ -11131,6 +11441,8 @@ def cancel_patient_token(
         refund_result = execute_cashfree_refund(db, token, "Cancelled by patient > 2h before consultation")
     else:
         token.payment_status = "cancelled"
+        token.refund_status = "CANCELLED"
+        refund_offer_redemption(db, token, Decimal("0.00"), "Cancelled by patient > 2h before consultation")
         db.commit()
 
     try:
@@ -11139,6 +11451,7 @@ def cancel_patient_token(
             token_data={
                 "id": token.id,
                 "token_number": token.token_number,
+                "branch_id": getattr(token, "branch_id", None),
                 "status": "cancelled",
                 "patient_name": token.patient_name,
                 "doctor": token.doctor,
@@ -11208,10 +11521,10 @@ def create_free_token(
         doctor_id=getattr(data, "doctor_id", None),
         department=(data.department or "").strip(),
         doctor_name=(data.doctor or "").strip(),
-        require_available=False,
+        require_available=True,
     )
 
-    doc_fee = getattr(doctor, "token_fee", 0) or 0
+    doc_fee = resolve_doctor_effective_fee(doctor, hospital, target_branch)
     if doc_fee > 0:
         raise HTTPException(
             status_code=400,
@@ -11219,6 +11532,7 @@ def create_free_token(
         )
 
     ist_today = get_ist_today()
+    max_advance_date = ist_today + timedelta(days=3)
     target_date = ist_today
     if data.appointment_date:
         try:
@@ -11228,6 +11542,42 @@ def create_free_token(
 
     if target_date < ist_today:
         raise HTTPException(status_code=400, detail="Cannot book appointment for past date.")
+    if target_date > max_advance_date:
+        raise HTTPException(status_code=400, detail="Appointments can only be booked up to 3 days in advance.")
+
+    closure = db.query(HospitalClosure).filter(
+        HospitalClosure.hospital_id == hospital.id,
+        HospitalClosure.closure_date == target_date,
+        or_(
+            HospitalClosure.branch_id == target_branch.id if target_branch else False,
+            HospitalClosure.branch_id.is_(None),
+        ),
+    ).first()
+    if closure:
+        raise HTTPException(status_code=400, detail=f"{hospital.name} is closed on {target_date}.")
+
+    doc_leave = db.query(DoctorScheduleException).filter(
+        DoctorScheduleException.doctor_id == doctor.id,
+        DoctorScheduleException.exception_date == target_date,
+        DoctorScheduleException.is_closed == True,
+    ).first()
+    if doc_leave:
+        raise HTTPException(status_code=400, detail=f"Dr. {doctor.name} is on leave on {target_date}.")
+
+    hosp_limit = (getattr(target_branch, "daily_token_limit", None) if target_branch else None) or getattr(hospital, "daily_token_limit", None) or 100
+    daily_cap = getattr(doctor, "daily_token_limit", None) or hosp_limit
+    existing_active_tokens = (
+        db.query(func.count(Token.id))
+        .filter(
+            Token.hospital_id == hospital.id,
+            Token.doctor_id == doctor.id,
+            Token.appointment_date == target_date,
+            Token.status != "cancelled",
+        )
+        .scalar() or 0
+    )
+    if existing_active_tokens >= daily_cap:
+        raise HTTPException(status_code=400, detail=f"Daily patient booking capacity of {daily_cap} reached for Dr. {doctor.name} on {target_date}.")
 
     allocated_num = allocate_token_number(
         db,
@@ -11276,6 +11626,7 @@ def create_free_token(
             token_data={
                 "id": new_token.id,
                 "token_number": new_token.token_number,
+                "branch_id": new_token.branch_id,
                 "status": "waiting",
                 "patient_name": new_token.patient_name,
                 "doctor": new_token.doctor,
@@ -11556,7 +11907,7 @@ def create_token(
     if not doctor:
         raise HTTPException(status_code=404, detail="Doctor not found.")
 
-    resolved_branch_id = getattr(doctor, "branch_id", None) or requested_branch_id
+    resolved_branch_id = requested_branch_id if requested_branch_id is not None else getattr(doctor, "branch_id", None)
     target_branch = None
     if resolved_branch_id is not None:
         target_branch = db.query(HospitalBranch).filter(
@@ -11572,8 +11923,7 @@ def create_token(
     canonical_doctor = doctor.name
     canonical_dept = doctor.department
 
-    raw_doc_fee = getattr(doctor, "token_fee", None)
-    orig_token_fee = int(round(float(raw_doc_fee))) if (raw_doc_fee is not None and raw_doc_fee >= 0) else 0
+    orig_token_fee = resolve_doctor_effective_fee(doctor, hospital, target_branch)
     platform_fee = int(round(float(get_current_platform_fee(db))))
     if str(order_tags.get("platform_fee", "")).strip() == "0":
         platform_fee = 0
@@ -11693,13 +12043,23 @@ def create_token(
         token_commission_amt = comm_split["commission_amount"]
         token_hospital_amt = comm_split["hospital_amount"]
 
+    verified_family_member_id = None
+    if getattr(data, "family_member_id", None) is not None:
+        fm = db.query(FamilyMember).filter(
+            FamilyMember.id == int(data.family_member_id),
+            FamilyMember.patient_id == patient.id,
+        ).first()
+        if not fm:
+            raise HTTPException(status_code=403, detail="Invalid family member for this patient.")
+        verified_family_member_id = fm.id
+
     token = Token(
         patient_id=patient.id,
         patient_name=actual_patient_name,
         patient_email=recipient_email,
         patient_phone=patient_contact_phone,
         booking_for=booking_for,
-        family_member_id=getattr(data, "family_member_id", None),
+        family_member_id=verified_family_member_id,
         patient_age=patient_age,
         patient_gender=patient_gender,
         hospital=hospital.name,
@@ -12001,7 +12361,7 @@ def get_patient_token_history(
             unlinked_conditions.append(func.lower(Token.patient_email) == patient.email.strip().lower())
 
         if unlinked_conditions:
-            filter_conditions.append(or_(*unlinked_conditions))
+            filter_conditions.append(and_(Token.patient_id.is_(None), or_(*unlinked_conditions)))
 
     tokens_query = db.query(Token).filter(or_(*filter_conditions))
 
@@ -12071,16 +12431,16 @@ def lookup_patient_tokens(
             is_authenticated_owner = True
             patient = db.query(Patient).filter(Patient.id == auth_pid).first()
             if patient:
+                unlinked_match = []
                 if patient.phone:
                     p_digits = re.sub(r"\D", "", patient.phone)
-                    filter_conditions.append(Token.patient_phone == patient.phone)
+                    unlinked_match.append(Token.patient_phone == patient.phone)
                     if len(p_digits) >= 10:
-                        filter_conditions.append(Token.patient_phone.ilike(f"%{p_digits[-10:]}%"))
-                        filter_conditions.append(Token.notes.ilike(f"%{p_digits[-10:]}%"))
+                        unlinked_match.append(Token.patient_phone.ilike(f"%{p_digits[-10:]}%"))
                 if patient.email:
-                    filter_conditions.append(func.lower(Token.patient_email) == patient.email.strip().lower())
-                if patient.full_name:
-                    filter_conditions.append(func.lower(Token.patient_name) == patient.full_name.strip().lower())
+                    unlinked_match.append(func.lower(Token.patient_email) == patient.email.strip().lower())
+                if unlinked_match:
+                    filter_conditions.append(and_(Token.patient_id.is_(None), or_(*unlinked_match)))
 
     if not is_authenticated_owner and not phone and not email:
         raise HTTPException(
@@ -12093,29 +12453,33 @@ def lookup_patient_tokens(
         filter_conditions.append(Token.patient_id == patient_id)
     if email and email.strip():
         clean_email = email.strip().lower()
-        filter_conditions.append(func.lower(Token.patient_email) == clean_email)
-        filter_conditions.append(Token.notes.ilike(f"%{clean_email}%"))
+        email_cond = func.lower(Token.patient_email) == clean_email
+        filter_conditions.append(email_cond if is_authenticated_owner else and_(Token.patient_id.is_(None), email_cond))
     if phone and phone.strip():
         raw_phone = phone.strip()
-        clean_phone = raw_phone.replace(" ", "").replace("-", "")
+        clean_p = raw_phone.replace(" ", "").replace("-", "")
         digits_only = re.sub(r"\D", "", raw_phone)
-        filter_conditions.append(Token.patient_phone == raw_phone)
-        filter_conditions.append(Token.patient_phone == clean_phone)
+        phone_conds = [Token.patient_phone == raw_phone, Token.patient_phone == clean_p]
         if digits_only and len(digits_only) >= 10:
             last10 = digits_only[-10:]
-            filter_conditions.append(Token.patient_phone.ilike(f"%{last10}%"))
-            filter_conditions.append(Token.notes.ilike(f"%{last10}%"))
-    if name and name.strip():
-        clean_name = name.strip().lower()
-        filter_conditions.append(func.lower(Token.patient_name) == clean_name)
-        filter_conditions.append(func.lower(Token.patient_name).ilike(f"{clean_name} (%"))
+            phone_conds.append(Token.patient_phone.ilike(f"%{last10}%"))
+        filter_conditions.append(or_(*phone_conds) if is_authenticated_owner else and_(Token.patient_id.is_(None), or_(*phone_conds)))
 
     if not filter_conditions:
         return []
 
+    lookup_q = db.query(Token).filter(or_(*filter_conditions))
+    if name and name.strip():
+        clean_name = name.strip().lower()
+        lookup_q = lookup_q.filter(
+            or_(
+                func.lower(Token.patient_name) == clean_name,
+                func.lower(Token.patient_name).ilike(f"{clean_name} (%"),
+            )
+        )
+
     tokens = (
-        db.query(Token)
-        .filter(or_(*filter_conditions))
+        lookup_q
         .order_by(
             Token.appointment_date.desc(),
             Token.created_at.desc()
@@ -12230,35 +12594,25 @@ async def upload_token_documents(
         is_authorized = False
         if token.patient_id == auth_user_id:
             is_authorized = True
-        else:
+        elif token.patient_id is None:
             patient = db.query(Patient).filter(Patient.id == auth_user_id).first()
             if patient:
                 p_phone = normalize_phone_last10(patient.phone)
                 t_phone = normalize_phone_last10(token.patient_phone)
                 if p_phone and t_phone and p_phone == t_phone:
                     is_authorized = True
-                    if token.patient_id != auth_user_id:
-                        token.patient_id = auth_user_id
-                        db.commit()
+                    token.patient_id = auth_user_id
+                    db.commit()
                 elif patient.email and token.patient_email and patient.email.strip().lower() == str(token.patient_email).strip().lower():
                     is_authorized = True
-                    if token.patient_id != auth_user_id:
-                        token.patient_id = auth_user_id
-                        db.commit()
-                elif patient.full_name and token.patient_name:
-                    p_name_clean = patient.full_name.strip().lower()
-                    t_name_clean = str(token.patient_name).strip().lower()
-                    if p_name_clean == t_name_clean or (len(t_name_clean) >= 3 and t_name_clean in p_name_clean) or (len(p_name_clean) >= 3 and p_name_clean in t_name_clean):
-                        is_authorized = True
-                        if token.patient_id != auth_user_id:
-                            token.patient_id = auth_user_id
-                            db.commit()
+                    token.patient_id = auth_user_id
+                    db.commit()
         if not is_authorized:
             raise HTTPException(status_code=403, detail="You do not have permission to upload documents for this token.")
     elif role == "hospital":
         if token.hospital_id != auth_user_id:
             raise HTTPException(status_code=403, detail="You do not have permission to upload documents for another hospital's token.")
-        resolve_hospital_branch_scope(db, current_user, getattr(token, "branch_id", None))
+        check_branch_entity_access(db, current_user, getattr(token, "branch_id", None))
     elif role != "admin":
         raise HTTPException(status_code=403, detail="Unauthorized.")
 
@@ -12395,35 +12749,25 @@ def get_token_documents(
         is_authorized = False
         if token_record.patient_id == auth_user_id:
             is_authorized = True
-        else:
+        elif token_record.patient_id is None:
             patient = db.query(Patient).filter(Patient.id == auth_user_id).first()
             if patient:
                 p_phone = normalize_phone_last10(patient.phone)
                 t_phone = normalize_phone_last10(token_record.patient_phone)
                 if p_phone and t_phone and p_phone == t_phone:
                     is_authorized = True
-                    if token_record.patient_id != auth_user_id:
-                        token_record.patient_id = auth_user_id
-                        db.commit()
+                    token_record.patient_id = auth_user_id
+                    db.commit()
                 elif patient.email and token_record.patient_email and patient.email.strip().lower() == str(token_record.patient_email).strip().lower():
                     is_authorized = True
-                    if token_record.patient_id != auth_user_id:
-                        token_record.patient_id = auth_user_id
-                        db.commit()
-                elif patient.full_name and token_record.patient_name:
-                    p_name_clean = patient.full_name.strip().lower()
-                    t_name_clean = str(token_record.patient_name).strip().lower()
-                    if p_name_clean == t_name_clean or (len(t_name_clean) >= 3 and t_name_clean in p_name_clean) or (len(p_name_clean) >= 3 and p_name_clean in t_name_clean):
-                        is_authorized = True
-                        if token_record.patient_id != auth_user_id:
-                            token_record.patient_id = auth_user_id
-                            db.commit()
+                    token_record.patient_id = auth_user_id
+                    db.commit()
         if not is_authorized:
             raise HTTPException(status_code=403, detail="You do not have permission to view documents for this token.")
     elif role == "hospital":
         if token_record.hospital_id != auth_user_id:
             raise HTTPException(status_code=403, detail="You do not have permission to view documents for another hospital's token.")
-        resolve_hospital_branch_scope(db, current_user, getattr(token_record, "branch_id", None))
+        check_branch_entity_access(db, current_user, getattr(token_record, "branch_id", None))
     elif role != "admin":
         raise HTTPException(status_code=403, detail="Unauthorized.")
 
@@ -12480,28 +12824,26 @@ def get_medical_document_file(
         is_authorized = False
         if doc.patient_id is not None and doc.patient_id == auth_user_id:
             is_authorized = True
-        else:
+        elif doc.patient_id is None:
             token_record = db.query(Token).filter(Token.id == doc.token_id).first()
             patient = db.query(Patient).filter(Patient.id == auth_user_id).first()
             if token_record and patient:
                 if token_record.patient_id == auth_user_id:
                     is_authorized = True
-                else:
+                    doc.patient_id = auth_user_id
+                    db.commit()
+                elif token_record.patient_id is None:
                     p_phone = normalize_phone_last10(patient.phone)
                     t_phone = normalize_phone_last10(token_record.patient_phone)
                     if p_phone and t_phone and p_phone == t_phone:
                         is_authorized = True
-                        if doc.patient_id != auth_user_id:
-                            doc.patient_id = auth_user_id
-                        if token_record.patient_id != auth_user_id:
-                            token_record.patient_id = auth_user_id
+                        doc.patient_id = auth_user_id
+                        token_record.patient_id = auth_user_id
                         db.commit()
                     elif patient.email and token_record.patient_email and patient.email.strip().lower() == str(token_record.patient_email).strip().lower():
                         is_authorized = True
-                        if doc.patient_id != auth_user_id:
-                            doc.patient_id = auth_user_id
-                        if token_record.patient_id != auth_user_id:
-                            token_record.patient_id = auth_user_id
+                        doc.patient_id = auth_user_id
+                        token_record.patient_id = auth_user_id
                         db.commit()
         if not is_authorized:
             raise HTTPException(status_code=403, detail="You do not have permission to access another patient's medical document.")
@@ -12512,7 +12854,7 @@ def get_medical_document_file(
         if doc_bid is None and doc.token_id:
             t_ref = db.query(Token.branch_id).filter(Token.id == doc.token_id).first()
             doc_bid = t_ref[0] if t_ref else None
-        resolve_hospital_branch_scope(db, current_user, doc_bid)
+        check_branch_entity_access(db, current_user, doc_bid)
     elif role != "admin":
         raise HTTPException(status_code=403, detail="Unauthorized access.")
 
@@ -12600,7 +12942,7 @@ def delete_medical_document(
         if doc_bid is None and doc.token_id:
             t_ref = db.query(Token.branch_id).filter(Token.id == doc.token_id).first()
             doc_bid = t_ref[0] if t_ref else None
-        resolve_hospital_branch_scope(db, current_user, doc_bid)
+        check_branch_entity_access(db, current_user, doc_bid)
     elif role != "admin":
         raise HTTPException(status_code=403, detail="Unauthorized.")
 
@@ -12683,28 +13025,21 @@ def get_batch_token_documents(
         p_email = patient.email.strip().lower() if patient and patient.email else None
 
         matched_tokens = db.query(Token).filter(Token.id.in_(ids)).all()
-        p_name = patient.full_name.strip().lower() if patient and patient.full_name else None
+        linked_any = False
         for t in matched_tokens:
             if t.patient_id == auth_user_id:
                 authorized_token_ids.add(t.id)
-            else:
+            elif t.patient_id is None:
                 if p_phone and t.patient_phone and normalize_phone_last10(t.patient_phone) == p_phone:
                     authorized_token_ids.add(t.id)
-                    if t.patient_id != auth_user_id:
-                        t.patient_id = auth_user_id
-                        db.commit()
+                    t.patient_id = auth_user_id
+                    linked_any = True
                 elif p_email and t.patient_email and str(t.patient_email).strip().lower() == p_email:
                     authorized_token_ids.add(t.id)
-                    if t.patient_id != auth_user_id:
-                        t.patient_id = auth_user_id
-                        db.commit()
-                elif p_name and t.patient_name:
-                    t_name_clean = str(t.patient_name).strip().lower()
-                    if p_name == t_name_clean or (len(t_name_clean) >= 3 and t_name_clean in p_name) or (len(p_name) >= 3 and p_name in t_name_clean):
-                        authorized_token_ids.add(t.id)
-                        if t.patient_id != auth_user_id:
-                            t.patient_id = auth_user_id
-                            db.commit()
+                    t.patient_id = auth_user_id
+                    linked_any = True
+        if linked_any:
+            db.commit()
 
     elif role == "hospital":
         scoped_bid = resolve_hospital_branch_scope(db, current_user, None)
@@ -13066,14 +13401,19 @@ def create_walk_in_token(
         db.add(token)
         db.commit()
         db.refresh(token)
+        token_payload = token_to_dict(token)
+        tok_hosp_id = token.hospital_id
+        tok_phone = token.patient_phone
+        # Release request DB session before distributed WS persistence opens its own short session
+        db.close()
 
         # Real-Time WebSocket broadcast (instant sync across website and mobile apps)
         try:
             broadcast_now(ws_manager.broadcast_token_event(
                 event_type="token_booked",
-                token_data=token_to_dict(token),
-                hospital_id=token.hospital_id,
-                patient_phone=token.patient_phone,
+                token_data=token_payload,
+                hospital_id=tok_hosp_id,
+                patient_phone=tok_phone,
             ))
         except Exception as ws_err:
             logging.warning("Walk-in token creation WS broadcast skipped: %s", ws_err)
@@ -13081,7 +13421,7 @@ def create_walk_in_token(
         return {
             "success": True,
             "message": "Walk-in token created successfully",
-            "token": token_to_dict(token),
+            "token": token_payload,
         }
 
     except HTTPException:
@@ -13728,7 +14068,10 @@ def get_token_live_status(
         user_id = current_user.get("user_id")
         if role == "admin":
             is_authorized = True
-        elif role == "hospital" and token_record.hospital_id == user_id:
+        elif role == "hospital":
+            if token_record.hospital_id != user_id:
+                raise HTTPException(status_code=403, detail="Unauthorized access to another hospital's token.")
+            check_branch_entity_access(db, current_user, getattr(token_record, "branch_id", None), org_wide_owner_only=False)
             is_authorized = True
         elif role == "patient":
             if token_record.patient_id == user_id:
@@ -14243,6 +14586,7 @@ def update_commission_settings(
     db: Session = Depends(get_db),
     current_user: dict = Depends(require_role("admin")),
 ):
+    check_admin_perm(current_user, "finance")
     """
     Updates the Q-Arovia platform commission percentage.
     Validations:
@@ -16054,7 +16398,7 @@ def admin_revenue(
         func.coalesce(func.sum(func.cast(Token.platform_fee, Integer)), 0).label("platform_revenue"),
         func.coalesce(func.sum(func.cast(Token.total_amount, Integer)), 0).label("total_collected"),
         func.count(Token.id).label("token_count"),
-    ).filter(Token.payment_status == "paid").one()
+    ).filter(Token.payment_status == "paid", Token.status != "cancelled").one()
 
     hospital_revenue = int(token_agg.hospital_revenue or 0)
     platform_revenue = int(token_agg.platform_revenue or 0)
@@ -16327,10 +16671,7 @@ def get_hospital_collection_summary(
         is_completed = ((t.status or "").lower() == "completed")
         is_paid = ((t.payment_status or "").lower() in ("paid", "succeeded", "completed", "captured", "success"))
         raw_fee = int(t.token_fee or 0)
-        if is_walkin:
-            fee = raw_fee if is_paid else 0
-        else:
-            fee = raw_fee if raw_fee > 0 else (int(t.total_amount or 0) if is_paid else 0)
+        fee = raw_fee if is_paid else 0
         booking_type_label = "Walk-in" if is_walkin else "Online"
         payment_type_label = ("Walk-in (Paid)" if (is_walkin and is_paid and fee > 0) else ("Walk-in (Counter)" if is_walkin else ("Online (Paid)" if is_paid else "Online")))
 
@@ -16702,6 +17043,7 @@ def admin_hospital_revenue(
     ).filter(
         Token.hospital_id == hospital_id,
         Token.payment_status == "paid",
+        Token.status != "cancelled",
     ).one()
 
     return {
@@ -16896,8 +17238,9 @@ async def hospital_upload_certificate(
     if hospital.id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="You cannot upload a certificate for another hospital")
 
-    # Strictly disallow re-upload once a certificate has already been submitted
-    if hospital.license_certificate or hospital.certificate_uploaded_at or hospital.certificate_base64:
+    # Allow initial upload or re-upload after REJECTED verification status; lock during PENDING/VERIFIED
+    cert_status = str(getattr(hospital, "certificate_verification_status", "") or "").upper()
+    if cert_status != "REJECTED" and (hospital.license_certificate or hospital.certificate_uploaded_at or hospital.certificate_base64):
         raise HTTPException(
             status_code=400,
             detail="Your hospital certificate has already been submitted and is locked for verification. Re-uploading is not permitted."
@@ -17300,7 +17643,7 @@ def delete_hospital_closure(
     )
     if not closure:
         raise HTTPException(status_code=404, detail="Closure not found.")
-    resolve_hospital_branch_scope(db, current_user, getattr(closure, "branch_id", None))
+    check_branch_entity_access(db, current_user, getattr(closure, "branch_id", None), org_wide_owner_only=True)
 
     db.delete(closure)
     db.commit()
@@ -17331,7 +17674,7 @@ def mark_doctor_on_leave(
     doctor = db.query(Doctor).filter(Doctor.id == doctor_id, Doctor.hospital_id == hospital_id).first()
     if not doctor:
         raise HTTPException(status_code=404, detail="Doctor not found in this hospital.")
-    resolve_hospital_branch_scope(db, current_user, getattr(doctor, "branch_id", None))
+    check_branch_entity_access(db, current_user, getattr(doctor, "branch_id", None), org_wide_owner_only=False)
 
     try:
         leave_dt = date.fromisoformat(data.leave_date.strip())
@@ -17360,13 +17703,16 @@ def mark_doctor_on_leave(
         )
         db.add(exc)
 
-    # Automatically cancel all active tokens for this doctor on that date & refund 100%
-    affected_tokens = db.query(Token).filter(
+    # Automatically cancel all active tokens for this doctor on that date & refund 100% (strictly scoped to doctor's branch)
+    leave_tok_q = db.query(Token).filter(
         Token.hospital_id == hospital_id,
         or_(Token.doctor_id == doctor_id, Token.doctor == doctor.name),
         Token.appointment_date == leave_dt,
         Token.status.in_(["waiting", "serving"]),
-    ).all()
+    )
+    if getattr(doctor, "branch_id", None) is not None:
+        leave_tok_q = leave_tok_q.filter(_branch_filter_clause(db, Token, int(doctor.branch_id)))
+    affected_tokens = leave_tok_q.all()
 
     refund_count = 0
     for t in affected_tokens:
@@ -17576,7 +17922,8 @@ async def create_hospital_ad_order(
         else:
             default_fee = getattr(contact, "banner_ad_fee", 999.0) or 999.0
 
-        amount = float(custom_fee if custom_fee and custom_fee > 0 else default_fee)
+        # Server-authoritative ad fee from platform settings (ignore client custom_fee overrides)
+        amount = float(default_fee)
 
         img_base64 = None
         img_url = None
@@ -17763,6 +18110,9 @@ def verify_hospital_ad_payment(
     if not ad:
         raise HTTPException(status_code=404, detail="Advertisement record not found.")
 
+    if ad.cashfree_order_id and ad.cashfree_order_id != order_id:
+        raise HTTPException(status_code=400, detail="Order ID does not match advertisement order.")
+
     if ad.is_active and ad.payment_status == "paid":
         return {
             "success": True,
@@ -17800,6 +18150,11 @@ def verify_hospital_ad_payment(
         )
         if not successful_payment:
             raise HTTPException(status_code=400, detail="No successful payment confirmed by Cashfree.")
+
+        paid_amt = successful_payment.get("payment_amount")
+        expected_amt = float(ad.amount_paid or 0)
+        if paid_amt is not None and float(paid_amt) + 0.01 < expected_amt:
+            raise HTTPException(status_code=400, detail="Verified Cashfree payment amount is less than required advertisement fee.")
 
         payment_id = str(successful_payment.get("cf_payment_id") or "")
 
@@ -19336,11 +19691,45 @@ def sync_ws_events(
 ):
     """
     Distributed WebSocket event synchronization endpoint (QA-ARCH-001).
-    Allows reconnected clients or multi-instance workers to catch up on distributed real-time events.
+    Enforces strict role, tenant, and branch authorization on event catchup.
     """
+    public_display_mode = False
+    req_channel = (channel_type or "all").strip().lower()
+
+    if not current_user:
+        # Unauthenticated catchup allowed ONLY for public waiting-room TV displays of approved/published hospitals
+        if req_channel != "hospital" or not target_id or not str(target_id).isdigit():
+            raise HTTPException(status_code=401, detail="Authentication required for WebSocket event sync.")
+        pub_hosp = db.query(Hospital).filter(
+            Hospital.id == int(target_id),
+            Hospital.approval_status == "APPROVED",
+            Hospital.is_published == True,
+            or_(Hospital.is_deleted == False, Hospital.is_deleted.is_(None)),
+        ).first()
+        if not pub_hosp:
+            raise HTTPException(status_code=404, detail="Published hospital display not found.")
+        public_display_mode = True
+    else:
+        auth_role = current_user.get("role")
+        if auth_role == "hospital":
+            if req_channel != "hospital" or str(target_id or "") != str(current_user["user_id"]):
+                raise HTTPException(status_code=403, detail="Hospitals may only sync their own hospital event channel.")
+        elif auth_role == "patient":
+            pat = db.query(Patient).filter(Patient.id == current_user["user_id"]).first()
+            pat_phone10 = normalize_phone_last10(pat.phone) if pat and pat.phone else ""
+            if req_channel == "patient":
+                if not pat_phone10 or normalize_phone_last10(target_id or "") != pat_phone10:
+                    raise HTTPException(status_code=403, detail="Patients may only sync their own event channel.")
+            elif req_channel == "hospital" and target_id and str(target_id).isdigit():
+                public_display_mode = True
+            else:
+                raise HTTPException(status_code=403, detail="Unauthorized event sync channel for patient role.")
+        elif auth_role != "admin":
+            raise HTTPException(status_code=403, detail="Unauthorized role for event sync.")
+
     query = db.query(DistributedWSEvent).filter(DistributedWSEvent.id > since_id)
-    if channel_type and channel_type != "all":
-        query = query.filter(DistributedWSEvent.channel_type == channel_type)
+    if req_channel and req_channel != "all":
+        query = query.filter(DistributedWSEvent.channel_type == req_channel)
     if target_id:
         query = query.filter(DistributedWSEvent.target_id == str(target_id))
 
@@ -19362,19 +19751,31 @@ def sync_ws_events(
         if e.channel_type == "hospital":
             ev_bid = ConnectionManager._extract_event_branch_id(p)
             ev_type = p.get("type")
-            if ev_type == "document_update" and ev_bid is None:
-                continue
-            if scoped_sync_bid is not None:
-                strict_types = {
-                    "document_update",
-                    "token_update",
-                    "payment_update",
-                    "doctor_availability_update",
-                    "new_patient_inquiry",
-                    "hospital_inquiry_reply",
-                }
-                if (ev_bid is None and ev_type in strict_types) or (ev_bid is not None and int(ev_bid) != int(scoped_sync_bid)):
+            if public_display_mode:
+                if ev_type not in ("token_update", "doctor_availability_update"):
                     continue
+                if scoped_sync_bid is not None and (ev_bid is None or int(ev_bid) != int(scoped_sync_bid)):
+                    continue
+                if isinstance(p, dict):
+                    p = dict(p)
+                    for pii_k in ("patient_phone", "patient_email", "notes", "diagnosis"):
+                        p.pop(pii_k, None)
+                    if isinstance(p.get("token"), dict):
+                        p["token"] = {k: v for k, v in p["token"].items() if k not in ("patient_phone", "patient_email", "notes", "diagnosis")}
+            else:
+                if ev_type == "document_update" and ev_bid is None:
+                    continue
+                if scoped_sync_bid is not None:
+                    strict_types = {
+                        "document_update",
+                        "token_update",
+                        "payment_update",
+                        "doctor_availability_update",
+                        "new_patient_inquiry",
+                        "hospital_inquiry_reply",
+                    }
+                    if (ev_bid is None and ev_type in strict_types) or (ev_bid is not None and int(ev_bid) != int(scoped_sync_bid)):
+                        continue
         result.append({
             "id": e.id,
             "channel_type": e.channel_type,
@@ -19627,7 +20028,11 @@ async def websocket_messages_endpoint(
         "user_id": user_id,
         "hospital_id": authenticated_hospital_id,
         "branch_id": scoped_branch_id,
-        "account_role": get_hospital_account_role(actor_claims) if (authenticated_role == "hospital" and actor_claims) else None,
+        "account_role": (
+            get_hospital_account_role(actor_claims)
+            if (authenticated_role == "hospital" and actor_claims)
+            else ("hospital_owner" if (authenticated_role == "hospital" and scoped_branch_id is None) else ("branch_scoped" if authenticated_role == "hospital" else None))
+        ),
         "phone": clean_phone,
     }
 
@@ -19652,6 +20057,9 @@ async def websocket_messages_endpoint(
 
             # Patient inquiry sent via WebSocket
             if msg_type == "patient_inquiry":
+                if authenticated_role not in ("patient", "hospital", "admin"):
+                    await websocket.send_json({"type": "error", "message": "Authentication required to send patient inquiries."})
+                    continue
                 h_id = data.get("hospital_id") or authenticated_hospital_id
                 pat_name = (data.get("patient_name") or "Patient").strip()
                 pat_phone = clean_phone if (authenticated_role == "patient" and clean_phone) else (data.get("patient_phone") or "").strip()
@@ -20157,6 +20565,7 @@ def hospital_get_direct_messages(
 @app.get("/hospitals/{hospital_id}/messages/unread-count")
 def hospital_get_unread_message_count(
     hospital_id: int,
+    branch_id: Optional[int] = None,
     db: Session = Depends(get_db),
     current_user: dict = Depends(require_role("hospital")),
 ):
@@ -20164,11 +20573,13 @@ def hospital_get_unread_message_count(
     if hospital_id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="Access denied")
 
+    scoped_bid = resolve_hospital_branch_scope(db, current_user, branch_id)
+
     # Automatically purge patient inquiries older than 24 hours
     purge_expired_patient_inquiries(db, hospital_id=hospital_id)
 
     cutoff_24h = datetime.utcnow() - timedelta(hours=24)
-    unread_count = (
+    unread_q = (
         db.query(HospitalDirectMessage)
         .filter(
             HospitalDirectMessage.hospital_id == hospital_id,
@@ -20179,8 +20590,18 @@ def hospital_get_unread_message_count(
                 HospitalDirectMessage.created_at >= cutoff_24h,
             ),
         )
-        .count()
     )
+    if scoped_bid is not None:
+        unread_q = unread_q.filter(
+            or_(
+                HospitalDirectMessage.branch_id == scoped_bid,
+                and_(
+                    HospitalDirectMessage.sender_role == "admin",
+                    HospitalDirectMessage.branch_id.is_(None),
+                ),
+            )
+        )
+    unread_count = unread_q.count()
 
     return {"success": True, "unread_count": unread_count}
 
@@ -20190,7 +20611,7 @@ def hospital_reply_to_admin(
     hospital_id: int,
     data: HospitalReplyMessageRequest,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_role("hospital")),
+    current_user: dict = Depends(require_hospital_owner),
 ):
     """Hospital: Send reply back to Admin."""
     if hospital_id != current_user["user_id"]:
@@ -20358,6 +20779,8 @@ You can view and reply to this inquiry directly on your Q-Arovia Hospital Dashbo
         broadcast_now(ws_manager.broadcast_inquiry({
             "id": msg.id,
             "hospital_id": msg.hospital_id,
+            "organization_id": msg.organization_id,
+            "branch_id": msg.branch_id,
             "hospital_name": hospital.name,
             "hospital_city": hospital.city,
             "sender_role": msg.sender_role,
@@ -20414,6 +20837,7 @@ def hospital_reply_to_patient_inquiry(
     )
     if not inquiry:
         raise HTTPException(status_code=404, detail="Inquiry not found")
+    check_branch_entity_access(db, current_user, getattr(inquiry, "branch_id", None), org_wide_owner_only=False)
 
     # Extract target patient phone
     target_phone = (data.patient_phone or inquiry.patient_phone or "").strip()
@@ -20424,6 +20848,8 @@ def hospital_reply_to_patient_inquiry(
 
     reply_msg = HospitalDirectMessage(
         hospital_id=hospital_id,
+        organization_id=getattr(inquiry, "organization_id", None),
+        branch_id=getattr(inquiry, "branch_id", None),
         sender_role="hospital",
         sender_name=hospital.name,
         patient_phone=target_phone if target_phone else None,
@@ -20448,6 +20874,8 @@ def hospital_reply_to_patient_inquiry(
         broadcast_now(ws_manager.broadcast_reply({
             "id": reply_msg.id,
             "hospital_id": reply_msg.hospital_id,
+            "organization_id": reply_msg.organization_id,
+            "branch_id": reply_msg.branch_id,
             "hospital_name": hospital.name,
             "hospital_city": hospital.city,
             "sender_role": reply_msg.sender_role,
@@ -20512,7 +20940,10 @@ def get_patient_messages(
             conds.append(HospitalDirectMessage.patient_phone == clean_phone)
         query = query.filter(or_(*conds))
     elif role == "hospital":
+        scoped_bid = resolve_hospital_branch_scope(db, current_user, None)
         query = query.filter(HospitalDirectMessage.hospital_id == auth_user_id)
+        if scoped_bid is not None:
+            query = query.filter(HospitalDirectMessage.branch_id == scoped_bid)
     elif role == "admin":
         if patient_id:
             query = query.filter(HospitalDirectMessage.patient_id == patient_id)
@@ -20586,6 +21017,8 @@ def patient_mark_messages_read(
         query.update({HospitalDirectMessage.is_read: True}, synchronize_session=False)
         db.commit()
     elif data.phone:
+        if not current_user or current_user.get("role") != "patient":
+            raise HTTPException(status_code=401, detail="Authentication required to mark messages as read.")
         clean_phone = data.phone.strip()
         # If authenticated, ensure patient cannot mark another phone's messages
         if verified_phone and clean_phone != verified_phone:

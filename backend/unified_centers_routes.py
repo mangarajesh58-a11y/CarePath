@@ -56,6 +56,7 @@ from models import (
     HospitalAdvertisement,
 )
 from migrate_multi_branch import ensure_hospital_org_and_primary_branch
+from distributed_state import dist_cache_delete
 
 ZERO = Decimal("0.00")
 TWOPLACES = Decimal("0.01")
@@ -250,9 +251,10 @@ def check_admin_perm(current_user: dict, perm: str):
     """Checks granular Admin RBAC permissions cleanly."""
     if current_user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Administrator authorization required.")
+    admin_role = (current_user.get("admin_role") or "superadmin").strip().lower()
     perms = current_user.get("permissions")
     if not perms:
-        return
+        perms = ADMIN_ROLE_DEFAULTS.get(admin_role, [])
     if "*" in perms or perm in perms:
         return
     raise HTTPException(status_code=403, detail=f"Admin role lacks '{perm}' permission.")
@@ -1193,6 +1195,7 @@ def build_unified_centers_router(
         db.refresh(b)
         if invalidate_hospital_cache:
             invalidate_hospital_cache(hid, db=db)
+        dist_cache_delete("admin_hospitals:all", db=db)
         return {"success": True, "branch": _uc_branch_to_dict(b, photos=[])}
 
     @router.put("/hospital/branches/{branch_id}", tags=["Hospital Management Center"])
@@ -1267,6 +1270,7 @@ def build_unified_centers_router(
             invalidate_hospital_cache(hid, db=db)
         if invalidate_doctor_cache:
             invalidate_doctor_cache(db=db)
+        dist_cache_delete("admin_hospitals:all", db=db)
         photos = db.query(HospitalBranchPhoto).options(defer(HospitalBranchPhoto.photo_base64)).filter(HospitalBranchPhoto.branch_id == b.id).all()
         return {"success": True, "branch": _uc_branch_to_dict(b, photos=photos)}
 
@@ -1562,6 +1566,11 @@ def build_unified_centers_router(
             if fallback:
                 fallback.is_primary = True
         db.commit()
+        if invalidate_hospital_cache:
+            invalidate_hospital_cache(hid, db=db)
+        if invalidate_doctor_cache:
+            invalidate_doctor_cache(db=db)
+        dist_cache_delete("admin_hospitals:all", db=db)
         return {"success": True, "message": "Branch removed."}
 
     def _revoke_staff_sessions(db: Session, hospital_id: int, staff_id: int):
@@ -2109,34 +2118,44 @@ def build_unified_centers_router(
         db.refresh(a)
         return {"success": True, "announcement": {"id": a.id, "branch_id": a.branch_id, "title": a.title, "message": a.message}}
 
-    # --- HOSPITAL FINANCE CENTER (STRICTLY SCOPED TO OWN HOSPITAL + 'finance' PERM) ---
+    # --- HOSPITAL FINANCE CENTER (STRICTLY SCOPED TO OWN HOSPITAL + BRANCH + 'finance' PERM) ---
     @router.get("/hospital/finance/overview", tags=["Hospital Management Center"])
     def hospital_finance_overview(
+        branch_id: Optional[int] = Query(default=None),
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_owner(current_user, "Only Hospital Owner can access financial overview.")
+        acc_role = get_hospital_account_role(current_user)
+        if acc_role != "hospital_owner" and not (acc_role == "branch_manager" and bool(current_user.get("can_view_finance"))):
+            raise HTTPException(status_code=403, detail="Only Hospital Owner or authorized finance manager can access financial overview.")
         hid = int(current_user["user_id"])
+        scoped_bid = _resolve_branch_scope_uc(db, current_user, branch_id)
 
-        paid_agg = db.query(
+        paid_q = db.query(
             func.count(Token.id),
             func.coalesce(func.sum(func.coalesce(Token.original_consultation_fee, Token.token_fee)), 0),
             func.coalesce(func.sum(Token.hospital_discount), 0),
             func.coalesce(func.sum(Token.platform_discount), 0),
             func.coalesce(func.sum(Token.commission_amount), 0),
             func.coalesce(func.sum(Token.hospital_amount), 0),
-        ).filter(Token.hospital_id == hid, Token.payment_status == "paid").one()
-
-        settled_total = db.query(func.coalesce(func.sum(HospitalSettlement.amount), 0)).filter(HospitalSettlement.hospital_id == hid).scalar() or 0
-        refund_cnt = db.query(func.count(Token.id)).filter(
+        ).filter(Token.hospital_id == hid, Token.payment_status == "paid", Token.status != "cancelled")
+        refund_q = db.query(func.count(Token.id)).filter(
             Token.hospital_id == hid,
             Token.payment_status.in_(["refunded", "refund_pending", "refund_failed"]),
-        ).scalar() or 0
+        )
+        if scoped_bid is not None:
+            paid_q = paid_q.filter(Token.branch_id == scoped_bid)
+            refund_q = refund_q.filter(Token.branch_id == scoped_bid)
+        paid_agg = paid_q.one()
+
+        settled_total = db.query(func.coalesce(func.sum(HospitalSettlement.amount), 0)).filter(HospitalSettlement.hospital_id == hid).scalar() or 0
+        refund_cnt = refund_q.scalar() or 0
 
         net_earned = _dec(paid_agg[5])
         settled_dec = _dec(settled_total)
         return {
             "success": True,
+            "branch_id": scoped_bid,
             "summary": {
                 "paid_bookings": int(paid_agg[0] or 0),
                 "gross_consultation": float(_dec(paid_agg[1])),
@@ -2153,21 +2172,27 @@ def build_unified_centers_router(
     @router.get("/hospital/finance/transactions", tags=["Hospital Management Center"])
     def hospital_finance_transactions(
         status: str = "all",
+        branch_id: Optional[int] = Query(default=None),
         page: int = Query(default=1, ge=1),
         page_size: int = Query(default=30, ge=1, le=100),
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_owner(current_user, "Only Hospital Owner can access financial transactions.")
+        acc_role = get_hospital_account_role(current_user)
+        if acc_role != "hospital_owner" and not (acc_role == "branch_manager" and bool(current_user.get("can_view_finance"))):
+            raise HTTPException(status_code=403, detail="Only Hospital Owner or authorized finance manager can access financial transactions.")
         hid = int(current_user["user_id"])
+        scoped_bid = _resolve_branch_scope_uc(db, current_user, branch_id)
         q = db.query(Token).filter(Token.hospital_id == hid)
+        if scoped_bid is not None:
+            q = q.filter(Token.branch_id == scoped_bid)
         if status == "paid":
             q = q.filter(Token.payment_status == "paid")
         elif status == "refunded":
             q = q.filter(Token.payment_status.in_(["refunded", "refund_pending", "refund_failed"]))
         total = q.count()
         rows = q.order_by(Token.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
-        return {"success": True, "total": total, "transactions": [token_to_dict(t) for t in rows]}
+        return {"success": True, "branch_id": scoped_bid, "total": total, "transactions": [token_to_dict(t) for t in rows]}
 
     @router.get("/hospital/finance/settlements", tags=["Hospital Management Center"])
     def hospital_finance_settlements(
@@ -2191,12 +2216,19 @@ def build_unified_centers_router(
 
     @router.get("/hospital/finance/statement-csv", tags=["Hospital Management Center"])
     def hospital_finance_statement_csv(
+        branch_id: Optional[int] = Query(default=None),
         db: Session = Depends(get_db),
         current_user: dict = Depends(require_role("hospital")),
     ):
-        check_hospital_owner(current_user, "Only Hospital Owner can export financial statements.")
+        acc_role = get_hospital_account_role(current_user)
+        if acc_role != "hospital_owner" and not (acc_role == "branch_manager" and bool(current_user.get("can_view_finance"))):
+            raise HTTPException(status_code=403, detail="Only Hospital Owner or authorized finance manager can export financial statements.")
         hid = int(current_user["user_id"])
-        rows = db.query(Token).filter(Token.hospital_id == hid).order_by(Token.id.desc()).limit(500).all()
+        scoped_bid = _resolve_branch_scope_uc(db, current_user, branch_id)
+        q = db.query(Token).filter(Token.hospital_id == hid)
+        if scoped_bid is not None:
+            q = q.filter(Token.branch_id == scoped_bid)
+        rows = q.order_by(Token.id.desc()).limit(500).all()
         buf = io.StringIO()
         w = csv.writer(buf)
         w.writerow(["Token ID", "Date", "Token #", "Doctor", "Original Fee", "Hosp Discount", "Commission", "Net Settlement", "Payment Status", "Order ID"])

@@ -1462,14 +1462,20 @@
           if (chosenId === "ALL") {
             activeHospitalId = null;
             activeHospitalName = null;
+            activeBranchId = null;
+            activeHospitalBranches = [];
             localStorage.removeItem("selectedHospitalId");
+            localStorage.removeItem("selectedBranchId");
           } else {
             activeHospitalId = chosenId;
+            activeBranchId = null;
+            activeHospitalBranches = [];
             const hObj = hospitalMap.get(chosenId);
             activeHospitalName = hObj ? hObj.name : `Hospital #${chosenId}`;
             localStorage.setItem("hospital_id", chosenId);
             localStorage.setItem("selectedHospitalId", chosenId);
             localStorage.setItem("selectedHospitalName", activeHospitalName);
+            localStorage.removeItem("selectedBranchId");
           }
 
           container.querySelectorAll(".hosp-tab-btn").forEach(b => b.classList.remove("active"));
@@ -1701,8 +1707,13 @@
     function resetAllDoctorFilters() {
       activeHospitalId = null;
       activeHospitalName = null;
+      activeBranchId = null;
+      activeHospitalBranches = [];
       selectedDeptFilter = "";
-      try { localStorage.removeItem("selectedHospitalId"); } catch (_) {}
+      try {
+        localStorage.removeItem("selectedHospitalId");
+        localStorage.removeItem("selectedBranchId");
+      } catch (_) {}
       clearSearchInput();
       renderHospitalTabs();
       renderDepartmentChips();

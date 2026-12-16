@@ -41,6 +41,11 @@
                 patient_relation: (bData && bData.patient_relation) || "Self",
                 patient_age: (bData && bData.patient_age) || null,
                 hospital: st("selectedHospitalName", "tokenHospital", "hospital"),
+                hospital_id: st("selectedHospitalId", "hospital_id", "hospitalId") ? Number(st("selectedHospitalId", "hospital_id", "hospitalId")) : null,
+                branch_id: st("selectedBranchId", "branch_id") ? Number(st("selectedBranchId", "branch_id")) : null,
+                doctor_id: st("selectedDoctorId", "doctor_id") ? Number(st("selectedDoctorId", "doctor_id")) : null,
+                family_member_id: (bData && bData.family_member_id) ? Number(bData.family_member_id) : null,
+                patient_gender: (bData && bData.patient_gender) || null,
                 department: st("selectedDepartment", "tokenDepartment", "department"),
                 doctor: st("selectedDoctor", "selectedDoctorName", "tokenDoctor", "doctor"),
                 appointment_date: st("selectedAppointmentDate", "appointmentDate") || null,
@@ -1208,7 +1213,9 @@ async function loadDoctorSchedule() {
     if (!docId && !docName) return;
 
     try {
-        const res = await fetch(`${API}/doctors?hospital_id=${encodeURIComponent(hospitalId)}`);
+        const selBid = getSelectedBranchId();
+        const docUrl = `${API}/doctors?hospital_id=${encodeURIComponent(hospitalId)}` + (selBid ? `&branch_id=${encodeURIComponent(selBid)}` : "");
+        const res = await fetch(docUrl);
         if (!res.ok) return;
         const doctors = await res.json();
         const doc = doctors.find(d => (docId && String(d.id) === String(docId)) || (docName && d.name === docName));
@@ -1618,11 +1625,14 @@ async function createCashfreeOrder() {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-        if (response.status === 401 || (data.detail && data.detail.toLowerCase().includes("token"))) {
+        const detailStr = typeof data.detail === "string"
+            ? data.detail
+            : (Array.isArray(data.detail) ? data.detail.map(e => (e && e.msg) || JSON.stringify(e)).join("; ") : "");
+        if (response.status === 401 || (detailStr && detailStr.toLowerCase().includes("token"))) {
             handleAuthRequired();
             throw new Error("Your login session has expired. Please sign in to confirm your booking.");
         }
-        throw new Error(data.detail || data.message || "Unable to create payment order.");
+        throw new Error(detailStr || data.message || "Unable to create payment order.");
     }
 
     if (data.zero_payment && data.token) {
@@ -1666,7 +1676,7 @@ async function startPayment() {
         return;
     }
 
-    if (!isFeeVerified || totalAmountToPay === null || (totalAmountToPay <= 0 && !appliedCouponCode)) {
+    if (!isFeeVerified || totalAmountToPay === null || Number(totalAmountToPay) < 0) {
         showMessage("Fee information could not be verified. Please wait a moment or refresh the page.", "error");
         return;
     }
@@ -1757,6 +1767,8 @@ async function verifyPaymentAndCreateToken(orderId) {
                     booking_for: (bData && bData.booking_for) || "self",
                     patient_relation: (bData && bData.patient_relation) || "Self",
                     patient_age: (bData && bData.patient_age) || null,
+                    family_member_id: (bData && bData.family_member_id) ? Number(bData.family_member_id) : null,
+                    patient_gender: (bData && bData.patient_gender) || null,
                     hospital: getSelectedHospitalName(),
                     hospital_id: hospitalId ? Number(hospitalId) : null,
                     branch_id: getSelectedBranchId() ? Number(getSelectedBranchId()) : null,
@@ -2060,9 +2072,9 @@ async function loadAndShowReceiptForToken(tokenId) {
                 doctor: tokenObj.doctor,
                 orderId: tokenObj.cashfree_order_id || tokenObj.order_id || "—",
                 paymentId: tokenObj.cashfree_payment_id || tokenObj.payment_id || "Verified",
-                fee: tokenObj.token_fee || 0,
-                platformFee: tokenObj.platform_fee || 10,
-                total: tokenObj.total_amount || 0,
+                fee: tokenObj.token_fee ?? 0,
+                platformFee: (tokenObj.platform_fee !== undefined && tokenObj.platform_fee !== null) ? Number(tokenObj.platform_fee) : 10,
+                total: tokenObj.total_amount ?? 0,
                 bData: {
                     patient_name: tokenObj.patient_name,
                     patient_email: tokenObj.patient_email
@@ -2092,9 +2104,9 @@ async function loadAndShowReceiptForToken(tokenId) {
                     doctor: tokenObj.doctor,
                     orderId: tokenObj.cashfree_order_id || tokenObj.order_id || "—",
                     paymentId: tokenObj.cashfree_payment_id || tokenObj.payment_id || "Verified",
-                    fee: tokenObj.token_fee || 0,
-                    platformFee: tokenObj.platform_fee || 10,
-                    total: tokenObj.total_amount || 0,
+                    fee: tokenObj.token_fee ?? 0,
+                    platformFee: (tokenObj.platform_fee !== undefined && tokenObj.platform_fee !== null) ? Number(tokenObj.platform_fee) : 10,
+                    total: tokenObj.total_amount ?? 0,
                     bData: {
                         patient_name: tokenObj.patient_name,
                         patient_email: tokenObj.patient_email

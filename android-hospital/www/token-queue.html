@@ -2478,7 +2478,8 @@ async function loadTokens() {
         renderTokens();
         updateQueueWalkInLiveTracker();
         try {
-            localStorage.setItem("cached_hospital_tokens_" + hospitalId, JSON.stringify(allTokens));
+            const _tqSuffix = (typeof getActiveBranchId === "function" && getActiveBranchId()) ? ("_b_" + getActiveBranchId()) : "";
+            localStorage.setItem("cached_hospital_tokens_" + hospitalId + _tqSuffix, JSON.stringify(allTokens));
         } catch(e) {}
 
 
@@ -2976,9 +2977,19 @@ document
     .getElementById("walkInDepartment")
     .addEventListener("change", loadWalkInDoctors);
 
-window.addEventListener("qarovia:branch-changed", function () {
+window.addEventListener("qarovia:branch-changed", function (e) {
+    const newBid = e && e.detail ? e.detail.branchId : (typeof getActiveBranchId === "function" ? getActiveBranchId() : null);
+    if (window.QAroviaRealtime) {
+        QAroviaRealtime.connect({
+            role: "hospital",
+            hospitalId: hospitalId,
+            branchId: newBid ? Number(newBid) : undefined,
+            token: hospitalToken
+        });
+    }
     loadWalkInDepartments();
     loadTokens();
+    fetchHospitalCollectionSummary();
 });
 
 loadWalkInDepartments();
@@ -3017,7 +3028,8 @@ loadWalkInDepartments();
 
         // Instant 0ms cache hydration
         try {
-            const cached = localStorage.getItem("cached_hospital_tokens_" + hospitalId);
+            const _tqSuffix = (typeof getActiveBranchId === "function" && getActiveBranchId()) ? ("_b_" + getActiveBranchId()) : "";
+            const cached = localStorage.getItem("cached_hospital_tokens_" + hospitalId + _tqSuffix);
             if (cached) {
                 allTokens = JSON.parse(cached);
                 updateMetrics();
@@ -3097,7 +3109,9 @@ async function fetchHospitalCollectionSummary() {
     if (!hospId) return;
 
     try {
-        const res = await fetch(`${API}/hospitals/${encodeURIComponent(hospId)}/collection-summary`, {
+        const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+        const collQs = activeBid ? `?branch_id=${encodeURIComponent(activeBid)}` : "";
+        const res = await fetch(`${API}/hospitals/${encodeURIComponent(hospId)}/collection-summary${collQs}`, {
             headers: authHeaders()
         });
 

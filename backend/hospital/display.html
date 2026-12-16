@@ -805,7 +805,7 @@
         const hospitalId = urlParams.get("hospital_id") || urlParams.get("id") || localStorage.getItem("hospital_id") || "15";
         if (hospitalId) localStorage.setItem("hospital_id", hospitalId);
         const urlLang = urlParams.get("lang");
-        if (urlLang) localStorage.setItem("qarovia_announcement_lang", urlLang);
+        if (urlLang) localStorage.setItem("qarovia_display_announcement_lang", urlLang);
         let lastAnnouncedToken = null;
         let lastAnnouncedCallKey = null;
         let audioEnabled = true;
@@ -1071,18 +1071,19 @@
 
         function getDisplayLanguage() {
             const urlParams = new URLSearchParams(window.location.search);
-            return urlParams.get("lang") || localStorage.getItem("qarovia_display_announcement_lang") || "en-IN";
+            return urlParams.get("lang") || localStorage.getItem("qarovia_display_announcement_lang") || localStorage.getItem("qarovia_announcement_lang") || "en-IN";
         }
 
         function changeDisplayLanguage(langKey) {
             localStorage.setItem("qarovia_display_announcement_lang", langKey);
-            const sel = document.getElementById("displayLangSelect");
+            localStorage.setItem("qarovia_announcement_lang", langKey);
+            const sel = document.getElementById("displayAudioLang") || document.getElementById("displayLangSelect");
             if (sel && sel.value !== langKey) sel.value = langKey;
         }
 
         function initDisplayLanguage() {
             const activeLang = getDisplayLanguage();
-            const sel = document.getElementById("displayLangSelect");
+            const sel = document.getElementById("displayAudioLang") || document.getElementById("displayLangSelect");
             if (sel) sel.value = activeLang;
         }
 

@@ -913,13 +913,35 @@
             );
 
 
-            localStorage.removeItem(
-                "selectedDoctorSpecialization"
+            localStorage.removeItem("selectedDoctorSpecialization");
+            localStorage.removeItem("patientToken");
+            localStorage.removeItem("patient_token");
+            localStorage.removeItem("token");
+            localStorage.removeItem("refreshToken");
+            localStorage.removeItem("refresh_token");
+            localStorage.removeItem("patient_logged_in");
+            localStorage.removeItem("patient_phone");
+            localStorage.removeItem("patientPhone");
+            localStorage.removeItem("patient_email");
+            localStorage.removeItem("patientEmail");
+            localStorage.removeItem("full_name");
+            localStorage.removeItem("qarovia_cached_tokens");
+            localStorage.removeItem("allTokens");
+            localStorage.removeItem("patientTokens");
+            localStorage.removeItem("qarovia_all_booked_tokens");
+            localStorage.removeItem("lastBookedTokenDetails");
+            try {
+                Object.keys(localStorage).forEach(function (k) {
+                    if (k && (k.indexOf("qarovia_chat_cache_") === 0 || k.indexOf("qarovia_cached_tokens") === 0)) {
+                        localStorage.removeItem(k);
+                    }
+                });
+            } catch (_) {}
+            try { sessionStorage.clear(); } catch (_) {}
+
+            window.location.replace(
+                "index.html"
             );
-
-
-            window.location.href =
-                "index.html";
 
         }
 

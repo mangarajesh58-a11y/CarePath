@@ -216,6 +216,7 @@
       const docIdAttr = escapeHtml(String(doc.id != null ? doc.id : ""));
       const hospIdAttr = escapeHtml(String(doc.hospital_id != null ? doc.hospital_id : ""));
       const tokenHref = "token.html?hospital_id=" + encodeURIComponent(doc.hospital_id || "") +
+        (doc.branch_id ? "&branch_id=" + encodeURIComponent(doc.branch_id) : "") +
         "&doctor_id=" + encodeURIComponent(doc.id || "") +
         "&doctor=" + encodeURIComponent(doc.name || "") +
         "&department=" + encodeURIComponent(doc.department || "") +
@@ -283,6 +284,12 @@
       if (docId) safeSetStorage("selectedDoctorId", String(docId));
       if (docName) safeSetStorage("selectedDoctor", docName);
       if (docDept) safeSetStorage("selectedDepartment", docDept);
+      if (doc && doc.branch_id) {
+        safeSetStorage("selectedBranchId", String(doc.branch_id));
+        if (doc.branch_name) safeSetStorage("selectedBranchName", doc.branch_name);
+      } else {
+        try { localStorage.removeItem("selectedBranchId"); } catch (_) {}
+      }
       if (doc) {
         safeSetStorage("selectedDoctorPhoto", doc.image_url || "");
         safeSetStorage("selectedDoctorHours", doc.consultation_hours_12h || "");
@@ -293,6 +300,7 @@
 
       const params = new URLSearchParams();
       if (targetHospId) params.set("hospital_id", String(targetHospId));
+      if (doc && doc.branch_id) params.set("branch_id", String(doc.branch_id));
       if (docId) params.set("doctor_id", String(docId));
       if (docName) params.set("doctor", docName);
       if (docDept) params.set("department", docDept);
@@ -483,14 +491,37 @@
           "patientName",
           "patient_name",
           "full_name",
+          "patientId",
+          "patient_id",
+          "patientPhone",
+          "patient_phone",
+          "patientEmail",
+          "patient_email",
           "patientToken",
           "patient_token",
-          "patient"
+          "token",
+          "refreshToken",
+          "refresh_token",
+          "patient_logged_in",
+          "patient",
+          "qarovia_cached_tokens",
+          "allTokens",
+          "patientTokens",
+          "qarovia_all_booked_tokens",
+          "lastBookedTokenDetails"
         ].forEach(function (key) {
           localStorage.removeItem(key);
         });
+        try {
+          Object.keys(localStorage).forEach(function (k) {
+            if (k && (k.indexOf("qarovia_chat_cache_") === 0 || k.indexOf("qarovia_cached_tokens") === 0)) {
+              localStorage.removeItem(k);
+            }
+          });
+        } catch (_) {}
+        try { sessionStorage.clear(); } catch (_) {}
 
-        window.location.href = "./index.html";
+        window.location.replace("./index.html");
       });
     }
 
@@ -631,8 +662,9 @@
       }
 
       hospitalRecords = expandHospitalBranchesForDiscovery(rawHospitals);
-      if (window.QAroviaLocation && typeof window.QAroviaLocation.getSavedCoords === "function") {
-        const coords = window.QAroviaLocation.getSavedCoords();
+      const coordsFn = window.QAroviaLocation && (window.QAroviaLocation.getSavedCoords || window.QAroviaLocation.getSavedLocation);
+      if (typeof coordsFn === "function") {
+        const coords = coordsFn.call(window.QAroviaLocation);
         if (coords && coords.latitude != null && coords.longitude != null) {
           hospitalRecords = window.QAroviaLocation.annotateAndSortByDistance(
             hospitalRecords,

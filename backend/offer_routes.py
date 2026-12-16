@@ -1696,17 +1696,44 @@ def build_offer_router(
         if doc_id is not None:
             doc = db.query(Doctor).filter(Doctor.id == doc_id).first()
             if doc:
-                consult_amt = q_dec(doc.token_fee if doc.token_fee is not None else 0)
                 if hosp_id is None:
                     hosp_id = doc.hospital_id
                 if branch_id is None:
                     branch_id = getattr(doc, "branch_id", None)
+                if doc.token_fee is not None:
+                    consult_amt = q_dec(doc.token_fee)
+                else:
+                    from models import HospitalBranch
+                    br_fee = None
+                    if branch_id is not None:
+                        br_obj = db.query(HospitalBranch.token_fee).filter(HospitalBranch.id == int(branch_id)).first()
+                        br_fee = br_obj[0] if br_obj else None
+                    if br_fee is not None:
+                        consult_amt = q_dec(br_fee)
+                    else:
+                        h_obj = db.query(Hospital.token_fee).filter(Hospital.id == hosp_id).first() if hosp_id else None
+                        consult_amt = q_dec(h_obj[0] if (h_obj and h_obj[0] is not None) else 0)
 
         ok, reason = validate_offer_eligibility(db, offer, patient_id, hosp_id, doc_id, consult_amt, branch_id=branch_id)
         if not ok:
             raise HTTPException(status_code=400, detail=reason)
 
         plat_fee = q_dec(get_current_platform_fee(db))
+        if patient_id is not None:
+            from models import PatientMembership, MembershipPlan
+            active_mem = (
+                db.query(PatientMembership, MembershipPlan)
+                .join(MembershipPlan, MembershipPlan.id == PatientMembership.plan_id)
+                .filter(
+                    PatientMembership.patient_id == int(patient_id),
+                    PatientMembership.status == "ACTIVE",
+                    or_(PatientMembership.expires_at == None, PatientMembership.expires_at > datetime.utcnow()),
+                    MembershipPlan.free_platform_fee == True,
+                )
+                .first()
+            )
+            if active_mem:
+                plat_fee = ZERO
         comm_pct = q_dec(get_current_commission_percentage(db))
         fin = compute_offer_financial_breakdown(db, consult_amt, offer, plat_fee, comm_pct)
 

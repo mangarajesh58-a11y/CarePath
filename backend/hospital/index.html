@@ -724,12 +724,28 @@
 
                 /* Save JWT and Refresh Token */
 
+                [
+                    "hospitalBranches",
+                    "hospitalActiveBranchId",
+                    "hospitalOrganizationId",
+                    "hospitalStaffInfo"
+                ].forEach((k) => localStorage.removeItem(k));
+
                 localStorage.setItem(
                     "hospitalToken",
                     data.access_token
                 );
                 localStorage.setItem("hospitalAccountRole", data.account_role || "hospital_owner");
-                localStorage.removeItem("hospitalStaffInfo");
+                if (Array.isArray(data.branches)) {
+                    localStorage.setItem("hospitalBranches", JSON.stringify(data.branches));
+                }
+                const orgId = data.organization_id || (data.hospital && data.hospital.organization_id);
+                if (orgId) {
+                    localStorage.setItem("hospitalOrganizationId", String(orgId));
+                }
+                if (data.branch_id && data.account_role && data.account_role !== "hospital_owner") {
+                    localStorage.setItem("hospitalActiveBranchId", String(data.branch_id));
+                }
                 if (data.refresh_token) {
                     localStorage.setItem(
                         "hospitalRefreshToken",

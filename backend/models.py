@@ -16,7 +16,7 @@ from sqlalchemy import (
     LargeBinary,
 )
 
-from sqlalchemy.orm import deferred
+from sqlalchemy.orm import deferred, validates
 
 from database import Base
 
@@ -82,7 +82,7 @@ class Hospital(Base):
     photo_base64 = deferred(Column(Text, nullable=True))
 
     # Login
-    password = Column(String(255), nullable=False)
+    password = Column(String(255), nullable=True, default="")
     google_id = Column(String(255), nullable=True)
 
     # Location
@@ -329,6 +329,9 @@ class Token(Base):
     cashfree_payment_id = Column(
         String(255), nullable=True, unique=True
     )
+    refund_status = Column(String(50), nullable=True)
+    refund_amount = Column(Numeric(10, 2), nullable=True)
+    cashfree_refund_id = Column(String(255), nullable=True)
 
     # Token status
     status = Column(String(50), default="waiting")
@@ -351,6 +354,15 @@ class Token(Base):
     total_discount = Column(Numeric(10, 2), default=0.00, nullable=True)
     commission_basis = Column(String(64), nullable=True)
     family_member_id = Column(Integer, nullable=True, index=True)
+
+    @validates("appointment_date")
+    def _coerce_appointment_date(self, _key, value):
+        if isinstance(value, str):
+            val = value.strip()
+            if val:
+                return date.fromisoformat(val[:10])
+            return None
+        return value
 
 
 class Admin(Base):

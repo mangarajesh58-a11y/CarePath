@@ -217,7 +217,17 @@ function clearHospitalData() {
 
         "hospital_longitude",
 
-        "hospitalLocation"
+        "hospitalLocation",
+
+        "hospitalBranches",
+
+        "hospitalActiveBranchId",
+
+        "hospitalOrganizationId",
+
+        "hospitalAccountRole",
+
+        "hospitalStaffInfo"
 
     ];
 
@@ -640,10 +650,32 @@ async function handleHospitalGoogleLogin(
         }
 
 
+        [
+            "hospitalBranches",
+            "hospitalActiveBranchId",
+            "hospitalOrganizationId",
+            "hospitalStaffInfo"
+        ].forEach(k => localStorage.removeItem(k));
+
         localStorage.setItem(
             "hospitalToken",
             data.access_token
         );
+
+        localStorage.setItem(
+            "hospitalAccountRole",
+            data.account_role || "hospital_owner"
+        );
+
+        if (Array.isArray(data.branches)) {
+            localStorage.setItem("hospitalBranches", JSON.stringify(data.branches));
+        }
+        if (data.organization_id || hospital.organization_id) {
+            localStorage.setItem("hospitalOrganizationId", String(data.organization_id || hospital.organization_id));
+        }
+        if (data.branch_id && data.account_role && data.account_role !== "hospital_owner") {
+            localStorage.setItem("hospitalActiveBranchId", String(data.branch_id));
+        }
 
 
         saveHospitalData(
@@ -835,10 +867,39 @@ async function hospitalLogin(
         }
 
 
+        [
+            "hospitalBranches",
+            "hospitalActiveBranchId",
+            "hospitalOrganizationId",
+            "hospitalStaffInfo"
+        ].forEach(k => localStorage.removeItem(k));
+
         localStorage.setItem(
             "hospitalToken",
             data.access_token
         );
+
+        localStorage.setItem(
+            "hospitalAccountRole",
+            data.account_role || "hospital_owner"
+        );
+
+        if (Array.isArray(data.branches)) {
+            localStorage.setItem("hospitalBranches", JSON.stringify(data.branches));
+        }
+        if (data.organization_id || hospital.organization_id) {
+            localStorage.setItem("hospitalOrganizationId", String(data.organization_id || hospital.organization_id));
+        }
+        if (data.staff) {
+            localStorage.setItem("hospitalStaffInfo", JSON.stringify(data.staff));
+        }
+        if (data.branch_id && data.account_role && data.account_role !== "hospital_owner") {
+            localStorage.setItem("hospitalActiveBranchId", String(data.branch_id));
+        }
+
+        if (data.refresh_token) {
+            localStorage.setItem("hospitalRefreshToken", data.refresh_token);
+        }
 
 
         saveHospitalData(
@@ -916,7 +977,13 @@ function hospitalLogout() {
 
         "hospitalAccountRole",
 
-        "hospitalStaffInfo"
+        "hospitalStaffInfo",
+
+        "hospitalBranches",
+
+        "hospitalActiveBranchId",
+
+        "hospitalOrganizationId"
 
     ];
 

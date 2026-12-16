@@ -12,8 +12,7 @@
       (function() {
         try {
           var token = localStorage.getItem("patientToken") || localStorage.getItem("patient_token") || localStorage.getItem("token");
-          var patientId = localStorage.getItem("patientId") || localStorage.getItem("patient_id");
-          if (token || patientId) {
+          if (token && token !== "null" && token !== "undefined") {
             // Conceal document immediately before any paint/layout occurs (0ms)
             document.documentElement.style.visibility = 'hidden';
             document.documentElement.style.display = 'none';
@@ -1504,17 +1503,14 @@
                             localStorage.setItem("patientToken", data.access_token);
                             localStorage.setItem("token", data.access_token);
                             localStorage.setItem("patient_token", data.access_token);
+                        } else {
+                            throw new Error(
+                                "Login succeeded, but authentication token was not returned."
+                            );
                         }
                         if (data.refresh_token) {
                             localStorage.setItem("refreshToken", data.refresh_token);
                             localStorage.setItem("refresh_token", data.refresh_token);
-                        }
-                        else {
-
-                            throw new Error(
-                                "Login succeeded, but authentication token was not returned."
-                            );
-
                         }
 
 

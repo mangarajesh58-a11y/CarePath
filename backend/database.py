@@ -18,7 +18,9 @@ DATABASE_URL = (os.getenv("TEST_DATABASE_URL") if _use_test_db else None) or os.
 if not DATABASE_URL:
     raise ValueError("DATABASE_URL environment variable is not set")
 
-if DATABASE_URL.startswith("postgresql://"):
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+pg8000://", 1)
+elif DATABASE_URL.startswith("postgresql://"):
     DATABASE_URL = DATABASE_URL.replace(
         "postgresql://",
         "postgresql+pg8000://",
@@ -36,10 +38,17 @@ _default_pool_size = "4" if _is_tx_pooler else "3"
 _default_max_overflow = "2" if _is_tx_pooler else "2"
 
 if _is_sqlite:
+    _sqlite_kwargs = {
+        "echo": os.getenv("DB_ECHO", "false").lower() in ("true", "1", "yes"),
+        "connect_args": {"check_same_thread": False, "timeout": 30},
+    }
+    if ":memory:" not in DATABASE_URL:
+        _sqlite_kwargs["pool_size"] = int(os.getenv("DB_POOL_SIZE", "4"))
+        _sqlite_kwargs["max_overflow"] = int(os.getenv("DB_MAX_OVERFLOW", "2"))
+        _sqlite_kwargs["pool_timeout"] = int(os.getenv("DB_POOL_TIMEOUT", "30"))
     engine = create_engine(
         DATABASE_URL,
-        echo=os.getenv("DB_ECHO", "false").lower() in ("true", "1", "yes"),
-        connect_args={"check_same_thread": False, "timeout": 30},
+        **_sqlite_kwargs,
     )
 
     @event.listens_for(engine, "connect")

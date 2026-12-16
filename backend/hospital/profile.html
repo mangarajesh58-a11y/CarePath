@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="qarovia-ai-small.png">
   <script src="./qarovia-hospital-roles.js"></script>
   <script src="./hospital-bottom-nav.js"></script>
-  <script>guardOwnerOnlyPage("dashboard.html");</script>
+  <script>guardOwnerOnlyPage("dashboard.html", true);</script>
   <script src="./qarovia-instant-nav.js"></script>
   <link rel="preconnect" href="https://carepath-3q9q.onrender.com" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1635,9 +1635,9 @@ async function renderCollectionSummary() {
   document.getElementById("hWsBody").innerHTML = `
     <div class="ws-head"><h2>📊 OPD Collection Reports</h2></div>
     <div class="cards-grid">
-      <div class="item-card"><span>Today Collection</span><strong style="font-size:22px;color:var(--success);">${inr(d.today_total||0)}</strong></div>
-      <div class="item-card"><span>This Month Collection</span><strong style="font-size:22px;color:var(--primary);">${inr(d.month_total||0)}</strong></div>
-      <div class="item-card"><span>All-Time Completed OPD</span><strong style="font-size:22px;">${inr(d.all_time_total||0)}</strong></div>
+      <div class="item-card"><span>Today Collection</span><strong style="font-size:22px;color:var(--success);">${inr(d.today?.collection ?? d.today_total ?? 0)}</strong></div>
+      <div class="item-card"><span>This Month Collection</span><strong style="font-size:22px;color:var(--primary);">${inr(d.this_month?.collection ?? d.month_total ?? 0)}</strong></div>
+      <div class="item-card"><span>All-Time Completed OPD</span><strong style="font-size:22px;">${inr(d.all_time?.total_collection ?? d.all_time_total ?? 0)}</strong></div>
     </div>
     ${isOwner && orgRep ? `
     <h3 style="margin-top:18px;">🏢 Consolidated Organization Report (${esc(orgRep.totals?.branches_count ?? branchRows.length)} Branches)</h3>
@@ -1679,13 +1679,13 @@ async function renderAnnouncements() {
 async function addAnnSubmit(e) {
   e.preventDefault();
   const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
-  await hFetch("/hospital/announcements", {
+  const qs = activeBid ? `?branch_id=${encodeURIComponent(activeBid)}` : "";
+  await hFetch(`/hospital/announcements${qs}`, {
     method: "POST",
     body: JSON.stringify({
       title: document.getElementById("anTitle").value.trim(),
       message: document.getElementById("anMsg").value.trim(),
-      audience: document.getElementById("anAud").value,
-      branch_id: activeBid ? Number(activeBid) : null
+      audience: document.getElementById("anAud").value
     })
   });
   hToast("Announcement published!");
@@ -1724,6 +1724,7 @@ async function renderFinanceView(tab) {
   ]);
   const s = fin.summary || {};
   const h = centerData.hospital || {};
+  const isOwner = typeof isHospitalOwner === "function" ? isHospitalOwner() : (!centerData?.actor?.is_staff);
   document.getElementById("hWsBody").innerHTML = `
     <div class="ws-head">
       <h2>💰 Hospital Finance Center</h2>
@@ -1737,7 +1738,7 @@ async function renderFinanceView(tab) {
       <div class="item-card"><span>Settled Payouts</span><strong>${inr(s.total_settled_payout)}</strong></div>
       <div class="item-card"><span>Pending Balance</span><strong style="color:var(--primary);">${inr(s.pending_settlement_balance)}</strong></div>
     </div>
-    ${tab==="earnings" ? `<form onsubmit="savePayoutAcc(event)" class="item-card" style="margin-bottom:16px;">
+    ${tab==="earnings" && isOwner ? `<form onsubmit="savePayoutAcc(event)" class="item-card" style="margin-bottom:16px;">
       <strong>Settlement Bank / UPI Account (Cashfree Easy Split)</strong>
       <div class="form-grid" style="margin-top:8px;">
         <div class="fg"><label>Beneficiary Name</label><input id="paName" value="${esc(h.payment_account_name||"")}"></div>
@@ -1771,7 +1772,9 @@ async function savePayoutAcc(e) {
 }
 
 async function downloadHospCsv() {
-  const res = await fetch(`${H_API}/hospital/finance/statement-csv`, { headers: { Authorization: `Bearer ${hToken()}` } });
+  const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
+  const qs = activeBid ? `?branch_id=${encodeURIComponent(activeBid)}` : "";
+  const res = await fetch(`${H_API}/hospital/finance/statement-csv${qs}`, { headers: { Authorization: `Bearer ${hToken()}` } });
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
