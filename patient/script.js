@@ -121,6 +121,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
 
     localStorage.setItem("cashfreeOrderId", cashfreeOrderId);
+    showScriptPaymentModal("verifying", "Confirming payment status with Cashfree...", cashfreeOrderId);
 
         try {
         localStorage.removeItem("tokenNumber");
@@ -146,6 +147,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         }
     } catch (error) {
         console.error("Cashfree return handling failed:", error);
+        showScriptPaymentModal("failed", error.message || "Payment verification failed. Please retry payment.", cashfreeOrderId);
         showMessage(
             error.message || "Payment verification failed. Please contact Q-Arovia support.",
             "error"
@@ -241,32 +243,23 @@ async function loadHospitals() {
         hospitalSelect.disabled = false;
     };
 
-    // 0ms SWR Cache Hydration
-    try {
-        const cachedRaw = localStorage.getItem("qarovia_cached_hospitals_cards");
-        if (cachedRaw) {
-            const cached = JSON.parse(cachedRaw);
-            if (Array.isArray(cached) && cached.length > 0) {
-                hospitals = cached;
-                populateHospitalDropdown(cached);
-            }
-        }
-    } catch (e) {}
+    // Wait for live hospitals API before populating dropdown
+    hospitals = [];
+    hospitalSelect.disabled = true;
+    hospitalSelect.innerHTML = `
+        <option value="">
+            Loading hospitals...
+        </option>
+    `;
 
-    if (!hospitals || hospitals.length === 0) {
-        hospitalSelect.disabled = true;
-        hospitalSelect.innerHTML = `
-            <option value="">
-                Loading hospitals...
-            </option>
-        `;
-    }
-
+    const hospController = new AbortController();
+    const hospTimer = setTimeout(() => hospController.abort(), 15000);
     try {
 
         const response =
             await fetch(
-                `${API}/hospitals`
+                `${API}/hospitals`,
+                { cache: "no-store", signal: hospController.signal }
             );
 
 
@@ -287,7 +280,7 @@ async function loadHospitals() {
             throw new Error(
                 getErrorMessage(
                     data,
-                    "Unable to load hospitals."
+                    `HTTP ${response.status} — Unable to load hospitals.`
                 )
             );
 
@@ -299,10 +292,6 @@ async function loadHospitals() {
                 ? data
                 : data.hospitals || [];
 
-        try {
-            localStorage.setItem("qarovia_cached_hospitals_cards", JSON.stringify(hospitals));
-        } catch (e) {}
-
         populateHospitalDropdown(hospitals);
 
     } catch (error) {
@@ -312,20 +301,24 @@ async function loadHospitals() {
             error
         );
 
+        const reason = (error && error.name === "AbortError")
+            ? "Request timed out after 15s"
+            : ((error && error.message) || "Unable to load hospitals.");
 
         hospitalSelect.innerHTML = `
             <option value="">
-                Failed to load hospitals
+                Failed to load hospitals: ${reason}
             </option>
         `;
 
 
         showMessage(
-            error.message ||
-            "Unable to load hospitals.",
+            reason,
             "error"
         );
 
+    } finally {
+        clearTimeout(hospTimer);
     }
 
 }
@@ -1326,6 +1319,7 @@ async function continueAndGetToken() {
         } catch (error) {
         console.error("Cashfree verification error:", error);
 
+        showScriptPaymentModal("failed", error.message || "Payment failed or could not be completed.", localStorage.getItem("cashfreeOrderId") || null);
         showMessage(
             error.message || "Unable to verify payment or create token.",
             "error"
@@ -1377,6 +1371,92 @@ function openRazorpay(
     }
 }
 // =========================================================
+function showScriptPaymentModal(mode, detailText = "", orderId = null, tokenObj = null) {
+    let modal = document.getElementById("qaScriptPaymentModal");
+    if (!modal) {
+        if (!document.getElementById("qaScriptPaymentStyles")) {
+            const st = document.createElement("style");
+            st.id = "qaScriptPaymentStyles";
+            st.textContent = `
+                #qaScriptPaymentModal { position: fixed; inset: 0; z-index: 99999; background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 18px; }
+                .qa-pm-card { width: 100%; max-width: 440px; background: #ffffff; color: #0f172a; border-radius: 18px; padding: 26px 22px; text-align: center; box-shadow: 0 24px 48px rgba(0, 0, 0, 0.25); position: relative; overflow: hidden; }
+                .qa-pm-badge { width: 78px; height: 78px; margin: 0 auto 14px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 36px; font-weight: 900; color: #fff; }
+                .qa-pm-confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+                .qa-pm-piece { position: absolute; top: -12px; width: 8px; height: 13px; border-radius: 2px; animation: qaPmFall linear forwards; }
+                .qa-pm-bar-track { width: 100%; height: 8px; background: #dcfce7; border-radius: 999px; overflow: hidden; margin-top: 10px; }
+                .qa-pm-bar-fill { width: 12%; height: 100%; background: linear-gradient(90deg, #10b981, #0284c7); transition: width 2.1s ease-out; }
+                @keyframes qaPmFall { 0% { transform: translateY(0) rotate(0deg); opacity: 1; } 100% { transform: translateY(380px) rotate(520deg); opacity: 0; } }
+            `;
+            document.head.appendChild(st);
+        }
+        modal = document.createElement("div");
+        modal.id = "qaScriptPaymentModal";
+        document.body.appendChild(modal);
+    }
+    const esc = v => String(v ?? "").replace(/[&<>"']/g, s => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[s]));
+
+    if (mode === "close") {
+        modal.remove();
+        return;
+    }
+    if (mode === "verifying") {
+        modal.innerHTML = `<div class="qa-pm-card"><div style="font-size:38px;margin-bottom:10px;">⏳</div><h3 style="margin:0 0 8px;">Verifying Payment...</h3><p style="margin:0;color:#475569;font-size:14px;">${esc(detailText)}</p></div>`;
+        return;
+    }
+    if (mode === "celebrate") {
+        const tokNum = tokenObj && tokenObj.token_number ? tokenObj.token_number : "";
+        modal.innerHTML = `
+            <div class="qa-pm-card">
+                <div class="qa-pm-confetti" id="qaPmConfetti"></div>
+                <div class="qa-pm-badge" style="background:linear-gradient(135deg,#10b981,#059669);position:relative;z-index:2;">✓</div>
+                <h2 style="margin:0 0 6px;color:#065f46;position:relative;z-index:2;">🎉 Payment Successful!</h2>
+                <p style="margin:0 0 12px;color:#475569;font-size:14px;position:relative;z-index:2;">Celebrating your verified booking while generating your token...</p>
+                <div style="background:#f0fdf4;border:1.5px solid #86efac;border-radius:12px;padding:12px 14px;text-align:left;position:relative;z-index:2;">
+                    <div style="font-size:13.5px;font-weight:700;color:#166534;margin-bottom:6px;">✔ Payment Verified</div>
+                    <div id="qaPmTokenStep" style="font-size:13.5px;font-weight:700;color:#0f172a;">⚡ Generating your OPD Token...</div>
+                    <div class="qa-pm-bar-track"><div class="qa-pm-bar-fill" id="qaPmBarFill"></div></div>
+                </div>
+            </div>
+        `;
+        const ch = document.getElementById("qaPmConfetti");
+        if (ch) {
+            const cols = ["#10b981", "#0284c7", "#f59e0b", "#ec4899", "#8b5cf6"];
+            for (let i = 0; i < 32; i++) {
+                const sp = document.createElement("span");
+                sp.className = "qa-pm-piece";
+                sp.style.left = `${Math.random() * 100}%`;
+                sp.style.background = cols[i % cols.length];
+                sp.style.animationDuration = `${1.5 + Math.random() * 1.2}s`;
+                ch.appendChild(sp);
+            }
+        }
+        requestAnimationFrame(() => {
+            const bf = document.getElementById("qaPmBarFill");
+            if (bf) bf.style.width = "100%";
+        });
+        setTimeout(() => {
+            const stEl = document.getElementById("qaPmTokenStep");
+            if (stEl) stEl.textContent = tokNum ? `🎟️ OPD Token #${tokNum} Generated!` : "🎟️ OPD Token Generated!";
+        }, 1200);
+        return;
+    }
+    if (mode === "failed") {
+        modal.innerHTML = `
+            <div class="qa-pm-card">
+                <div class="qa-pm-badge" style="background:linear-gradient(135deg,#ef4444,#dc2626);">✕</div>
+                <h2 style="margin:0 0 6px;color:#991b1b;">Payment Failed</h2>
+                <p style="margin:0 0 12px;color:#475569;font-size:14px;">Your OPD token was not generated because payment failed.</p>
+                <div style="background:#fef2f2;border:1.5px solid #fecaca;border-radius:12px;padding:12px 14px;color:#991b1b;font-size:13.5px;margin-bottom:14px;">
+                    ${esc(detailText || "Payment was declined or cancelled.")}
+                    ${orderId ? `<div style="margin-top:6px;font-size:12px;color:#7f1d1d;">Order ID: ${esc(orderId)}</div>` : ""}
+                </div>
+                <button type="button" onclick="showScriptPaymentModal('close')" style="width:100%;padding:12px;background:#0284c7;color:#fff;border:none;border-radius:10px;font-weight:700;font-size:15px;cursor:pointer;">🔄 Retry Payment</button>
+            </div>
+        `;
+    }
+}
+window.showScriptPaymentModal = showScriptPaymentModal;
+
 // CREATE TOKEN AFTER PAYMENT
 // =========================================================
 
@@ -1394,22 +1474,31 @@ async function createTokenAfterPayment(
 
     button.disabled = true;
     button.textContent = "Verifying Cashfree Payment...";
+    showScriptPaymentModal("verifying", "Verifying Cashfree payment...", cashfreeOrderId);
 
     try {
-        const response = await fetch(`${API}/payments/verify`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": `Bearer ${localStorage.getItem("patientToken") || localStorage.getItem("patient_token") || localStorage.getItem("token") || ""}`
-            },
-            body: JSON.stringify({
-                patient_name: patientName,
-                hospital: hospitalName,
-                department: department,
-                doctor: doctorName,
-                cashfree_order_id: cashfreeOrderId
-            })
-        });
+        const verifyController = new AbortController();
+        const verifyTimer = setTimeout(() => verifyController.abort(), 18000);
+        let response;
+        try {
+            response = await fetch(`${API}/payments/verify`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${localStorage.getItem("patientToken") || localStorage.getItem("patient_token") || localStorage.getItem("token") || ""}`
+                },
+                signal: verifyController.signal,
+                body: JSON.stringify({
+                    patient_name: patientName,
+                    hospital: hospitalName,
+                    department: department,
+                    doctor: doctorName,
+                    cashfree_order_id: cashfreeOrderId
+                })
+            });
+        } finally {
+            clearTimeout(verifyTimer);
+        }
 
         const data = await readResponse(response);
 
@@ -1511,29 +1600,24 @@ async function createTokenAfterPayment(
         }
 
         showMessage(
-            `Payment verified! Token #${token.token_number} confirmed. Opening receipt in 3 seconds...`,
+            `Payment verified! Token #${token.token_number} confirmed. Generating your receipt...`,
             "success"
         );
 
         button.textContent = "Token Confirmed ✓";
+        showScriptPaymentModal("celebrate", "", cashfreeOrderId, token);
 
-        let countdown = 3;
-        const countdownTimer = setInterval(() => {
-            countdown--;
-            if (countdown > 0) {
-                button.textContent = `Opening Receipt in ${countdown}s...`;
-            } else {
-                clearInterval(countdownTimer);
-                window.location.href = `token.html?token_id=${encodeURIComponent(token.id)}&order_id=${encodeURIComponent(cashfreeOrderId)}&receipt=true`;
-            }
-        }, 1000);
+        setTimeout(() => {
+            window.location.href = `token.html?token_id=${encodeURIComponent(token.id)}&order_id=${encodeURIComponent(cashfreeOrderId)}&receipt=true&celebrated=1`;
+        }, 2400);
 
     } catch (error) {
         console.error("Cashfree verification error:", error);
-        showMessage(
-            error.message || "Unable to verify payment or create token.",
-            "error"
-        );
+        const reason = (error && error.name === "AbortError")
+            ? "Payment verification timed out."
+            : (error.message || "Unable to verify payment or create token.");
+        showScriptPaymentModal("failed", reason, cashfreeOrderId);
+        showMessage(reason, "error");
         resetPaymentButton();
     }
 }

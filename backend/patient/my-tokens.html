@@ -25,6 +25,7 @@
     })();
   </script>
   <title>Q-Arovia - My Booked Tokens</title>
+  <link rel="preconnect" href="https://carepath-3q9q.onrender.com" crossorigin>
   <link rel="stylesheet" href="./style.css">
   <style>
     * { box-sizing: border-box; }
@@ -1072,14 +1073,25 @@
       return false;
     }
 
-    // 0ms instant render from memory cache
-    loadInstantCachedTokens();
+    function showTokensLoadingState() {
+      const container = document.getElementById("tokensList");
+      const emptyState = document.getElementById("emptyState");
+      if (emptyState) emptyState.style.display = "none";
+      if (container) {
+        container.innerHTML = `<div style="text-align:center;padding:34px 20px;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.2);border-radius:16px;color:#e2e8f0;"><div style="font-size:28px;margin-bottom:8px;">⏳</div><div style="font-weight:700;font-size:15px;">Loading your booked tokens...</div></div>`;
+      }
+      ["totalCount", "activeCount", "completedCount"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = "—";
+      });
+    }
 
-    // Load Token History (Background Silent Sync with Intelligent Non-Destructive Merge)
+    // Load Token History live from backend (no stale cache before load; show exact failure on error)
     let tokenSyncRetryTimer = null;
     async function loadTokenHistory(isRetry = false) {
       const container = document.getElementById("tokensList");
       const emptyState = document.getElementById("emptyState");
+      showTokensLoadingState();
 
       const currentToken = localStorage.getItem("patientToken") || localStorage.getItem("patient_token") || localStorage.getItem("token") || sessionStorage.getItem("patientToken") || sessionStorage.getItem("patient_token") || sessionStorage.getItem("token") || "";
       const currentPhone = localStorage.getItem("patientPhone") || localStorage.getItem("patient_phone") || localStorage.getItem("phone") || "";
@@ -1088,12 +1100,18 @@
       const currentPatientId = localStorage.getItem("patientId") || localStorage.getItem("patient_id") || "";
 
       if (!currentToken && !currentPhone && !currentEmail && !currentName && !currentPatientId) {
-        // Guest or unauthenticated viewing locally cached tokens
+        if (container) container.innerHTML = "";
+        if (emptyState) emptyState.style.display = "block";
+        updateStats([]);
         return;
       }
 
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
       try {
         let remoteTokens = null;
+        let authSucceeded = false;
+        let lastErr = null;
 
         // 1. If JWT access token exists, attempt authenticated /patient/tokens
         if (currentToken) {
@@ -1102,109 +1120,82 @@
           if (currentEmail) queryParams.set("email", currentEmail);
           if (currentName) queryParams.set("name", currentName);
           const qs = queryParams.toString() ? `?${queryParams.toString()}` : "";
-          
-          try {
-            let authRes = await fetch(`${API_URL}/patient/tokens${qs}`, {
-              method: "GET",
-              headers: {
-                "Authorization": `Bearer ${currentToken}`,
-                "Content-Type": "application/json"
-              }
-            });
-            if (authRes && authRes.status === 401) {
-              const refreshed = await refreshAuthToken();
-              if (refreshed) {
-                const refreshedTok = getPatientAuthToken();
-                authRes = await fetch(`${API_URL}/patient/tokens${qs}`, {
-                  method: "GET",
-                  headers: {
-                    "Authorization": `Bearer ${refreshedTok}`,
-                    "Content-Type": "application/json"
-                  }
-                });
-              }
+
+          let authRes = await fetch(`${API_URL}/patient/tokens${qs}`, {
+            method: "GET",
+            headers: {
+              "Authorization": `Bearer ${currentToken}`,
+              "Content-Type": "application/json"
+            },
+            cache: "no-store",
+            signal: controller.signal
+          });
+          if (authRes && authRes.status === 401) {
+            const refreshed = await refreshAuthToken();
+            if (refreshed) {
+              const refreshedTok = getPatientAuthToken();
+              authRes = await fetch(`${API_URL}/patient/tokens${qs}`, {
+                method: "GET",
+                headers: {
+                  "Authorization": `Bearer ${refreshedTok}`,
+                  "Content-Type": "application/json"
+                },
+                cache: "no-store",
+                signal: controller.signal
+              });
             }
-            if (authRes && authRes.ok) {
-              const data = await authRes.json();
-              if (Array.isArray(data) && data.length > 0) {
-                remoteTokens = data;
-              }
-            }
-          } catch (e) {
-            console.warn("Auth token fetch notice, will fallback to lookup:", e);
+          }
+          if (authRes && authRes.ok) {
+            const data = await authRes.json();
+            remoteTokens = Array.isArray(data) ? data : [];
+            authSucceeded = true;
+          } else if (authRes) {
+            let detail = "";
+            try {
+              const eb = await authRes.json();
+              if (eb && eb.detail) detail = ` — ${eb.detail}`;
+            } catch (_) {}
+            lastErr = new Error(`HTTP ${authRes.status}${detail}`);
           }
         }
 
-        // 2. If no tokens from authenticated endpoint (no token, 401, error, or empty list),
-        // fallback to public lookup by name, phone, email or patientId
-        if ((!remoteTokens || remoteTokens.length === 0) && (currentPhone || currentEmail || currentName || currentPatientId)) {
+        // 2. Only fall back to lookup when unauthenticated (no JWT) or auth returned 401
+        if (!authSucceeded && (!currentToken || (lastErr && String(lastErr.message).startsWith("HTTP 401"))) && (currentPhone || currentEmail || currentName || currentPatientId)) {
           const lookupParams = new URLSearchParams();
           if (currentPhone) lookupParams.set("phone", currentPhone);
           if (currentEmail) lookupParams.set("email", currentEmail);
           if (currentName) lookupParams.set("name", currentName);
           if (currentPatientId) lookupParams.set("patient_id", currentPatientId);
-          
-          try {
-            const lookupRes = await fetch(`${API_URL}/patient/tokens/lookup?${lookupParams.toString()}`, {
-              method: "GET",
-              headers: {
-                "Content-Type": "application/json"
-              }
-            });
-            if (lookupRes && lookupRes.ok) {
-              const lookupData = await lookupRes.json();
-              if (Array.isArray(lookupData) && lookupData.length > 0) {
-                remoteTokens = lookupData;
-              }
-            }
-          } catch (e) {
-            console.warn("Public token lookup notice:", e);
-          }
-        }
 
-        if (!remoteTokens) {
-          remoteTokens = [];
-        }
-
-        // Intelligent Non-Destructive Merge:
-        // Remote server has authoritative queue statuses, but local cache must NEVER be wiped if remote is empty
-        const mergedMap = new Map();
-
-        // 1. First add remote tokens
-        if (Array.isArray(remoteTokens)) {
-          remoteTokens.forEach(t => {
-            if (!t) return;
-            const key = String(t.id || (t.token_number + "_" + (t.appointment_date || "") + "_" + (t.doctor || "")));
-            mergedMap.set(key, t);
+          const lookupRes = await fetch(`${API_URL}/patient/tokens/lookup?${lookupParams.toString()}`, {
+            method: "GET",
+            headers: { "Content-Type": "application/json" },
+            cache: "no-store",
+            signal: controller.signal
           });
+          if (lookupRes && lookupRes.ok) {
+            const lookupData = await lookupRes.json();
+            remoteTokens = Array.isArray(lookupData) ? lookupData : [];
+            lastErr = null;
+          } else if (lookupRes && !lastErr) {
+            let detail = "";
+            try {
+              const eb = await lookupRes.json();
+              if (eb && eb.detail) detail = ` — ${eb.detail}`;
+            } catch (_) {}
+            lastErr = new Error(`HTTP ${lookupRes.status}${detail}`);
+          }
         }
 
-        // 2. Merge local tokens so previously booked tokens are ALWAYS preserved
-        (allTokens || []).forEach(localT => {
-          if (!localT) return;
-          const key = String(localT.id || (localT.token_number + "_" + (localT.appointment_date || "") + "_" + (localT.doctor || "")));
-          if (!mergedMap.has(key)) {
-            mergedMap.set(key, localT);
-          } else {
-            const remoteT = mergedMap.get(key);
-            mergedMap.set(key, Object.assign({}, localT, remoteT));
-          }
-        });
+        if (lastErr) throw lastErr;
+        if (!Array.isArray(remoteTokens)) remoteTokens = [];
 
-        allTokens = Array.from(mergedMap.values());
-        allTokens.sort((a, b) => {
+        allTokens = remoteTokens.slice().sort((a, b) => {
           const dateA = a.appointment_date || a.created_at || "";
           const dateB = b.appointment_date || b.created_at || "";
           if (dateB !== dateA) return dateB.localeCompare(dateA);
           return (Number(b.token_number) || 0) - (Number(a.token_number) || 0);
         });
-
-        if (allTokens.length > 0) {
-          try {
-            localStorage.setItem("qarovia_cached_tokens", JSON.stringify(allTokens));
-            localStorage.setItem("qarovia_all_booked_tokens", JSON.stringify(allTokens));
-          } catch (e) {}
-        }
 
         // Check if any token just transitioned to 'serving'
         allTokens.forEach(t => {
@@ -1233,16 +1224,17 @@
         }
 
       } catch (err) {
-        console.warn("Silent token sync notice (retrying shortly):", err.message || err);
-        // Seamless fallback: keep existing tokens from local instant cache rendered
-        loadInstantCachedTokens();
-        // Fast automatic retry after 2.5s to handle backend cold-starts/restarts seamlessly
-        if (!isRetry) {
-          clearTimeout(tokenSyncRetryTimer);
-          tokenSyncRetryTimer = setTimeout(() => {
-            loadTokenHistory(true);
-          }, 2500);
+        allTokens = [];
+        updateStats([]);
+        if (emptyState) emptyState.style.display = "none";
+        const reason = (err && err.name === "AbortError")
+          ? "Request timed out after 15s (server did not respond)."
+          : ((err && err.message) || "Network connection error.");
+        if (container) {
+          container.innerHTML = `<div style="text-align:center;padding:28px 20px;background:rgba(127,29,29,0.22);border:1px solid rgba(248,113,113,0.45);border-radius:16px;color:#fecaca;"><div style="font-size:30px;margin-bottom:8px;">⚠️</div><div style="font-weight:800;font-size:16px;margin-bottom:6px;color:#fff;">Unable to Load Tokens</div><div style="font-size:13.5px;margin-bottom:14px;">${escapeHtml(reason)}</div><button type="button" onclick="loadTokenHistory(true)" style="background:#0284c7;color:#fff;border:none;border-radius:10px;padding:10px 18px;font-weight:700;cursor:pointer;">🔄 Retry</button></div>`;
         }
+      } finally {
+        clearTimeout(timeoutId);
       }
     }
 

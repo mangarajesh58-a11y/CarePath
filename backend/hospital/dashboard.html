@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Q-Arovia - Hospital Command Center</title>
+    <link rel="preconnect" href="https://carepath-3q9q.onrender.com" crossorigin>
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/png" href="qarovia-ai-small.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3076,11 +3077,22 @@ let currentServingTokenObj = null;
 
 // LOAD HOSPITAL INFO
 async function loadHospital() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
     try {
         const response = await fetch(`${API_URL}/hospitals/${hospitalId}`, {
-            headers: getHospitalAuthHeaders()
+            headers: getHospitalAuthHeaders(),
+            cache: "no-store",
+            signal: controller.signal
         });
-        if (!response.ok) return;
+        if (!response.ok) {
+            let detail = "";
+            try {
+                const errBody = await response.json();
+                if (errBody && errBody.detail) detail = ` — ${errBody.detail}`;
+            } catch (_) {}
+            throw new Error(`HTTP ${response.status}${detail}`);
+        }
         const data = await response.json();
         storedHospital = data;
         localStorage.setItem("hospital", JSON.stringify(data));
@@ -3125,31 +3137,52 @@ async function loadHospital() {
             }
         }
     } catch (e) {
-        console.error("Load hospital error:", e);
+        const reason = (e && e.name === "AbortError")
+            ? "Request timed out after 15s (server did not respond)."
+            : ((e && e.message) || "Network connection error.");
+        const subEl = document.getElementById("hospitalMetaSubtitle");
+        if (subEl) subEl.textContent = `Unable to load hospital profile: ${reason}`;
+        if (typeof showToast === "function") showToast(`Hospital load failed: ${reason}`, "⚠️");
+    } finally {
+        clearTimeout(timer);
     }
 }
 
 // LOAD DOCTORS
 async function loadDoctors() {
+    const rosterEl = document.getElementById("doctorRosterContainer");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
     try {
         const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
         const url = activeBid
             ? `${API_URL}/hospitals/${hospitalId}/doctors?branch_id=${encodeURIComponent(activeBid)}`
             : `${API_URL}/hospitals/${hospitalId}/doctors`;
         const res = await fetch(url, {
-            headers: getHospitalAuthHeaders()
+            headers: getHospitalAuthHeaders(),
+            cache: "no-store",
+            signal: controller.signal
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+            let detail = "";
+            try {
+                const errBody = await res.json();
+                if (errBody && errBody.detail) detail = ` — ${errBody.detail}`;
+            } catch (_) {}
+            throw new Error(`HTTP ${res.status}${detail}`);
+        }
         allHospitalDoctors = await res.json();
         updateCallingDoctorDropdown();
         renderDoctorRoster();
-        try {
-            if (!activeBid) {
-                localStorage.setItem("cached_hospital_doctors_" + hospitalId, JSON.stringify(allHospitalDoctors));
-            }
-        } catch(e) {}
     } catch (e) {
-        console.error("Load doctors error:", e);
+        const reason = (e && e.name === "AbortError")
+            ? "Request timed out after 15s (server did not respond)."
+            : ((e && e.message) || "Network connection error.");
+        if (rosterEl) {
+            rosterEl.innerHTML = `<div style="text-align:center;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:12px;padding:18px 12px;font-size:13px;"><div style="font-weight:700;margin-bottom:6px;">Unable to load doctor roster</div><div style="margin-bottom:10px;">${String(reason).replace(/[&<>"']/g, s => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[s]))}</div><button type="button" onclick="loadDoctors()" style="background:#1d4ed8;color:#fff;border:none;border-radius:8px;padding:7px 14px;font-weight:700;cursor:pointer;">Retry</button></div>`;
+        }
+    } finally {
+        clearTimeout(timer);
     }
 }
 
@@ -3325,6 +3358,8 @@ async function quickEditDoctorRoom(doctorId, currentRoom, docName) {
 // LOAD TOKENS & QUEUE
 let loadQueueRetryTimer = null;
 async function loadQueue(isRetry = false) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
     try {
         const todayStr = getTodayDateString();
         const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
@@ -3333,13 +3368,19 @@ async function loadQueue(isRetry = false) {
             ? `${API_URL}/hospitals/${hospitalId}/tokens?date=${todayStr}&branch_id=${encodeURIComponent(activeBid)}`
             : `${API_URL}/hospitals/${hospitalId}/tokens?date=${todayStr}`;
         const res = await fetch(qUrl, {
-            headers: getHospitalAuthHeaders()
+            headers: getHospitalAuthHeaders(),
+            cache: "no-store",
+            signal: controller.signal
         });
         if (!res.ok) {
-            if (res.status === 401) {
-                console.warn("Hospital session expired.");
-            }
-            return;
+            let detail = "";
+            try {
+                const errBody = await res.json();
+                if (errBody && errBody.detail) detail = ` — ${errBody.detail}`;
+            } catch (_) {}
+            throw new Error(res.status === 401
+                ? "HTTP 401 — Hospital session expired. Please log in again."
+                : `HTTP ${res.status}${detail}`);
         }
         const data = await res.json();
         const rawTokens = Array.isArray(data) ? data : (data.tokens || []);
@@ -3470,13 +3511,15 @@ async function loadQueue(isRetry = false) {
             lastCollectionTokenSig = sig;
         }
     } catch (e) {
-        console.warn("Load queue connection notice:", e.message || e);
-        if (!isRetry) {
-            clearTimeout(loadQueueRetryTimer);
-            loadQueueRetryTimer = setTimeout(() => {
-                loadQueue(true);
-            }, 2000);
+        const reason = (e && e.name === "AbortError")
+            ? "Request timed out after 15s (server did not respond)."
+            : ((e && e.message) || "Network connection error.");
+        const feedEl = document.getElementById("queueFeedContainer");
+        if (feedEl) {
+            feedEl.innerHTML = `<div style="text-align:center;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:12px;padding:18px 12px;font-size:13px;"><div style="font-weight:700;margin-bottom:6px;">Unable to load live queue</div><div style="margin-bottom:10px;">${String(reason).replace(/[&<>"']/g, s => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[s]))}</div><button type="button" onclick="loadQueue(true)" style="background:#1d4ed8;color:#fff;border:none;border-radius:8px;padding:7px 14px;font-weight:700;cursor:pointer;">Retry</button></div>`;
         }
+    } finally {
+        clearTimeout(timer);
     }
 }
 
@@ -4988,11 +5031,10 @@ function hydrateDashboardFromCache() {
 }
 
 /* =====================================================
-   INITIALIZATION & AUTO-REFRESH (0ms + PARALLEL)
+   INITIALIZATION & AUTO-REFRESH (LIVE PARALLEL LOAD)
 ===================================================== */
 if (typeof applyHospitalRoleRestrictions === "function") applyHospitalRoleRestrictions();
 initAnnouncementLanguage();
-hydrateDashboardFromCache();
 
 // Authoritative session + role check & parallel high-speed fetch
 const _initCalls = [
@@ -5727,35 +5769,41 @@ async function saveHospitalSettings() {
 
     async function fetchHospitalCollectionSummary() {
         if (typeof isHospitalStaff === "function" && isHospitalStaff()) return;
-        if (!hasApiCollectionSummary && !cachedCollectionSummary) {
-            computeCollectionFromTokens();
-        }
 
         const hospId = (storedHospital && storedHospital.id) || hospitalId || "";
         if (!hospId) return;
 
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 15000);
         try {
             const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
             const collQs = activeBid ? `?branch_id=${encodeURIComponent(activeBid)}` : "";
             const res = await fetch(`${API_URL}/hospitals/${encodeURIComponent(hospId)}/collection-summary${collQs}`, {
-                headers: getHospitalAuthHeaders()
+                headers: getHospitalAuthHeaders(),
+                cache: "no-store",
+                signal: controller.signal
             });
 
-            if (res.ok) {
-                const data = await res.json();
-                cachedCollectionSummary = data;
-                hasApiCollectionSummary = true;
+            if (!res.ok) {
+                let detail = "";
                 try {
-                    const _sumSuffix = activeBid ? ("_b_" + activeBid) : "";
-                    localStorage.setItem("cached_collection_summary_" + hospId + _sumSuffix, JSON.stringify(data));
+                    const errBody = await res.json();
+                    if (errBody && errBody.detail) detail = ` — ${errBody.detail}`;
                 } catch (_) {}
-                applyCollectionSummaryToUI(data);
+                throw new Error(`HTTP ${res.status}${detail}`);
             }
+
+            const data = await res.json();
+            cachedCollectionSummary = data;
+            hasApiCollectionSummary = true;
+            applyCollectionSummaryToUI(data);
         } catch (e) {
-            console.warn("Could not load hospital collection summary from API, using real-time computation:", e);
-            if (!hasApiCollectionSummary) {
-                computeCollectionFromTokens();
-            }
+            const reason = (e && e.name === "AbortError")
+                ? "Request timed out after 15s"
+                : ((e && e.message) || "Network error");
+            if (typeof showToast === "function") showToast(`Collection summary failed: ${reason}`, "⚠️");
+        } finally {
+            clearTimeout(timer);
         }
     }
 

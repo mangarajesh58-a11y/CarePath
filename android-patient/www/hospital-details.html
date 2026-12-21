@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#071329">
     <title>Hospital Details - Q-Arovia</title>
+    <link rel="preconnect" href="https://carepath-3q9q.onrender.com" crossorigin>
     <link rel="stylesheet" href="./style.css">
 
     <style>
@@ -272,109 +273,76 @@
         let selectedHospitalBranch = null;
         let loadedHospitalBranches = [];
 
-        async function fetchHospitalWithRetry(id, maxRetries = 3) {
+        async function fetchHospitalWithRetry(id, maxRetries = 2) {
+            let lastError = "Network error while loading hospital.";
             for (let attempt = 1; attempt <= maxRetries; attempt++) {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), 12000);
                 try {
-                    const response = await fetch(`${API}/hospitals/${id}`);
+                    const response = await fetch(`${API}/hospitals/${encodeURIComponent(id)}`, {
+                        cache: "no-store",
+                        signal: controller.signal
+                    });
+                    let body = null;
+                    try { body = await response.json(); } catch (_) {}
                     if (response.ok) {
-                        return await response.json();
+                        clearTimeout(timer);
+                        return { hospital: body, error: null };
+                    }
+                    const detail = (body && body.detail) ? ` — ${body.detail}` : "";
+                    lastError = `HTTP ${response.status}${detail}`;
+                    clearTimeout(timer);
+                    if (response.status >= 400 && response.status < 500) {
+                        break;
                     }
                 } catch (err) {
-                    console.warn(`Attempt ${attempt} to fetch hospital ${id} failed:`, err);
+                    clearTimeout(timer);
+                    lastError = (err && err.name === "AbortError")
+                        ? "Request timed out after 12s (server did not respond)."
+                        : ((err && err.message) || "Network connection error.");
                 }
                 if (attempt < maxRetries) {
-                    await new Promise(r => setTimeout(r, 1200));
+                    await new Promise(r => setTimeout(r, 600));
                 }
             }
-            return null;
+            return { hospital: null, error: lastError };
         }
 
         async function showHospitalDetails() {
             const urlParams = new URLSearchParams(window.location.search);
-            const urlHospitalId = urlParams.get("id") || urlParams.get("hospital_id") || urlParams.get("hospitalId");
+            const urlHospitalId = urlParams.get("id") || urlParams.get("hospital_id") || urlParams.get("hospitalId") || localStorage.getItem("selectedHospitalId");
             const urlBranchId = urlParams.get("branch_id") || localStorage.getItem("selectedBranchId");
             if (urlBranchId) {
                 selectedHospitalBranch = { id: Number(urlBranchId) };
             }
 
             if (urlHospitalId) {
-                // ============================================================
-                // 0ms INSTANT LOAD: CHECK LOCAL CACHE & PRESEEDS FIRST!
-                // ============================================================
-                let rendered0ms = false;
+                hospitalContainer.innerHTML = `
+                    <div style="text-align: center; padding: 36px 20px;">
+                        <div style="font-size: 38px; animation: pulseDot 1.5s infinite; margin-bottom: 12px;">🏥</div>
+                        <h3 style="margin: 0 0 6px; color: #1e293b; font-size: 18px;">Loading Hospital Details...</h3>
+                        <p style="color: #64748b; font-size: 13.5px; margin: 0;">Fetching live branch profile, doctors & OPD schedule...</p>
+                    </div>
+                `;
 
-                // 1. Check selectedHospital cache
-                const saved = localStorage.getItem("selectedHospital");
-                if (saved) {
-                    try {
-                        const parsed = JSON.parse(saved);
-                        if (String(parsed.id || parsed.hospital_id) === String(urlHospitalId)) {
-                            renderHospitalContent(parsed);
-                            rendered0ms = true;
-                        }
-                    } catch (e) {}
+                const { hospital: hospitalData, error: fetchError } = await fetchHospitalWithRetry(urlHospitalId, 2);
+                if (hospitalData) {
+                    localStorage.setItem("selectedHospitalId", String(urlHospitalId));
+                    localStorage.setItem("hospital_id", String(urlHospitalId));
+                    localStorage.setItem("hospitalId", String(urlHospitalId));
+                    localStorage.setItem("selectedHospital", JSON.stringify(hospitalData));
+                    localStorage.setItem("selectedHospitalTokenFee", "0");
+                    renderHospitalContent(hospitalData);
+                    return;
                 }
 
-                // 2. Check preseeded hospitals if not yet rendered
-                if (!rendered0ms && typeof PRESEED_HOSPITALS !== "undefined" && Array.isArray(PRESEED_HOSPITALS)) {
-                    const matchPreseed = PRESEED_HOSPITALS.find(h => String(h.id) === String(urlHospitalId));
-                    if (matchPreseed) {
-                        renderHospitalContent(matchPreseed);
-                        rendered0ms = true;
-                    }
-                }
-
-                // 3. Check cached hospitals list
-                if (!rendered0ms) {
-                    try {
-                        const allHospRaw = localStorage.getItem("qarovia_hospitals_cache") || localStorage.getItem("cached_hospitals");
-                        if (allHospRaw) {
-                            const allHosp = JSON.parse(allHospRaw);
-                            const found = allHosp.find(h => String(h.id || h.hospital_id) === String(urlHospitalId));
-                            if (found) {
-                                renderHospitalContent(found);
-                                rendered0ms = true;
-                            }
-                        }
-                    } catch(e) {}
-                }
-
-                // If not in instant cache, show non-blocking skeleton instead of blocking spinner
-                if (!rendered0ms) {
-                    hospitalContainer.innerHTML = `
-                        <div style="text-align: center; padding: 36px 20px;">
-                            <div style="font-size: 38px; animation: pulseDot 1.5s infinite; margin-bottom: 12px;">🏥</div>
-                            <h3 style="margin: 0 0 6px; color: #1e293b; font-size: 18px;">Loading Hospital Details...</h3>
-                            <p style="color: #64748b; font-size: 13.5px; margin: 0;">Loading verified OPD schedule & direct inquiry...</p>
-                        </div>
-                    `;
-                }
-
-                // Silent background network fetch & refresh
-                try {
-                    const hospitalData = await fetchHospitalWithRetry(urlHospitalId, rendered0ms ? 1 : 3);
-                    if (hospitalData) {
-                        localStorage.setItem("selectedHospitalId", String(urlHospitalId));
-                        localStorage.setItem("hospital_id", String(urlHospitalId));
-                        localStorage.setItem("hospitalId", String(urlHospitalId));
-                        localStorage.setItem("selectedHospital", JSON.stringify(hospitalData));
-                        localStorage.setItem("selectedHospitalTokenFee", "0");
-                        renderHospitalContent(hospitalData);
-                        return;
-                    }
-                } catch(e) {
-                    console.warn("Silent hospital refresh:", e);
-                }
-
-                if (rendered0ms) return;
-
-                // Render friendly Retry Card only if completely missing
+                const escErr = String(fetchError || "Unknown error").replace(/[&<>"']/g, s => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[s]));
                 hospitalContainer.innerHTML = `
                     <div style="text-align: center; padding: 36px 20px;">
                         <div style="font-size: 40px; margin-bottom: 12px;">📡</div>
                         <h3 style="margin: 0 0 8px; color: #1e293b; font-size: 18px;">Unable to Load Hospital Details</h3>
-                        <p style="color: #64748b; font-size: 13.5px; margin: 0 0 20px; line-height: 1.5; max-width: 440px; margin-left: auto; margin-right: auto;">
-                            Please check your internet connection and tap retry.
+                        <p style="color: #b91c1c; font-size: 13.5px; margin: 0 0 20px; line-height: 1.5; max-width: 460px; margin-left: auto; margin-right: auto;">
+                            ${escErr}
                         </p>
                         <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
                             <button type="button" class="continue-button" onclick="showHospitalDetails()" style="margin: 0; display: inline-flex; align-items: center; gap: 6px;">
@@ -389,18 +357,7 @@
                 return;
             }
 
-            const savedHospital = localStorage.getItem("selectedHospital");
-            if (!savedHospital) {
-                renderHospitalContent(null);
-                return;
-            }
-
-            try {
-                let parsed = JSON.parse(savedHospital);
-                renderHospitalContent(parsed);
-            } catch (error) {
-                renderHospitalContent({ name: savedHospital });
-            }
+            renderHospitalContent(null);
         }
 
         function renderHospitalContent(hospital) {

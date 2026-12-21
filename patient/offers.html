@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="theme-color" content="#0284c7">
     <title>Offers, Coupons &amp; Savings - Q-Arovia</title>
+    <link rel="preconnect" href="https://carepath-3q9q.onrender.com" crossorigin>
     <link rel="icon" type="image/png" href="qarovia-ai-small.png">
     <style>
         body {
@@ -282,24 +283,64 @@ function renderTab() {
     }
 }
 
+let offersLoadError = null;
+
 async function initOffersPage() {
     const tok = patToken();
+    const wrap = document.getElementById('tabContent');
+    offersLoadError = null;
+    if (wrap) wrap.innerHTML = '<div class="offer-card" style="text-align:center;">Loading live offers...</div>';
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
     try {
-        if (tok) {
-            const res = await fetch(`${API}/patient/offers/account`, { headers: { Authorization: `Bearer ${tok}` } });
-            if (res.ok) {
-                accountData = await res.json();
-                document.getElementById('patTotalSaved').textContent = inrP(accountData.total_saved);
-                document.getElementById('patUsedCount').textContent = `${accountData.used_count || 0} coupons redeemed on Q-Arovia`;
+        const fetchJson = async (url, opts = {}) => {
+            const res = await fetch(url, { ...opts, cache: 'no-store', signal: controller.signal });
+            let body = null;
+            try { body = await res.json(); } catch (_) {}
+            if (!res.ok) {
+                const detail = (body && body.detail) ? ` — ${body.detail}` : '';
+                throw new Error(`HTTP ${res.status}${detail}`);
             }
+            return body;
+        };
+
+        const tasks = [fetchJson(`${API}/offers/available`)];
+        if (tok) {
+            tasks.push(fetchJson(`${API}/patient/offers/account`, { headers: { Authorization: `Bearer ${tok}` } }));
         }
-        const pubRes = await fetch(`${API}/offers/available`);
-        if (pubRes.ok) {
-            const d = await pubRes.json();
-            publicOffers = d.offers || [];
+
+        const results = await Promise.allSettled(tasks);
+        const pubOutcome = results[0];
+        const accOutcome = tok ? results[1] : null;
+
+        if (pubOutcome.status === 'fulfilled') {
+            publicOffers = (pubOutcome.value && pubOutcome.value.offers) || [];
+        } else {
+            throw pubOutcome.reason || new Error('Failed to load active offers.');
         }
-    } catch (_) {}
-    renderTab();
+
+        if (accOutcome && accOutcome.status === 'fulfilled' && accOutcome.value) {
+            accountData = accOutcome.value;
+            document.getElementById('patTotalSaved').textContent = inrP(accountData.total_saved);
+            document.getElementById('patUsedCount').textContent = `${accountData.used_count || 0} coupons redeemed on Q-Arovia`;
+        } else if (accOutcome && accOutcome.status === 'rejected') {
+            offersLoadError = (accOutcome.reason && accOutcome.reason.message) || 'Could not load your offers account.';
+        }
+        renderTab();
+        if (offersLoadError && wrap && activeTab !== 'available') {
+            wrap.innerHTML = `<div class="offer-card" style="border-color:#fecaca;background:#fef2f2;color:#991b1b;"><b>Unable to load your coupon account:</b> ${escP(offersLoadError)}<div style="margin-top:10px;"><button type="button" class="btn-apply" onclick="initOffersPage()">Retry</button></div></div>`;
+        }
+    } catch (err) {
+        const reason = (err && err.name === 'AbortError')
+            ? 'Request timed out after 15s (server did not respond).'
+            : ((err && err.message) || 'Network error while loading offers.');
+        if (wrap) {
+            wrap.innerHTML = `<div class="offer-card" style="border-color:#fecaca;background:#fef2f2;color:#991b1b;"><b>Unable to load offers:</b> ${escP(reason)}<div style="margin-top:10px;"><button type="button" class="btn-apply" onclick="initOffersPage()">Retry</button></div></div>`;
+        }
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 document.addEventListener('DOMContentLoaded', initOffersPage);

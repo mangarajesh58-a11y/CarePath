@@ -788,31 +788,7 @@ function hydrateProfileShellInstant() {
   }
   document.getElementById("guestBox").style.display = "none";
   document.getElementById("authShell").style.display = "block";
-
-  const cachedDash = readCachedProfileJson("dash");
-  const starterDash = (!cachedDash && token) ? buildStarterPatientDash() : null;
-  const initialDash = cachedDash || starterDash;
-  const cachedSum = readCachedProfileJson("summary") || buildSummaryFromDashboard(initialDash);
-  if (cachedSum) {
-    summaryData = cachedSum;
-    hydrateHero(cachedSum);
-  } else {
-    hydrateHero({
-      patient: {
-        id: localStorage.getItem("patientId") || "",
-        full_name: localStorage.getItem("patientName") || "Patient",
-        email: localStorage.getItem("patientEmail") || "",
-        phone: localStorage.getItem("patientPhone") || "",
-        is_verified: true
-      },
-      stats: {}
-    });
-  }
-  if (initialDash) {
-    dashboardData = initialDash;
-    renderOverviewDashboardHtml(initialDash);
-  }
-  return { authenticated: true, hasCachedDash: !!cachedDash };
+  return { authenticated: true, hasCachedDash: false };
 }
 
 async function renderOverviewDashboard(page = 1, forceRefresh = false) {
@@ -822,15 +798,9 @@ async function renderOverviewDashboard(page = 1, forceRefresh = false) {
     host.innerHTML = `<div class="dash-section-card"><strong>Complete Google Sign-In</strong><p style="font-size:13px;color:var(--muted);">Please add your registered phone number to unlock full profile stats and bookings.</p><button type="button" class="btn btn-primary btn-sm" onclick="openMenu('personal')">Complete Profile →</button></div>`;
     return;
   }
-  if (!dashboardData) {
-    const cachedDash = page === 1 ? readCachedProfileJson("dash") : null;
-    if (cachedDash) {
-      dashboardData = cachedDash;
-      renderOverviewDashboardHtml(cachedDash);
-    } else {
-      host.innerHTML = `<div class="dash-stats-grid"><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div></div><div class="dash-sections-grid"><div class="skel-box" style="min-height:190px;"></div><div class="skel-box" style="min-height:190px;"></div></div>`;
-    }
-  } else if (!forceRefresh && dashboardData.recent_activity && dashboardData.recent_activity.page === page) {
+  if (!dashboardData || forceRefresh) {
+    host.innerHTML = `<div class="dash-stats-grid"><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div></div><div class="dash-sections-grid"><div class="skel-box" style="min-height:190px;"></div><div class="skel-box" style="min-height:190px;"></div></div>`;
+  } else if (dashboardData.recent_activity && dashboardData.recent_activity.page === page) {
     renderOverviewDashboardHtml(dashboardData);
   }
 
@@ -839,19 +809,16 @@ async function renderOverviewDashboard(page = 1, forceRefresh = false) {
     try {
       const fresh = await acFetch(`/patient/profile/dashboard?activity_page=${encodeURIComponent(page)}&activity_page_size=8`);
       dashboardData = fresh;
-      if (page === 1) writeCachedProfileJson("dash", fresh);
       const derivedSummary = buildSummaryFromDashboard(fresh);
       if (derivedSummary) {
         summaryData = derivedSummary;
-        writeCachedProfileJson("summary", derivedSummary);
         hydrateHero(derivedSummary);
         applySummaryPreferences(derivedSummary);
       }
       renderOverviewDashboardHtml(fresh);
     } catch (err) {
-      if (!dashboardData) {
-        host.innerHTML = `<div class="dash-section-card" style="border-color:#fecaca;background:#fef2f2;color:#991b1b;"><strong>Unable to load profile dashboard</strong><div style="font-size:13px;">${esc(err.message)}</div><button type="button" class="btn btn-primary btn-sm" onclick="renderOverviewDashboard(${page}, true)">Retry</button></div>`;
-      }
+      dashboardData = null;
+      host.innerHTML = `<div class="dash-section-card" style="border-color:#fecaca;background:#fef2f2;color:#991b1b;"><strong>Unable to load profile dashboard</strong><div style="font-size:13px;margin:6px 0 10px;">${esc(err && err.message ? err.message : "Network or server error.")}</div><button type="button" class="btn btn-primary btn-sm" onclick="renderOverviewDashboard(${page}, true)">Retry</button></div>`;
     }
   }
 }
@@ -1111,13 +1078,12 @@ async function loadSummary() {
 
   try {
     summaryData = await acFetch("/patient/account-center/summary");
-    writeCachedProfileJson("summary", summaryData);
     hydrateHero(summaryData);
     applySummaryPreferences(summaryData);
     return true;
   } catch (err) {
-    if (!summaryData) showToast(err.message, false);
-    return !!summaryData;
+    showToast(`Failed to load account summary: ${err && err.message ? err.message : "Network error"}`, false);
+    return false;
   }
 }
 

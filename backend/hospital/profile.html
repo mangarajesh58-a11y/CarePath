@@ -657,7 +657,9 @@ async function loadCenterSummary() {
     const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
     const sumUrl = activeBid ? `/hospital/center/summary?branch_id=${encodeURIComponent(activeBid)}` : "/hospital/center/summary";
     const fresh = await hFetch(sumUrl);
-    if (!fresh || !fresh.hospital) return;
+    if (!fresh || !fresh.hospital) {
+      throw new Error("Hospital summary response was empty.");
+    }
     if (fresh.actor && fresh.actor.is_staff && fresh.actor.account_role !== "branch_manager") {
       window.location.replace("dashboard.html");
       return;
@@ -671,10 +673,12 @@ async function loadCenterSummary() {
       hDashData = null;
     }
     centerData = fresh;
-    writeHospitalProfileCache("summary", centerData);
     applyCenterSummaryToHero(centerData);
   } catch (err) {
-    if (!centerData) hToast(err.message, false);
+    const msg = (err && err.message) ? err.message : "Network or server error.";
+    const metaEl = document.getElementById("heroHospMeta");
+    if (metaEl && !centerData) metaEl.textContent = `Unable to load hospital summary: ${msg}`;
+    hToast(`Failed to load hospital summary: ${msg}`, false);
   }
 }
 
@@ -734,23 +738,19 @@ async function renderHospitalOverview(page = 1, forceRefresh = false) {
   hActPage = page;
   const host = document.getElementById("hospitalDashboardBody");
   if (!hDashData || forceRefresh || (hDashData.hospital_activity && hDashData.hospital_activity.page !== page)) {
-    if (!hDashData) {
-      host.innerHTML = `<div class="dash-stats-grid"><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div></div><div class="dash-sections-grid"><div class="skel-box" style="min-height:190px;"></div><div class="skel-box" style="min-height:190px;"></div></div>`;
-    }
+    host.innerHTML = `<div class="dash-stats-grid"><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div><div class="skel-box"></div></div><div class="dash-sections-grid"><div class="skel-box" style="min-height:190px;"></div><div class="skel-box" style="min-height:190px;"></div></div>`;
     try {
       const activeBid = typeof getActiveBranchId === "function" ? getActiveBranchId() : null;
       const dashUrl = `/hospital/profile/dashboard?activity_page=${encodeURIComponent(page)}&activity_page_size=8${activeBid ? `&branch_id=${encodeURIComponent(activeBid)}` : ""}`;
       const fresh = await hFetch(dashUrl);
       if (fresh && fresh.hospital) {
         hDashData = fresh;
-        if (page === 1) writeHospitalProfileCache("dash", fresh);
+      } else {
+        throw new Error("Hospital dashboard returned no profile data.");
       }
     } catch (err) {
-      if (!hDashData) {
-        host.innerHTML = `<div class="dash-section-card" style="border-color:var(--danger);color:var(--danger);"><strong>Unable to load hospital profile dashboard</strong><div>${esc(err.message)}</div><button type="button" class="btn btn-primary btn-sm" onclick="renderHospitalOverview(${page}, true)">Retry</button></div>`;
-      } else {
-        hToast(err.message, false);
-      }
+      hDashData = null;
+      host.innerHTML = `<div class="dash-section-card" style="border-color:var(--danger);color:var(--danger);"><strong>Unable to load hospital profile dashboard</strong><div style="margin:6px 0 10px;">${esc(err && err.message ? err.message : "Network or server error.")}</div><button type="button" class="btn btn-primary btn-sm" onclick="renderHospitalOverview(${page}, true)">Retry</button></div>`;
       return;
     }
   }
@@ -1947,19 +1947,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 (function hydrateHospitalProfileInstant() {
   if (!hToken()) { window.location.replace("index.html"); return; }
-  const cachedSummary = readHospitalProfileCache("summary") || buildStarterHospitalSummary();
-  if (cachedSummary) {
-    centerData = cachedSummary;
-    applyCenterSummaryToHero(centerData);
-  }
-  const startHash = (window.location.hash || "#overview").replace("#", "") || "overview";
-  if (startHash === "overview") {
-    const cachedDash = readHospitalProfileCache("dash") || buildStarterHospitalDash(centerData);
-    if (cachedDash) {
-      hDashData = cachedDash;
-      renderHospitalOverview(1, false);
-    }
-  }
 })();
 </script>
 </body>

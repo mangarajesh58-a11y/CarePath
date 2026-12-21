@@ -31,12 +31,29 @@ window.switchApi = switchApi;
 // ROBUST FETCH WITH RETRY & AUTO-SWITCH
 // =====================================================
 
-async function fetchWithRetry(url, options = {}, retries = 1, delayMs = 2500) {
+async function fetchWithRetry(url, options = {}, retries = 1, delayMs = 600) {
+    const runAttempt = async (targetUrl) => {
+        const hasSignal = options && options.signal;
+        if (hasSignal) return await fetch(targetUrl, options);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 15000);
+        try {
+            return await fetch(targetUrl, { cache: "no-store", ...options, signal: controller.signal });
+        } catch (err) {
+            if (err && err.name === "AbortError") {
+                throw new Error("Request timed out after 15s (server did not respond).");
+            }
+            throw err;
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+
     try {
-        return await fetch(url, options);
+        return await runAttempt(url);
     } catch (err) {
         if (retries <= 0) throw err;
-        console.warn(`Fetch failed (${url}), retrying after ${delayMs}ms (server may be waking up):`, err);
+        console.warn(`Fetch failed (${url}), retrying after ${delayMs}ms:`, err);
 
         const isLocal = window.location.hostname === "localhost" ||
                         window.location.hostname === "127.0.0.1" ||
@@ -57,7 +74,7 @@ async function fetchWithRetry(url, options = {}, retries = 1, delayMs = 2500) {
         }
 
         await new Promise(r => setTimeout(r, delayMs));
-        return await fetch(url, options);
+        return await runAttempt(url);
     }
 }
 
@@ -649,15 +666,12 @@ window.updateHeroDateTime = updateHeroDateTime;
 
 async function loadDashboard() {
     console.log(
-        "Loading admin dashboard (0ms fast mode)..."
+        "Loading admin dashboard (live parallel load)..."
     );
-
-    // Instant 0ms cache hydration
-    hydrateAdminDashboardFromCache();
 
     try {
         // Parallel high-speed fetch instead of sequential blocking
-        await Promise.allSettled([
+        const settled = await Promise.allSettled([
             loadDashboardHospitals(),
             loadRevenue(),
             loadAdminCollectionSummary(),
@@ -669,8 +683,10 @@ async function loadDashboard() {
             loadTokens(),
             loadOnlineUsers()
         ]);
-
-        saveAdminDashboardToCache();
+        const failures = settled.filter(r => r.status === "rejected").map(r => (r.reason && r.reason.message) || "Request failed");
+        if (failures.length > 0) {
+            showMessage(`Some dashboard sections failed to load: ${failures[0]}`, "error");
+        }
     } catch (error) {
         console.error(
             "Dashboard loading error:",
@@ -747,8 +763,8 @@ async function loadDashboardHospitals() {
         );
 
         if (hospitalCount) {
-            hospitalCount.textContent =
-                "0";
+            hospitalCount.textContent = "!";
+            hospitalCount.title = error.message || "Failed to load";
         }
 
         throw error;
@@ -1049,28 +1065,12 @@ async function loadHospitals() {
     const tableBody = document.getElementById("hospitalTableBody");
     if (!tableBody) return;
 
-    // 0ms SWR Cache Hydration
-    try {
-        const cachedRaw = localStorage.getItem("qarovia_cache_admin_hospitals");
-        if (cachedRaw) {
-            const cached = JSON.parse(cachedRaw);
-            if (Array.isArray(cached) && cached.length > 0) {
-                window.allLoadedHospitals = cached;
-                renderHospitalsTable(cached);
-            }
-        }
-    } catch (e) {
-        console.warn("Could not read hospitals cache:", e);
-    }
-
-    // Only show loading placeholder if table has no rows
-    if (!tableBody.hasChildNodes() || tableBody.innerHTML.trim() === "") {
-        tableBody.innerHTML = `
-            <tr>
-                <td colspan="9" class="loading">Loading hospitals (connecting to backend)...</td>
-            </tr>
-        `;
-    }
+    window.allLoadedHospitals = [];
+    tableBody.innerHTML = `
+        <tr>
+            <td colspan="9" class="loading">Loading hospitals from Q-Arovia...</td>
+        </tr>
+    `;
 
     try {
         const response = await fetchWithRetry(`${API}/admin/hospitals`, {
@@ -1083,16 +1083,9 @@ async function loadHospitals() {
 
         const hospitals = Array.isArray(data) ? data : data.hospitals || [];
         window.allLoadedHospitals = hospitals;
-        try {
-            localStorage.setItem("qarovia_cache_admin_hospitals", JSON.stringify(hospitals));
-        } catch (e) {}
         renderHospitalsTable(hospitals);
     } catch (error) {
         console.error("Hospital loading error:", error);
-        if (window.allLoadedHospitals && window.allLoadedHospitals.length > 0) {
-            console.warn("Using cached hospitals; background sync failed:", error.message);
-            return;
-        }
 
         const otherApi = API === REMOTE_API ? LOCAL_API : REMOTE_API;
         const otherLabel = API === REMOTE_API ? "Localhost (127.0.0.1:8000)" : "Render Cloud Server";
@@ -1101,13 +1094,12 @@ async function loadHospitals() {
             <tr>
                 <td colspan="9" class="loading" style="padding: 24px 16px; text-align: center;">
                     <div style="max-width: 520px; margin: 0 auto; text-align: center;">
-                        <div style="font-size: 22px; font-weight: bold; margin-bottom: 8px;">❌ Cannot Connect to Server</div>
-                        <div style="color: #64748b; font-size: 14px; margin-bottom: 14px;">
+                        <div style="font-size: 22px; font-weight: bold; margin-bottom: 8px;">❌ Unable to Load Hospitals</div>
+                        <div style="color: #b91c1c; font-size: 14px; margin-bottom: 14px;">
                             ${escapeHtml(error.message || "Failed to fetch from backend.")}
                         </div>
                         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 16px; font-size: 13px; text-align: left; line-height: 1.5;">
-                            <strong>Active API:</strong> <code>${escapeHtml(API)}</code><br>
-                            ${API.includes("onrender.com") ? "💡 <em>Note: Render free tier services sleep after 15 minutes of inactivity and take ~30–45s to wake up on the first request.</em>" : "💡 <em>Make sure your local FastAPI backend is running via <code>uvicorn main:app --reload</code>.</em>"}
+                            <strong>Active API:</strong> <code>${escapeHtml(API)}</code>
                         </div>
                         <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
                             <button type="button" onclick="loadHospitals()" style="background: #1976d2; color: white; border: none; padding: 8px 18px; border-radius: 6px; cursor: pointer; font-weight: 600;">🔄 Retry</button>
@@ -2327,35 +2319,18 @@ async function hospitalAction(
 window.allAdminTokens = [];
 
 async function loadTokens() {
-    console.log("Loading admin tokens with full patient & hospital dossiers (0ms SWR)...");
     const tokenTableBody = document.getElementById("tokenTableBody");
     if (!tokenTableBody) return;
 
-    // 0ms SWR Cache Hydration
-    try {
-        const cachedRaw = localStorage.getItem("qarovia_cache_admin_tokens");
-        if (cachedRaw) {
-            const cached = JSON.parse(cachedRaw);
-            if (Array.isArray(cached) && cached.length > 0) {
-                window.allAdminTokens = cached;
-                renderTokensTable(cached);
-            }
-        }
-    } catch (e) {
-        console.warn("Could not read tokens cache:", e);
-    }
-
-    // Only show loading placeholder if table has no rows
-    if (!tokenTableBody.hasChildNodes() || tokenTableBody.innerHTML.trim() === "") {
-        tokenTableBody.innerHTML = `
-            <tr>
-                <td colspan="12" class="loading">Loading tokens and 360° dossiers...</td>
-            </tr>
-        `;
-    }
+    window.allAdminTokens = [];
+    tokenTableBody.innerHTML = `
+        <tr>
+            <td colspan="12" class="loading">Loading tokens and 360° dossiers...</td>
+        </tr>
+    `;
 
     try {
-        const response = await fetch(`${API}/admin/tokens?limit=150`, {
+        const response = await fetchWithRetry(`${API}/admin/tokens?limit=150`, {
             headers: getAdminAuthHeaders()
         });
 
@@ -2368,22 +2343,14 @@ async function loadTokens() {
         const tokens = Array.isArray(data) ? data : data.tokens || [];
         window.allAdminTokens = tokens;
 
-        try {
-            localStorage.setItem("qarovia_cache_admin_tokens", JSON.stringify(tokens));
-        } catch (e) {}
-
         renderTokensTable(tokens);
     } catch (error) {
         console.error("Token loading error:", error);
-        if (window.allAdminTokens && window.allAdminTokens.length > 0) {
-            console.warn("Using cached tokens; background sync failed:", error.message);
-            return;
-        }
         tokenTableBody.innerHTML = `
             <tr>
-                <td colspan="12" class="loading">
-                    ❌ Unable to load tokens.<br><br>
-                    ${escapeHtml(error.message || "Make sure FastAPI is running.")}
+                <td colspan="12" class="loading" style="padding:20px;color:#b91c1c;">
+                    ❌ Unable to load tokens: ${escapeHtml(error.message || "Network or server error.")}
+                    <div style="margin-top:10px;"><button type="button" onclick="loadTokens()" style="background:#1976d2;color:#fff;border:none;padding:7px 16px;border-radius:6px;cursor:pointer;font-weight:600;">🔄 Retry</button></div>
                 </td>
             </tr>
         `;
@@ -2719,33 +2686,17 @@ function renderPaymentsTable(tokens) {
 window.renderPaymentsTable = renderPaymentsTable;
 
 async function loadPayments() {
-    console.log("Loading payments (0ms SWR)...");
     const paymentTableBody = document.getElementById("paymentTableBody");
     if (!paymentTableBody) return;
 
-    // 0ms SWR Cache Hydration
-    try {
-        const cachedRaw = localStorage.getItem("qarovia_cache_admin_payments");
-        if (cachedRaw) {
-            const cached = JSON.parse(cachedRaw);
-            if (Array.isArray(cached) && cached.length > 0) {
-                renderPaymentsTable(cached);
-            }
-        }
-    } catch (e) {
-        console.warn("Could not read payments cache:", e);
-    }
-
-    if (!paymentTableBody.hasChildNodes() || paymentTableBody.innerHTML.trim() === "") {
-        paymentTableBody.innerHTML = `
-            <tr>
-                <td colspan="10" class="loading">Loading payments...</td>
-            </tr>
-        `;
-    }
+    paymentTableBody.innerHTML = `
+        <tr>
+            <td colspan="10" class="loading">Loading payments...</td>
+        </tr>
+    `;
 
     try {
-        const response = await fetch(`${API}/admin/tokens?limit=150`, {
+        const response = await fetchWithRetry(`${API}/admin/tokens?limit=150`, {
             headers: getAdminAuthHeaders()
         });
         const data = await readResponse(response);
@@ -2754,21 +2705,14 @@ async function loadPayments() {
         }
 
         const tokens = Array.isArray(data) ? data : data.tokens || [];
-        try {
-            localStorage.setItem("qarovia_cache_admin_payments", JSON.stringify(tokens));
-        } catch (e) {}
         renderPaymentsTable(tokens);
     } catch (error) {
         console.error("Payment loading error:", error);
-        try {
-            const cachedRaw = localStorage.getItem("qarovia_cache_admin_payments");
-            if (cachedRaw) return; // Keep cached rows on error
-        } catch (e) {}
         paymentTableBody.innerHTML = `
             <tr>
-                <td colspan="10" class="loading">
-                    ❌ Unable to load payments.<br><br>
-                    ${escapeHtml(error.message || "Make sure FastAPI is running.")}
+                <td colspan="10" class="loading" style="padding:20px;color:#b91c1c;">
+                    ❌ Unable to load payments: ${escapeHtml(error.message || "Network or server error.")}
+                    <div style="margin-top:10px;"><button type="button" onclick="loadPayments()" style="background:#1976d2;color:#fff;border:none;padding:7px 16px;border-radius:6px;cursor:pointer;font-weight:600;">🔄 Retry</button></div>
                 </td>
             </tr>
         `;
@@ -3467,47 +3411,31 @@ async function loadDirectCommMessages(hospitalId) {
     const container = document.getElementById("commModalMessagesContainer");
     if (!container) return;
 
-    // SWR Cache Hydration (0ms Instant Load)
-    try {
-        const cachedRaw = sessionStorage.getItem(`qarovia_cache_direct_msgs_${hospitalId}`);
-        if (cachedRaw) {
-            const cachedMsgs = JSON.parse(cachedRaw);
-            if (Array.isArray(cachedMsgs) && cachedMsgs.length > 0) {
-                renderDirectCommMessages(cachedMsgs, container);
-            }
-        }
-    } catch (e) {}
-
-    if (!container.hasChildNodes() || container.innerHTML.trim() === "") {
-        container.innerHTML = `
-            <div style="text-align: center; color: #64748b; font-size: 13px; padding: 20px 0;">
-                💬 Loading conversation messages...
-            </div>
-        `;
-    }
+    container.innerHTML = `
+        <div style="text-align: center; color: #64748b; font-size: 13px; padding: 20px 0;">
+            💬 Loading conversation messages...
+        </div>
+    `;
 
     try {
-        const response = await fetch(`${API}/admin/hospitals/${hospitalId}/messages?limit=100`, {
+        const response = await fetchWithRetry(`${API}/admin/hospitals/${hospitalId}/messages?limit=100`, {
             headers: getAdminAuthHeaders()
         });
 
         const data = await readResponse(response);
 
         if (!response.ok) {
-            throw new Error(getErrorMessage(data, "Unable to load conversation"));
+            throw new Error(getErrorMessage(data, `HTTP ${response.status} — Unable to load conversation`));
         }
 
         const messages = Array.isArray(data.messages) ? data.messages : [];
-        try {
-            sessionStorage.setItem(`qarovia_cache_direct_msgs_${hospitalId}`, JSON.stringify(messages));
-        } catch (e) {}
-
         renderDirectCommMessages(messages, container);
     } catch (err) {
         console.error("Load direct comm messages error:", err);
         container.innerHTML = `
-            <div style="color: #ef4444; font-size: 13px; text-align: center; padding: 14px;">
+            <div style="color: #b91c1c; font-size: 13px; text-align: center; padding: 14px;">
                 Failed to load conversation: ${escapeHtml(err.message)}
+                <div style="margin-top:8px;"><button type="button" onclick="loadDirectCommMessages(${Number(hospitalId) || 0})" style="background:#1976d2;color:#fff;border:none;padding:5px 12px;border-radius:6px;cursor:pointer;font-size:12px;">🔄 Retry</button></div>
             </div>
         `;
     }
@@ -4073,9 +4001,10 @@ async function loadAnalytics() {
         const response = await fetchWithRetry(`${API}/admin/analytics`, {
             headers: getAdminAuthHeaders()
         });
-        if (response.status === 401) return;
         const data = await readResponse(response);
-        if (!response.ok) return;
+        if (!response.ok) {
+            throw new Error(getErrorMessage(data, `HTTP ${response.status}`));
+        }
 
         const qh = data.queue_health || {};
         const alertBanner = document.getElementById("dashLicenseAlert");
@@ -4141,7 +4070,9 @@ async function loadAnalytics() {
         }
 
     } catch (err) {
-        console.warn("Analytics load error:", err);
+        const msg = escapeHtml((err && err.message) || "Unable to load analytics.");
+        if (hourlyContainer) hourlyContainer.innerHTML = `<p style="font-size:13px;color:#b91c1c;">❌ Unable to load hourly analytics: ${msg} <button type="button" onclick="loadAnalytics()" style="margin-left:6px;background:#1976d2;color:#fff;border:none;border-radius:4px;padding:3px 8px;cursor:pointer;">Retry</button></p>`;
+        if (deptContainer) deptContainer.innerHTML = `<p style="font-size:13px;color:#b91c1c;">❌ Unable to load department breakdown: ${msg}</p>`;
     }
 }
 window.loadAnalytics = loadAnalytics;
@@ -4208,25 +4139,31 @@ let cachedAdminCollectionData = null;
 
 async function loadAdminCollectionSummary() {
     try {
-        const response = await fetch(`${API}/admin/collection-summary`, {
+        const response = await fetchWithRetry(`${API}/admin/collection-summary`, {
             headers: getAdminAuthHeaders()
         });
+        const data = await readResponse(response);
 
-        if (response.ok) {
-            const data = await response.json();
-            cachedAdminCollectionData = data;
-
-            // Update Today and This Month KPI displays
-            const todayCollEl = document.getElementById("adminTodayCollection");
-            if (todayCollEl) todayCollEl.textContent = `₹${Number(data.today?.total_gross || 0).toLocaleString()}`;
-
-            const monthCollEl = document.getElementById("adminMonthCollection");
-            if (monthCollEl) monthCollEl.textContent = `₹${Number(data.this_month?.total_gross || 0).toLocaleString()}`;
-
-            renderAdminCollectionTable();
+        if (!response.ok) {
+            throw new Error(getErrorMessage(data, `HTTP ${response.status}`));
         }
+
+        cachedAdminCollectionData = data;
+
+        // Update Today and This Month KPI displays
+        const todayCollEl = document.getElementById("adminTodayCollection");
+        if (todayCollEl) todayCollEl.textContent = `₹${Number(data.today?.total_gross || 0).toLocaleString()}`;
+
+        const monthCollEl = document.getElementById("adminMonthCollection");
+        if (monthCollEl) monthCollEl.textContent = `₹${Number(data.this_month?.total_gross || 0).toLocaleString()}`;
+
+        renderAdminCollectionTable();
     } catch (err) {
         console.warn("Could not load admin collection summary:", err);
+        const tbody = document.getElementById("adminCollectionTableBody");
+        if (tbody) {
+            tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:#b91c1c;padding:16px;">❌ Failed to load collection summary: ${escapeHtml(err && err.message ? err.message : "Network error")} <button type="button" onclick="loadAdminCollectionSummary()" style="margin-left:8px;background:#7c3aed;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer;">Retry</button></td></tr>`;
+        }
     }
 }
 window.loadAdminCollectionSummary = loadAdminCollectionSummary;
@@ -4671,31 +4608,16 @@ async function loadDashboardPatientsCount() {
 window.loadDashboardPatientsCount = loadDashboardPatientsCount;
 
 async function loadAdminPatients() {
-    console.log("Loading master patient database (0ms SWR)...");
     const tbody = document.getElementById("patientTableBody");
     const msg = document.getElementById("patientMessage");
 
-    // 0ms SWR Cache Hydration
-    try {
-        const cachedRaw = localStorage.getItem("qarovia_cache_admin_patients");
-        if (cachedRaw) {
-            const cached = JSON.parse(cachedRaw);
-            if (Array.isArray(cached) && cached.length > 0) {
-                window.allAdminPatients = cached;
-                updatePatientMetrics(cached);
-                renderAdminPatients(cached);
-            }
-        }
-    } catch (e) {
-        console.warn("Could not read patients cache:", e);
-    }
-
-    if (tbody && (!tbody.hasChildNodes() || tbody.innerHTML.trim() === "")) {
+    window.allAdminPatients = [];
+    if (tbody) {
         tbody.innerHTML = `<tr><td colspan="10" class="loading">Loading patient database...</td></tr>`;
     }
 
     try {
-        const response = await fetch(`${API}/admin/patients`, {
+        const response = await fetchWithRetry(`${API}/admin/patients`, {
             headers: getAdminAuthHeaders()
         });
 
@@ -4706,20 +4628,13 @@ async function loadAdminPatients() {
 
         const patients = Array.isArray(data) ? data : data.patients || [];
         window.allAdminPatients = patients;
-        try {
-            localStorage.setItem("qarovia_cache_admin_patients", JSON.stringify(patients));
-        } catch (e) {}
 
         updatePatientMetrics(patients);
         renderAdminPatients(patients);
     } catch (error) {
         console.error("Patients load error:", error);
-        if (window.allAdminPatients && window.allAdminPatients.length > 0) {
-            console.warn("Using cached patients; background sync failed:", error.message);
-            return;
-        }
         if (tbody) {
-            tbody.innerHTML = `<tr><td colspan="10" class="loading">❌ Failed to load patients: ${escapeHtml(error.message)}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="10" class="loading" style="color:#b91c1c;padding:20px;">❌ Failed to load patients: ${escapeHtml(error.message)}<div style="margin-top:8px;"><button type="button" onclick="loadAdminPatients()" style="background:#1976d2;color:#fff;border:none;padding:7px 16px;border-radius:6px;cursor:pointer;font-weight:600;">🔄 Retry</button></div></td></tr>`;
         }
         if (msg) {
             msg.className = "message error";

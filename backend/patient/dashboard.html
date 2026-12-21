@@ -31,6 +31,7 @@
   <link rel="stylesheet" href="./style.css">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="qarovia-ai-small.png">
+  <link rel="preconnect" href="https://carepath-3q9q.onrender.com" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet">
@@ -1985,12 +1986,12 @@
         <div class="section-heading">
           <div>
             <h2>🩺 Top Doctors Near You</h2>
-            <span class="section-note" id="nearbyDoctorsCount">Available OPD specialists</span>
+            <span class="section-note" id="nearbyDoctorsCount">Loading specialists...</span>
           </div>
           <a href="doctor.html" class="section-view-all-link">See All Doctors →</a>
         </div>
         <div id="dashboardDoctorsRow" class="doctors-scroll-row" aria-live="polite">
-          <!-- Rendered in 0ms -->
+          <div class="loading-card"><span class="spinner" aria-hidden="true"></span><span>Loading specialists from Q-Arovia...</span></div>
         </div>
       </section>
 

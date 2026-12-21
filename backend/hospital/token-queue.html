@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>OPD Queue Command Center - Q-Arovia</title>
+    <link rel="preconnect" href="https://carepath-3q9q.onrender.com" crossorigin>
     <link rel="stylesheet" href="style.css">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/png" href="qarovia-ai-small.png">
@@ -2372,6 +2373,8 @@ async function loadTokens() {
     }
 
 
+    const _tokController = new AbortController();
+    const _tokTimer = setTimeout(() => _tokController.abort(), 15000);
     try {
         const dateInput = document.getElementById("dateFilter");
         let selectedDate = dateInput ? dateInput.value.trim() : "";
@@ -2393,7 +2396,9 @@ async function loadTokens() {
         const response = await fetch(
             url,
             {
-                headers: authHeaders()
+                headers: authHeaders(),
+                cache: "no-store",
+                signal: _tokController.signal
             }
         );
 
@@ -2406,7 +2411,7 @@ async function loadTokens() {
             if (response.status === 401) {
 
                 showMessage(
-                    "Your hospital session has expired. Please log in again.",
+                    "HTTP 401 — Your hospital session has expired. Please log in again.",
                     true
                 );
 
@@ -2418,8 +2423,8 @@ async function loadTokens() {
 
                 showMessage(
                     typeof data.detail === "string"
-                        ? data.detail
-                        : "Access restricted to your assigned hospital branch.",
+                        ? `HTTP 403 — ${data.detail}`
+                        : "HTTP 403 — Access restricted to your assigned hospital branch.",
                     true
                 );
 
@@ -2429,8 +2434,8 @@ async function loadTokens() {
 
             throw new Error(
                 typeof data.detail === "string"
-                    ? data.detail
-                    : "Unable to load hospital tokens."
+                    ? `HTTP ${response.status} — ${data.detail}`
+                    : `HTTP ${response.status} — Unable to load hospital tokens.`
             );
 
         }
@@ -2439,7 +2444,7 @@ async function loadTokens() {
         if (!Array.isArray(data)) {
 
             throw new Error(
-                "Unable to load hospital tokens. Please try again."
+                "Invalid token response returned by server. Please try again."
             );
 
         }
@@ -2477,10 +2482,6 @@ async function loadTokens() {
 
         renderTokens();
         updateQueueWalkInLiveTracker();
-        try {
-            const _tqSuffix = (typeof getActiveBranchId === "function" && getActiveBranchId()) ? ("_b_" + getActiveBranchId()) : "";
-            localStorage.setItem("cached_hospital_tokens_" + hospitalId + _tqSuffix, JSON.stringify(allTokens));
-        } catch(e) {}
 
 
         document.getElementById(
@@ -2490,12 +2491,13 @@ async function loadTokens() {
 
     } catch (error) {
 
-        showMessage(
-            error.message ||
-            "Could not connect to Q-Arovia API.",
-            true
-        );
+        const reason = (error && error.name === "AbortError")
+            ? "Request timed out after 15s (server did not respond)."
+            : ((error && error.message) || "Could not connect to Q-Arovia API.");
+        showMessage(reason, true);
 
+    } finally {
+        clearTimeout(_tokTimer);
     }
 
 }
@@ -3026,20 +3028,7 @@ loadWalkInDepartments();
         if (typeof verifyHospitalSessionRole === "function") verifyHospitalSessionRole();
 
 
-        // Instant 0ms cache hydration
-        try {
-            const _tqSuffix = (typeof getActiveBranchId === "function" && getActiveBranchId()) ? ("_b_" + getActiveBranchId()) : "";
-            const cached = localStorage.getItem("cached_hospital_tokens_" + hospitalId + _tqSuffix);
-            if (cached) {
-                allTokens = JSON.parse(cached);
-                updateMetrics();
-                populateFilters();
-                renderTokens();
-                updateQueueWalkInLiveTracker();
-            }
-        } catch(e) {}
-
-        // Instant SWR cache hydration (0ms Time-to-Interactive)
+        // Default today's date filter cleanly; wait for live API before rendering tokens
         try {
             const dateInput = document.getElementById("dateFilter");
             if (dateInput && !dateInput.value) {
@@ -3049,14 +3038,9 @@ loadWalkInDepartments();
                 const d = String(today.getDate()).padStart(2, '0');
                 dateInput.value = `${y}-${m}-${d}`;
             }
-            const cachedQueue = localStorage.getItem("cached_queue_tokens_" + hospitalId);
-            if (cachedQueue) {
-                allTokens = JSON.parse(cachedQueue);
-                renderTokens();
-            }
         } catch (_) {}
 
-        // Initial queue loading
+        // Initial parallel live queue loading
         loadTokens();
         fetchHospitalCollectionSummary();
 

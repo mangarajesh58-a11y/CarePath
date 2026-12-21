@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="theme-color" content="#2563eb">
     <title>Offers &amp; Discounts - Q-Arovia Hospital</title>
+    <link rel="preconnect" href="https://carepath-3q9q.onrender.com" crossorigin>
     <link rel="stylesheet" href="style.css">
     <link rel="icon" type="image/png" href="qarovia-ai-small.png">
     <script src="./qarovia-hospital-roles.js"></script>
@@ -386,6 +387,9 @@ async function loadHospOverview() {
             <div class="kpi-box"><span>Net Hospital Settlement</span><strong style="color:#15803d;">${inr(f.net_hospital_settlement)}</strong></div>
         `;
     } catch (err) {
+        const msg = escH((err && err.message) || 'Network or server error.');
+        const kpiEl = document.getElementById('hospKpiRow');
+        if (kpiEl) kpiEl.innerHTML = `<div class="kpi-box" style="grid-column:1/-1;border-color:#fecaca;background:#fef2f2;color:#991b1b;"><span>Unable to load offers overview</span><div style="font-size:13px;margin:4px 0 8px;">${msg}</div><button type="button" class="tab-pill" onclick="loadHospOverview()">Retry</button></div>`;
         toastHosp(err.message, false);
     }
 }
@@ -408,6 +412,9 @@ async function loadHospOffers() {
             </tr>`).join('')}</tbody>
         </table>` : '<p style="color:#64748b;">No hospital promotional offers yet. Request your first campaign!</p>';
     } catch (err) {
+        const msg = escH((err && err.message) || 'Network or server error.');
+        const listEl = document.getElementById('hospCampaignsList');
+        if (listEl) listEl.innerHTML = `<div style="padding:16px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:10px;"><b>Unable to load hospital offers:</b> ${msg}<div style="margin-top:8px;"><button type="button" class="tab-pill" onclick="loadHospOffers()">Retry</button></div></div>`;
         toastHosp(err.message, false);
     }
 }
@@ -478,6 +485,9 @@ async function loadHospRedemptions() {
             </tr>`).join('')}</tbody>
         </table>` : '<p style="color:#64748b;">No offer redemptions recorded yet.</p>';
     } catch (err) {
+        const msg = escH((err && err.message) || 'Network or server error.');
+        const redEl = document.getElementById('hospRedemptionsList');
+        if (redEl) redEl.innerHTML = `<div style="padding:16px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:10px;"><b>Unable to load offer redemptions:</b> ${msg}<div style="margin-top:8px;"><button type="button" class="tab-pill" onclick="loadHospRedemptions()">Retry</button></div></div>`;
         toastHosp(err.message, false);
     }
 }
