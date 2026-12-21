@@ -31,14 +31,105 @@ window.switchApi = switchApi;
 // ROBUST FETCH WITH RETRY & AUTO-SWITCH
 // =====================================================
 
+let adminRefreshPromise = null;
+let adminAuthRedirecting = false;
+
+function decodeAdminJwtPayload(token) {
+    try {
+        const parts = String(token || "").split(".");
+        if (parts.length < 2) return null;
+        let b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+        while (b64.length % 4) b64 += "=";
+        return JSON.parse(atob(b64));
+    } catch (_) {
+        return null;
+    }
+}
+
+function handleAdminSessionExpired() {
+    if (adminAuthRedirecting) return;
+    adminAuthRedirecting = true;
+    try {
+        if (typeof QAroviaRealtime !== "undefined" && typeof QAroviaRealtime.disconnect === "function") {
+            QAroviaRealtime.disconnect(true);
+        }
+    } catch (_) {}
+    localStorage.removeItem("adminLoggedIn");
+    localStorage.removeItem("adminEmail");
+    localStorage.removeItem("adminRole");
+    localStorage.removeItem("adminToken");
+    localStorage.removeItem("adminRefreshToken");
+    localStorage.removeItem("adminSubRole");
+    localStorage.removeItem("adminName");
+    localStorage.removeItem("adminPermissions");
+    window.location.replace("index.html");
+}
+window.handleAdminSessionExpired = handleAdminSessionExpired;
+
+async function refreshAdminToken() {
+    if (adminRefreshPromise) return adminRefreshPromise;
+    const rt = localStorage.getItem("adminRefreshToken") || "";
+    const tok = getAdminToken();
+    if (!rt) return false;
+
+    adminRefreshPromise = (async () => {
+        try {
+            const res = await fetch(`${API}/auth/refresh`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    refresh_token: rt,
+                    access_token: tok || undefined
+                })
+            });
+            if (!res.ok) return false;
+            const data = await res.json();
+            if (data && data.access_token) {
+                localStorage.setItem("adminToken", data.access_token);
+                if (data.refresh_token) {
+                    localStorage.setItem("adminRefreshToken", data.refresh_token);
+                }
+                if (data.admin) {
+                    localStorage.setItem("adminSubRole", data.admin.role || "superadmin");
+                    localStorage.setItem("adminName", data.admin.name || "Administrator");
+                    localStorage.setItem("adminPermissions", JSON.stringify(data.admin.permissions || ["*"]));
+                }
+                return true;
+            }
+        } catch (err) {
+            console.warn("Admin token refresh failed:", err);
+        } finally {
+            adminRefreshPromise = null;
+        }
+        return false;
+    })();
+    return adminRefreshPromise;
+}
+window.refreshAdminToken = refreshAdminToken;
+
+async function ensureValidAdminSession() {
+    if (!requireAdminLogin()) return false;
+    const tok = getAdminToken();
+    const payload = decodeAdminJwtPayload(tok);
+    if (payload && payload.exp && (payload.exp * 1000) <= (Date.now() + 5000)) {
+        const refreshed = await refreshAdminToken();
+        if (!refreshed) {
+            handleAdminSessionExpired();
+            return false;
+        }
+    }
+    return true;
+}
+window.ensureValidAdminSession = ensureValidAdminSession;
+
 async function fetchWithRetry(url, options = {}, retries = 1, delayMs = 600) {
-    const runAttempt = async (targetUrl) => {
-        const hasSignal = options && options.signal;
-        if (hasSignal) return await fetch(targetUrl, options);
+    const runAttempt = async (targetUrl, reqOptions = options) => {
+        const hasSignal = reqOptions && reqOptions.signal;
+        if (hasSignal) return await fetch(targetUrl, reqOptions);
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 15000);
         try {
-            return await fetch(targetUrl, { cache: "no-store", ...options, signal: controller.signal });
+            return await fetch(targetUrl, { cache: "no-store", ...reqOptions, signal: controller.signal });
         } catch (err) {
             if (err && err.name === "AbortError") {
                 throw new Error("Request timed out after 15s (server did not respond).");
@@ -49,8 +140,30 @@ async function fetchWithRetry(url, options = {}, retries = 1, delayMs = 600) {
         }
     };
 
+    const handleUnauthorizedIfNeeded = async (resp) => {
+        if (!resp || resp.status !== 401) return resp;
+        const hadAuthHeader = Boolean(
+            (options && options.headers && (options.headers.Authorization || options.headers.authorization)) ||
+            getAdminToken()
+        );
+        if (!hadAuthHeader) return resp;
+        const refreshed = await refreshAdminToken();
+        if (refreshed) {
+            const newTok = getAdminToken();
+            const retryHeaders = {
+                ...(options && options.headers ? options.headers : {}),
+                Authorization: `Bearer ${newTok}`
+            };
+            const retryResp = await runAttempt(url, { ...options, headers: retryHeaders });
+            if (retryResp.status !== 401) return retryResp;
+        }
+        handleAdminSessionExpired();
+        return resp;
+    };
+
     try {
-        return await runAttempt(url);
+        const resp = await runAttempt(url, options);
+        return await handleUnauthorizedIfNeeded(resp);
     } catch (err) {
         if (retries <= 0) throw err;
         console.warn(`Fetch failed (${url}), retrying after ${delayMs}ms:`, err);
@@ -74,7 +187,8 @@ async function fetchWithRetry(url, options = {}, retries = 1, delayMs = 600) {
         }
 
         await new Promise(r => setTimeout(r, delayMs));
-        return await runAttempt(url);
+        const retryResp = await runAttempt(url, options);
+        return await handleUnauthorizedIfNeeded(retryResp);
     }
 }
 
@@ -150,7 +264,7 @@ window.requireAdminLogin = requireAdminLogin;
 // PAGE LOAD
 // =====================================================
 
-document.addEventListener("DOMContentLoaded", function () {
+document.addEventListener("DOMContentLoaded", async function () {
     console.log("Q-Arovia Admin started.");
 
     const path = window.location.pathname.toLowerCase();
@@ -168,7 +282,7 @@ document.addEventListener("DOMContentLoaded", function () {
         document.getElementById("adminLoginButton") !== null;
 
     if (!isLoginPage) {
-        if (!requireAdminLogin()) {
+        if (!(await ensureValidAdminSession())) {
             return;
         }
     } else {
@@ -777,12 +891,13 @@ async function loadDashboardHospitals() {
 
 async function loadRevenue() {
     try {
-        const response = await fetch(
+        const response = await fetchWithRetry(
             `${API}/admin/revenue`,
             {
                 headers:
                     getAdminAuthHeaders()
-            }
+            },
+            0
         );
 
         const data =
@@ -4333,9 +4448,9 @@ window.onlineUserFilterRole = "all";
 
 async function loadOnlineUsersCount() {
     try {
-        const response = await fetch(`${API}/admin/online-users`, {
+        const response = await fetchWithRetry(`${API}/admin/online-users`, {
             headers: getAdminAuthHeaders()
-        });
+        }, 0);
         if (!response.ok) return;
         const data = await readResponse(response);
         const countEl = document.getElementById("onlineUsersCount");
@@ -4368,9 +4483,9 @@ async function loadOnlineUsers() {
     });
 
     try {
-        const response = await fetch(`${API}/admin/online-users`, {
+        const response = await fetchWithRetry(`${API}/admin/online-users`, {
             headers: getAdminAuthHeaders()
-        });
+        }, 0);
 
         const data = await readResponse(response);
         if (!response.ok) {
@@ -4594,9 +4709,9 @@ async function loadDashboardPatientsCount() {
     } catch (e) {}
 
     try {
-        const response = await fetch(`${API}/admin/patients`, {
+        const response = await fetchWithRetry(`${API}/admin/patients`, {
             headers: getAdminAuthHeaders()
-        });
+        }, 0);
         if (!response.ok) return;
         const data = await readResponse(response);
         const patients = Array.isArray(data) ? data : data.patients || [];
@@ -5076,9 +5191,9 @@ window.switchPayoutTab = switchPayoutTab;
 
 async function loadDirectAdPricing() {
     try {
-        const resPricing = await fetch(`${API}/admin/ad-pricing`, {
+        const resPricing = await fetchWithRetry(`${API}/admin/ad-pricing`, {
             headers: getAdminAuthHeaders()
-        });
+        }, 0);
         const dataPricing = await readResponse(resPricing);
         if (dataPricing && dataPricing.success !== false) {
             const bannerInput = document.getElementById("directBannerAdFee");
@@ -5089,9 +5204,9 @@ async function loadDirectAdPricing() {
             if (durationInput) durationInput.value = dataPricing.ad_duration_days ?? 30;
         }
 
-        const resContact = await fetch(`${API}/admin/contact`, {
+        const resContact = await fetchWithRetry(`${API}/admin/contact`, {
             headers: getAdminAuthHeaders()
-        });
+        }, 0);
         const dataContact = await readResponse(resContact);
         if (dataContact && dataContact.success !== false) {
             const platformInput = document.getElementById("directPlatformFee");
@@ -5335,6 +5450,21 @@ function initAdminRealtime() {
             }
         });
 
+        if (!window.__adminRealtimeAuthBound) {
+            window.__adminRealtimeAuthBound = true;
+            window.addEventListener("qarovia:auth_failed", async function () {
+                const refreshed = await refreshAdminToken();
+                if (refreshed) {
+                    const newTok = getAdminToken();
+                    if (newTok && typeof QAroviaRealtime !== "undefined") {
+                        QAroviaRealtime.connect({ role: "admin", token: newTok });
+                    }
+                } else {
+                    handleAdminSessionExpired();
+                }
+            });
+        }
+
         window.addEventListener("qarovia:token_update", function() {
             if (typeof loadTokens === "function" && document.getElementById("tokensTableBody")) loadTokens();
             if (typeof loadDashboard === "function" && document.getElementById("heroTodayTokens")) loadDashboard();
@@ -5351,5 +5481,9 @@ function initAdminRealtime() {
 }
 
 window.addEventListener("DOMContentLoaded", () => {
-    setTimeout(initAdminRealtime, 1500);
+    setTimeout(() => {
+        if (!adminAuthRedirecting && getAdminToken()) {
+            initAdminRealtime();
+        }
+    }, 1500);
 });

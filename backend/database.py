@@ -34,8 +34,8 @@ if "pooler.supabase.com:5432" in DATABASE_URL:
 
 _is_sqlite = DATABASE_URL.startswith("sqlite")
 _is_tx_pooler = "pooler.supabase.com:6543" in DATABASE_URL
-_default_pool_size = "4" if _is_tx_pooler else "3"
-_default_max_overflow = "2" if _is_tx_pooler else "2"
+_default_pool_size = "6" if _is_tx_pooler else "12"
+_default_max_overflow = "4" if _is_tx_pooler else "10"
 
 if _is_sqlite:
     _sqlite_kwargs = {
@@ -68,7 +68,7 @@ else:
         pool_recycle=int(os.getenv("DB_POOL_RECYCLE", "300")),
         pool_size=int(os.getenv("DB_POOL_SIZE", _default_pool_size)),
         max_overflow=int(os.getenv("DB_MAX_OVERFLOW", _default_max_overflow)),
-        pool_timeout=int(os.getenv("DB_POOL_TIMEOUT", "10")),
+        pool_timeout=int(os.getenv("DB_POOL_TIMEOUT", "25")),
     )
 
 SessionLocal = sessionmaker(

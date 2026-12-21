@@ -11,8 +11,11 @@ Eliminates process-local memory drift across multi-worker / multi-instance deplo
 
 import os
 import json
+import copy
+import time
 import hashlib
 import logging
+import threading
 from datetime import datetime, timedelta
 from typing import Optional, Any
 
@@ -237,12 +240,55 @@ def record_and_check_rate_limit(
 
 
 # ============================================================
-# 3. SHARED CROSS-WORKER JSON CACHE
+# 3. SHARED CROSS-WORKER JSON CACHE (L1 PROCESS + POSTGRES L2)
 # ============================================================
 
+_L1_CACHE: dict[str, tuple[float, Any]] = {}
+_L1_CACHE_LOCK = threading.Lock()
+_L1_MAX_TTL_SECONDS = 5.0
+
+
+def _l1_get(clean_key: str) -> tuple[bool, Any]:
+    now_m = time.monotonic()
+    with _L1_CACHE_LOCK:
+        entry = _L1_CACHE.get(clean_key)
+        if not entry:
+            return False, None
+        exp_m, val = entry
+        if exp_m <= now_m:
+            _L1_CACHE.pop(clean_key, None)
+            return False, None
+        return True, copy.deepcopy(val)
+
+
+def _l1_set(clean_key: str, val: Any, ttl_seconds: float) -> None:
+    l1_ttl = min(max(float(ttl_seconds), 0.1), _L1_MAX_TTL_SECONDS)
+    with _L1_CACHE_LOCK:
+        if len(_L1_CACHE) > 256:
+            _L1_CACHE.clear()
+        _L1_CACHE[clean_key] = (time.monotonic() + l1_ttl, copy.deepcopy(val))
+
+
+def _l1_delete(clean_key: str) -> None:
+    with _L1_CACHE_LOCK:
+        _L1_CACHE.pop(clean_key, None)
+
+
+def _l1_delete_prefix(clean_prefix: str) -> None:
+    with _L1_CACHE_LOCK:
+        keys = [k for k in _L1_CACHE if k.startswith(clean_prefix)]
+        for k in keys:
+            _L1_CACHE.pop(k, None)
+
+
 def dist_cache_get(cache_key: str, db: Optional[Session] = None) -> Optional[Any]:
-    now = datetime.utcnow()
     clean_key = str(cache_key)[:255]
+    if os.getenv("QAROVIA_TEST_MODE", "").lower() not in ("1", "true", "yes"):
+        hit, l1_val = _l1_get(clean_key)
+        if hit:
+            return l1_val
+
+    now = datetime.utcnow()
     own_db = db is None
     session = db or SessionLocal()
     try:
@@ -257,7 +303,11 @@ def dist_cache_get(cache_key: str, db: Optional[Session] = None) -> Optional[Any
         if not row:
             return None
         try:
-            return json.loads(row.value_json)
+            parsed = json.loads(row.value_json)
+            if os.getenv("QAROVIA_TEST_MODE", "").lower() not in ("1", "true", "yes"):
+                rem = max(0.5, (row.expires_at - now).total_seconds())
+                _l1_set(clean_key, parsed, rem)
+            return parsed
         except Exception:
             return None
     finally:
@@ -275,6 +325,8 @@ def dist_cache_set(
     expires_at = now + timedelta(seconds=float(ttl_seconds))
     clean_key = str(cache_key)[:255]
     payload_str = json.dumps(value, default=str)
+    if os.getenv("QAROVIA_TEST_MODE", "").lower() not in ("1", "true", "yes"):
+        _l1_set(clean_key, value, ttl_seconds)
 
     own_db = db is None
     session = db or SessionLocal()
@@ -318,6 +370,7 @@ def dist_cache_set(
 
 def dist_cache_delete(cache_key: str, db: Optional[Session] = None) -> None:
     clean_key = str(cache_key)[:255]
+    _l1_delete(clean_key)
     own_db = db is None
     session = db or SessionLocal()
     try:
@@ -332,6 +385,7 @@ def dist_cache_delete(cache_key: str, db: Optional[Session] = None) -> None:
 
 def dist_cache_invalidate_prefix(prefix: str, db: Optional[Session] = None) -> None:
     clean_prefix = str(prefix)[:250]
+    _l1_delete_prefix(clean_prefix)
     own_db = db is None
     session = db or SessionLocal()
     try:

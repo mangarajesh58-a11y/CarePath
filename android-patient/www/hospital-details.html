@@ -408,11 +408,11 @@
                 const logoImg = document.createElement("img");
                 logoImg.id = "hospBranchLogoImg";
                 logoImg.style.cssText = "width:48px;height:48px;border-radius:12px;object-fit:cover;border:1px solid #cbd5e1;display:none;";
+                const hospName = hospitalData.name || hospitalData.hospital_name || "Hospital";
                 const heading = document.createElement("h2");
                 heading.id = "hospBranchHeading";
                 heading.style.margin = "0";
-                heading.textContent =
-                    hospitalData.name || hospitalData.hospital_name || "Hospital";
+                heading.textContent = hospName;
                 headerWrap.append(logoImg, heading);
                 hospitalContainer.appendChild(headerWrap);
 

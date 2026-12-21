@@ -268,13 +268,13 @@
     }
   };
 
-  async function fetchFreshDoctorsForDashboard() {
+  async function fetchFreshDoctorsForDashboard(attempt = 0) {
     dashboardDoctorsLoading = true;
     dashboardDoctorsError = null;
     renderDashboardDoctors();
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(function () { controller.abort(); }, 15000);
+    const timeoutId = setTimeout(function () { controller.abort(); }, 28000);
     try {
       const res = await fetch(API_BASE + "/doctors", {
         headers: { Accept: "application/json" },
@@ -287,7 +287,9 @@
           const errBody = await res.json();
           if (errBody && errBody.detail) detail = " — " + String(errBody.detail);
         } catch (_) {}
-        throw new Error("HTTP " + res.status + detail);
+        const err = new Error("HTTP " + res.status + detail);
+        err.status = res.status;
+        throw err;
       }
       const data = await res.json();
       dashboardDoctorsList = Array.isArray(data) ? data : [];
@@ -295,17 +297,22 @@
       dashboardDoctorsError = null;
       renderDashboardDoctors();
     } catch (e) {
+      clearTimeout(timeoutId);
+      if (attempt < 1 && (!e || !e.status || e.status >= 500)) {
+        setTimeout(function () { fetchFreshDoctorsForDashboard(attempt + 1); }, 800);
+        return;
+      }
       dashboardDoctorsLoading = false;
       dashboardDoctorsList = [];
       dashboardDoctorsError = (e && e.name === "AbortError")
-        ? "Request timed out after 15s (server not responding)."
+        ? "Request timed out after 28s (server waking up or busy)."
         : ((e && e.message) ? e.message : "Network connection error.");
       renderDashboardDoctors();
     } finally {
       clearTimeout(timeoutId);
     }
   }
-  window.retryDashboardDoctors = fetchFreshDoctorsForDashboard;
+  window.retryDashboardDoctors = function () { return fetchFreshDoctorsForDashboard(0); };
 
   window.scrollToHospitals = function() {
     const el = byId("availableHospitalsSection") || byId("hospitalCards");
@@ -594,7 +601,7 @@
 
     const timeoutId = setTimeout(function () {
       controller.abort();
-    }, 15000);
+    }, 28000);
 
     try {
       const response = await fetch(API_BASE + "/hospitals", {
@@ -610,7 +617,9 @@
           const errBody = await response.json();
           if (errBody && errBody.detail) detail = " — " + String(errBody.detail);
         } catch (_) {}
-        throw new Error("Hospital API returned HTTP " + response.status + detail);
+        const err = new Error("Hospital API returned HTTP " + response.status + detail);
+        err.status = response.status;
+        throw err;
       }
 
       const payload = await response.json();
@@ -651,6 +660,12 @@
       renderHospitalCards();
       renderRecentHospitals();
     } catch (error) {
+      clearTimeout(timeoutId);
+      if (attempt < 1 && (!error || !error.status || error.status >= 500)) {
+        setTimeout(function () { loadHospitalsForCards(attempt + 1); }, 800);
+        return;
+      }
+
       if (error && error.name === "AbortError") {
         console.error("Q-Arovia: Hospital request timed out or was cancelled.");
       } else {
@@ -665,7 +680,7 @@
       if (empty) empty.hidden = true;
 
       const reason = (error && error.name === "AbortError")
-        ? "Request timed out after 15s (server did not respond)."
+        ? "Request timed out after 28s (server did not respond)."
         : ((error && error.message) ? error.message : "Network connection failed.");
 
       const errCard = makeElement("div", "empty-state");

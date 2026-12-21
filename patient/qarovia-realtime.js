@@ -105,7 +105,7 @@
           if (data && data.ticket) {
             return { ticket: data.ticket, branchId: data.branch_id ?? null };
           }
-        } else if (res.status === 403 || res.status === 404) {
+        } else if (res.status === 401 || res.status === 403 || res.status === 404) {
           return { rejected: true, status: res.status };
         }
       } catch (err) {
@@ -170,13 +170,24 @@
       let ticket = null;
       const requestedBranchId = this.options.branchId || this.options.branch_id || null;
       if (this.options.token) {
-        const ticketInfo = await this._negotiateTicket(this.options.token, requestedBranchId);
+        let ticketInfo = await this._negotiateTicket(this.options.token, requestedBranchId);
+        if (ticketInfo && ticketInfo.rejected && ticketInfo.status === 401) {
+          const freshToken = this._getStoredToken(role);
+          if (freshToken && freshToken !== this.options.token) {
+            this.options.token = freshToken;
+            ticketInfo = await this._negotiateTicket(freshToken, requestedBranchId);
+          }
+        }
         if (ticketInfo && ticketInfo.rejected) {
-          console.warn(`[Q-Arovia Realtime] Branch-scoped ticket rejected (HTTP ${ticketInfo.status}).`);
+          const isExpiredToken = ticketInfo.status === 401;
+          const reason = isExpiredToken ? "Invalid or expired authentication token" : "Unauthorized branch access";
+          const code = isExpiredToken ? 4001 : 4403;
+          console.warn(`[Q-Arovia Realtime] WebSocket ticket rejected (HTTP ${ticketInfo.status}): ${reason}.`);
           this.authFailed = true;
-          this._setStatus("disconnected", { code: 4403, reason: "Unauthorized branch access" });
+          this._stopRestPolling();
+          this._setStatus("disconnected", { code, reason, status: ticketInfo.status });
           if (typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent("qarovia:auth_failed", { detail: { code: 4403, reason: "Unauthorized branch access" } }));
+            window.dispatchEvent(new CustomEvent("qarovia:auth_failed", { detail: { code, reason, status: ticketInfo.status } }));
           }
           return;
         }
@@ -262,11 +273,14 @@
             }
 
             this.authFailed = true;
+            this._stopRestPolling();
             if (typeof window !== "undefined") {
               window.dispatchEvent(new CustomEvent("qarovia:auth_failed", { detail: { code: event.code, reason: event.reason } }));
             }
-            // Start REST polling as fallback if credentials might work via HTTP or public channels
-            this._startRestPolling();
+            // Only unauthenticated public channels (e.g. display screens) should poll without a token
+            if (!this.options?.token) {
+              this._startRestPolling();
+            }
             return;
           }
 
@@ -350,6 +364,18 @@
 
         const credentialsMode = (typeof window !== "undefined" && window.location.protocol === "file:") ? "omit" : "same-origin";
         const res = await fetch(url, { headers, credentials: credentialsMode });
+        if ((res.status === 401 || res.status === 403) && activeToken) {
+          const code = res.status === 401 ? 4001 : 4403;
+          const reason = res.status === 401 ? "Invalid or expired authentication token" : "Unauthorized catchup sync";
+          console.warn(`[Q-Arovia Realtime] Catchup sync rejected (HTTP ${res.status}). Stopping realtime polling.`);
+          this.authFailed = true;
+          this._stopRestPolling();
+          this._setStatus("disconnected", { code, reason, status: res.status });
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("qarovia:auth_failed", { detail: { code, reason, status: res.status } }));
+          }
+          return;
+        }
         if (res.ok) {
           const body = await res.json();
           const events = body.events || [];

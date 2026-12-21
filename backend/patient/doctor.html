@@ -1803,12 +1803,12 @@
         const hasSpecificHospital = Boolean(activeHospitalId && activeHospitalId !== "ALL");
 
         const branchPromise = hasSpecificHospital
-          ? fetchJsonWithTimeout(`${API}/hospitals/${encodeURIComponent(activeHospitalId)}/branches`, 12000)
+          ? fetchJsonWithTimeout(`${API}/hospitals/${encodeURIComponent(activeHospitalId)}/branches`, 25000)
           : Promise.resolve(null);
         const hospPromise = hasSpecificHospital
-          ? fetchJsonWithTimeout(`${API}/hospitals/${encodeURIComponent(activeHospitalId)}/doctors`, 15000)
+          ? fetchJsonWithTimeout(`${API}/hospitals/${encodeURIComponent(activeHospitalId)}/doctors`, 28000)
           : Promise.resolve(null);
-        const allPromise = fetchJsonWithTimeout(`${API}/doctors`, 15000);
+        const allPromise = fetchJsonWithTimeout(`${API}/doctors`, 28000);
 
         const [branchOut, hospOut, allOut] = await Promise.allSettled([branchPromise, hospPromise, allPromise]);
 
